@@ -3,9 +3,11 @@ use src.codec.zstd
 use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
+use src.contracts.plan
 use src.contracts.request
 use src.elf.object as reader
 use src.emit.compressed
+use src.emit.image
 use src.emit.relocatable
 
 pure repeated_text() -> Bytes {
@@ -112,4 +114,34 @@ test relocatable_output_keeps_plain_sections_verbatim {
   let zlib = relocatable.combine([args], request.Amd64, request.Limits(), request.DebugZlib(9))?
   let plain = relocatable.combine([args], request.Amd64, request.Limits(), request.DebugPlain)?
   assert zlib == plain
+}
+
+pure layout(chunks: List[plan.Chunk]) -> plan.Layout {
+  plan.Layout(chunks: chunks, segments: [], addresses: [], file_size: 0)
+}
+
+test image_moves_later_sections_when_a_compressed_one_grows {
+  let first = bytes.from_ints([1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3])?
+  let second = bytes.from_ints([9, 9, 9, 9])?
+  let chunks = [
+    plan.Chunk(name: ".debug_a", kind: abi.SHT_PROGBITS, flags: 0, align: 4, address: 0, offset: 64, size: first.len(), pieces: [], contents: first),
+    plan.Chunk(name: ".debug_b", kind: abi.SHT_PROGBITS, flags: 0, align: 4, address: 0, offset: 94, size: second.len(), pieces: [], contents: second),
+  ]
+  let resolution = plan.Resolution(objects: [], sites: {}, slots: {})
+  let out = image.image(resolution, layout(chunks), request.Amd64, 0, true, false, false, request.DebugZlib(9))?
+  let table = bytes.unpack_le(out, width: 8, offset: 40)?
+  let first_header = table + 64
+  let second_header = table + 128
+  let first_offset = bytes.unpack_le(out, width: 8, offset: first_header + 24)?
+  let first_size = bytes.unpack_le(out, width: 8, offset: first_header + 32)?
+  let second_offset = bytes.unpack_le(out, width: 8, offset: second_header + 24)?
+  let second_size = bytes.unpack_le(out, width: 8, offset: second_header + 32)?
+  let first_flags = bytes.unpack_le(out, width: 8, offset: first_header + 8)?
+  let second_flags = bytes.unpack_le(out, width: 8, offset: second_header + 8)?
+  assert first_flags.word_and(abi.SHF_COMPRESSED) != 0
+  assert second_flags.word_and(abi.SHF_COMPRESSED) == 0
+  assert first_size > first.len()
+  assert first_offset + first_size <= second_offset
+  assert second_offset + second_size <= out.len()
+  assert out.slice(second_offset, length: second_size) == second
 }

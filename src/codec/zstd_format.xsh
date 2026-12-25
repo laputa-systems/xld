@@ -42,8 +42,7 @@ export const OF_DEFAULT = [
   -1, -1, -1, -1, -1,
 ]
 
-## The base and extra width of an FSE state range.
-export type Shape = {base: Int, bits: Int}
+type Shape = {base: Int, bits: Int}
 
 ## The number of bits needed to write value, zero for zero.
 export pure bit_length(value: Int) -> Int {
