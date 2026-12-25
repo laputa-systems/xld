@@ -11,6 +11,7 @@ use src.layout.arrange
 use src.layout.merge
 use src.linker.assemble
 use src.linker.got
+use src.resolve.comdat
 use src.resolve.symbols
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
@@ -174,11 +175,10 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   var objects: List[contract.Object] = []
   for input in loaded {
     let parsed = object.parse(input.name, input.data, wanted.limits)?
-    # Until the comdat unit lands, a COMDAT group would be kept once per object and link wrongly.
-    if parsed.groups |> any { .comdat } { return Err(failure.unsupported(f"{input.name}: COMDAT section groups")) }
     objects += [parsed]
   }
   let machine = machine_for(wanted, objects)?
+  objects = comdat.deduplicate(objects)
   let merged = merge.merge(objects)?
   objects = merged.objects
   let inputs = symbols.resolve(objects)?
