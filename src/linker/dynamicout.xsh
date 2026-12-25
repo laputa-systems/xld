@@ -158,8 +158,8 @@ pure decide(name: Str, kind: request.OutputKind, sites: Map[plan.Site], objects:
     return Relative
   }
   if let Ok(symbol) = extra.get(name) {
-    if symbol.place is object.Absolute or symbol.place is object.Undefined { return Absent }
     if kind == request.Shared and preemptible(symbol) { return Named }
+    if symbol.place is object.Absolute or symbol.place is object.Undefined { return Absent }
     return Relative
   }
   if name in import_set { return Named }
