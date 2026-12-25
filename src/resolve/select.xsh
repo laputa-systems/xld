@@ -1,0 +1,169 @@
+##! Chooses which archive members join the link, from the inputs in command-line order.
+##! Donor: mold elf/passes.rs `mark_live_objects` and `symbol_rank_from_fields`.
+##!
+##! Plain objects and whole-archive members are live. A member of any other archive, and an object between
+##! `--start-lib` and `--end-lib`, joins when a live file needs a name only it can best define. Which file defines a name
+##! is decided once from the starting set, not from command-line order, so `--start-group` and `--end-group` change
+##! nothing here. The chosen files keep their command-line order. A member that is never chosen is parsed only when the
+##! archive's symbol index lists a name that a live file needs.
+
+use src.archive.reader
+use src.contracts.abi
+use src.contracts.failure
+use src.contracts.object as contract
+use src.contracts.request
+use src.elf.object as elf_object
+
+## One input file as read, in command-line order. `external` holds the files a thin archive's members name, by member name.
+## `whole` is `--whole-archive` at the file. `lazy` is a position between `--start-lib` and `--end-lib`.
+export type Source = {name: Str, data: Bytes, whole: Bool = false, lazy: Bool = false, external: Map[Bytes] = {}}
+
+# One candidate file: an object, or a member of an archive.
+type Candidate = {label: Str, data: Bytes, live: Bool}
+
+# Worse than every real rank.
+const NONE = 99
+const LIVE_STRONG = 1
+const LIVE_WEAK = 2
+const LIVE_COMMON = 5
+const MEMBER_STRONG = 3
+const MEMBER_WEAK = 4
+const MEMBER_COMMON = 6
+
+pure is_archive(data: Bytes) -> Bool {
+  data.starts_with(b"!<arch>\n") or data.starts_with(b"!<thin>\n")
+}
+
+# How strongly a symbol of a file claims its name; lower is stronger. Null when it defines nothing.
+pure rank_of(symbol: contract.Symbol, live: Bool) -> Int? {
+  if symbol.place is contract.Undefined { return null }
+  if symbol.place is contract.Common { return if live { LIVE_COMMON } else { MEMBER_COMMON } }
+  if symbol.bind == abi.STB_WEAK { return if live { LIVE_WEAK } else { MEMBER_WEAK } }
+  if live { LIVE_STRONG } else { MEMBER_STRONG }
+}
+
+# The best rank at which a member defines the name, or NONE.
+pure member_rank(unit: contract.Object, name: Str) -> Int {
+  var best = NONE
+  for index in range(unit.first_global, unit.symbols.len()) {
+    let symbol = unit.symbols[index]
+    if symbol.name != name { continue }
+    let rank = rank_of(symbol, false)
+    if rank != null and rank < best { best = rank }
+  }
+  best
+}
+
+pure object_of(units: List[Candidate], parsed: Map[contract.Object], at: Int, limits: request.Limits) -> Result[contract.Object, failure.LinkError] {
+  if let Ok(found) = parsed.get(f"{at}") { return Ok(found) }
+  contract_parse(units[at], limits)
+}
+
+# The global names a file defines.
+pure defined_names(unit: contract.Object) -> List[Str] {
+  [symbol.name for symbol in unit.symbols[unit.first_global..] if rank_of(symbol, false) != null]
+}
+
+pure contract_parse(unit: Candidate, limits: request.Limits) -> Result[contract.Object, failure.LinkError] {
+  elf_object.parse(unit.label, unit.data, limits)
+}
+
+## Returns the objects the link uses, in command-line order, each archive member named `archive(member)`.
+export pure select(sources: List[Source], limits: request.Limits) -> Result[List[contract.Object], failure.LinkError] {
+  var units: List[Candidate] = []
+  var providers: Map[List[Int]] = {}
+  var parsed: Map[contract.Object] = {}
+  for source in sources {
+    if !is_archive(source.data) {
+      let at = units.len()
+      units += [Candidate(label: source.name, data: source.data, live: !source.lazy)]
+      if source.lazy {
+        let found = contract_parse(units[at], limits)?
+        parsed[f"{at}"] = found
+        for name in defined_names(found) { providers[name] = (providers.get(name) ?? []) + [at] }
+      }
+      continue
+    }
+    let members = reader.members(source.name, source.data)?
+    let first = units.len()
+    var by_offset: Map[Int] = {}
+    for member in members {
+      var data = member.data
+      if member.external {
+        match source.external.get(member.name) {
+          Ok(read) => data = read
+          Err(_) => { return Err(failure.LinkError.Io(path: member.name, message: f"cannot open {member.name}: not read for the thin archive {source.name}")) }
+        }
+      }
+      by_offset[f"{member.offset}"] = units.len()
+      units += [Candidate(label: f"{source.name}({member.name})", data: data, live: source.whole)]
+    }
+    if source.whole { continue }
+    let listed = reader.symbol_index(source.name, source.data)?
+    if listed != null {
+      for entry in listed {
+        match by_offset.get(f"{entry.member_offset}") {
+          Ok(at) => providers[entry.symbol] = (providers.get(entry.symbol) ?? []) + [at]
+          Err(_) => { return Err(failure.malformed(source.name, "a symbol index offset is not a member")) }
+        }
+      }
+    } else {
+      for at in range(first, units.len()) {
+        let found = contract_parse(units[at], limits)?
+        parsed[f"{at}"] = found
+        for name in defined_names(found) { providers[name] = (providers.get(name) ?? []) + [at] }
+      }
+    }
+  }
+
+  # The best claim of a live file on each name, and the files to start from.
+  var claims: Map[Int] = {}
+  var queue: List[Int] = []
+  var selected: Map[Bool] = {}
+  for at in range(units.len()) {
+    if !units[at].live { continue }
+    let found = contract_parse(units[at], limits)?
+    parsed[f"{at}"] = found
+    selected[f"{at}"] = true
+    queue += [at]
+    for index in range(found.first_global, found.symbols.len()) {
+      let symbol = found.symbols[index]
+      let rank = rank_of(symbol, true)
+      if rank != null and rank < (claims.get(symbol.name) ?? NONE) { claims[symbol.name] = rank }
+    }
+  }
+
+  var head = 0
+  while head < queue.len() {
+    let found = object_of(units, parsed, queue[head], limits)?
+    head += 1
+    for index in range(found.first_global, found.symbols.len()) {
+      let symbol = found.symbols[index]
+      let common = symbol.place is contract.Common
+      # A weak reference pulls nothing. A common one pulls a member that defines the name outright.
+      if !common and (!(symbol.place is contract.Undefined) or symbol.bind == abi.STB_WEAK) { continue }
+      let held = claims.get(symbol.name) ?? NONE
+      if held <= LIVE_WEAK { continue }
+      var best = NONE
+      var winner = -1
+      for at in (providers.get(symbol.name) ?? []) |> sort() {
+        let candidate = object_of(units, parsed, at, limits)?
+        parsed[f"{at}"] = candidate
+        let rank = member_rank(candidate, symbol.name)
+        if rank < best {
+          best = rank
+          winner = at
+        }
+      }
+      if winner >= 0 and best < held and f"{winner}" not in selected {
+        selected[f"{winner}"] = true
+        queue += [winner]
+      }
+    }
+  }
+  var chosen: List[contract.Object] = []
+  for at in range(units.len()) {
+    if f"{at}" in selected { chosen += [object_of(units, parsed, at, limits)?] }
+  }
+  Ok(chosen)
+}

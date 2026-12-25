@@ -6,6 +6,7 @@ use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
 use src.linker.boundaries
+use src.linker.buildid
 use src.linker.commons
 use src.linker.got
 
@@ -48,10 +49,12 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
 
 ## The linker's object, given the names the inputs define.
 ## merged goes first: src/layout/merge.xsh numbers its sections from FIRST_SECTION.
-export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part) -> object.Object {
+export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, id: request.BuildId) -> object.Object {
   join([
     merged,
+    frames,
     commons.part(objects, sites),
+    buildid.part(id),
     boundaries.part(objects, sites),
     got.part(objects, sites, machine),
   ], machine)

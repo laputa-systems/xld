@@ -1,0 +1,26 @@
+##! Writes the reports that options ask for, to standard output or to a file.
+
+use src.contracts.failure
+use src.contracts.request
+
+## Writes what `--print-gc-sections` reports: a line for each discarded section, then the donor's summary line.
+## The file `-` is standard output, as in the donor.
+export proc gc_sections(target: request.ReportTo, removed: List[Str]) -> Result[Unit, failure.LinkError] {
+  var lines = [f"removing unused section {section}" for section in removed]
+  lines += ["GC saved 0 bytes"]
+  let text = lines.join("\n")
+  match target {
+    request.ToStdout => print (text)
+    request.ToFile(path) => {
+      if path == "-" {
+        print (text)
+      } else {
+        match fp"{path}".write_atomic(text + "\n") {
+          Ok(_) => ()
+          Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot write {path}: {error.message}")) }
+        }
+      }
+    }
+  }
+  Ok(())
+}
