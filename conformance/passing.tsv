@@ -14,6 +14,7 @@ ladder/08-overflow	x86_64	emulated
 ladder/09-malformed	aarch64	native
 ladder/09-malformed	x86_64	emulated
 ladder/11-sections	x86_64	emulated
+ladder/12-relocations	x86_64	emulated
 ladder/16-common	x86_64	emulated
 ladder/21-start-stop	aarch64	native
 ladder/21-start-stop	x86_64	emulated
