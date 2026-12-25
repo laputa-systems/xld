@@ -8,8 +8,10 @@ use src.contracts.request
 
 ## Bytes of the `.plt` header (entry 0).
 export const HEADER_SIZE = 32
-## Bytes of one lazy `.plt` entry.
+## Bytes of one lazy `.plt` entry without a landing pad or pointer authentication.
 export const ENTRY_SIZE = 16
+## Bytes of one lazy `.plt` entry on AArch64 with BTI or pointer authentication.
+export const WIDE_ENTRY_SIZE = 24
 ## Bytes of one `.plt.got` entry.
 export const GOT_ENTRY_SIZE = 16
 ## Bytes of one `.got.plt` word.
@@ -22,6 +24,7 @@ const MAX32 = 2147483647
 const MOD32 = 4294967296
 # AArch64 instruction words with their immediates zero.
 const BTI_C = 3573752927
+const AUTIA1716 = 3573752223
 const STP_X16_X30 = 2847898608
 const ADRP_X16 = 2415919120
 const LDR_X17_X16 = 4181721617
@@ -35,8 +38,16 @@ const SECTION_PLT_GOT = ".plt.got"
 const SECTION_GOT_PLT = ".got.plt"
 const ADDRESS_LIMIT = 9223372036854775807
 
-## The offset of lazy entry `index` from the start of `.plt`.
-export pure entry_offset(index: Int) -> Int { HEADER_SIZE + index * ENTRY_SIZE }
+## The bytes of one lazy entry: 24 on AArch64 with BTI or pointer authentication, 16 otherwise.
+export pure entry_size(machine: request.Machine, bti: Bool, pac: Bool) -> Int {
+  match machine {
+    request.Amd64 => ENTRY_SIZE
+    request.Arm64 => if bti or pac { WIDE_ENTRY_SIZE } else { ENTRY_SIZE }
+  }
+}
+
+## The offset of lazy entry `index` from the start of `.plt`, with entry stride bytes per entry.
+export pure entry_offset(index: Int, stride: Int = ENTRY_SIZE) -> Int { HEADER_SIZE + index * stride }
 
 ## The offset of the `.got.plt` word of lazy entry `index` from the start of `.got.plt`.
 export pure slot_offset(index: Int) -> Int { GOT_PLT_HEADER_SIZE + index * WORD_SIZE }
@@ -146,23 +157,32 @@ pure arm64_header(plt: Int, got_plt: Int) -> Result[Bytes, failure.LinkError] {
   words(SECTION_PLT, [BTI_C, STP_X16_X30, page, load, add_lo12(target), BR_X17, BRK, BRK])
 }
 
-pure arm64_entry(plt: Int, slot: Int) -> Result[Bytes, failure.LinkError] {
-  let page = adrp(SECTION_PLT, ".got.plt slot", plt, slot)?
+pure arm64_entry(pc: Int, slot: Int, landing: Bool, pac: Bool, wide: Bool) -> Result[Bytes, failure.LinkError] {
+  let offset = if landing { 4 } else { 0 }
+  let width = if wide or landing or pac { WIDE_ENTRY_SIZE } else { ENTRY_SIZE }
+  let page = adrp(SECTION_PLT, ".got.plt slot", pc + offset, slot)?
   let load = ldr_lo12(SECTION_PLT, slot)?
-  words(SECTION_PLT, [page, load, add_lo12(slot), BR_X17])
+  let rest = if pac { [AUTIA1716, BR_X17, BRK] } else { [BR_X17, BRK, BRK] }
+  var list: List[Int] = [page, load, add_lo12(slot)] + rest
+  var wanted = (width - offset) / 4
+  if wanted > list.len() { wanted = list.len() }
+  var out: List[Int] = []
+  if landing { out += [BTI_C] }
+  for index in range(wanted) { out += [list[index]] }
+  let _ = pc
+  words(SECTION_PLT, out)
 }
 
-pure arm64_got_entry(plt: Int, got: Int) -> Result[Bytes, failure.LinkError] {
-  let page = adrp(SECTION_PLT_GOT, ".got slot", plt, got)?
+pure arm64_got_entry(pc: Int, got: Int, landing: Bool) -> Result[Bytes, failure.LinkError] {
+  let offset = if landing { 4 } else { 0 }
+  let page = adrp(SECTION_PLT_GOT, ".got slot", pc + offset, got)?
   let load = ldr_lo12(SECTION_PLT_GOT, got)?
-  words(SECTION_PLT_GOT, [page, load, BR_X17, BRK])
-}
-
-pure check_pad(machine: request.Machine, endbr: Bool) -> Result[Unit, failure.LinkError] {
-  match machine {
-    request.Arm64 => if endbr { Err(failure.unsupported("bti landing pad in a PLT entry")) } else { Ok(()) }
-    request.Amd64 => Ok(())
-  }
+  var out: List[Int] = []
+  if landing { out += [BTI_C] }
+  let list = [page, load, BR_X17, BRK]
+  let wanted = (GOT_ENTRY_SIZE - offset) / 4
+  for index in range(wanted) { out += [list[index]] }
+  words(SECTION_PLT_GOT, out)
 }
 
 ## `.plt` entry 0. It pushes `.got.plt[1]` and jumps through `.got.plt[2]`; `plt` and `got_plt` are the section addresses.
@@ -176,27 +196,26 @@ export pure header(machine: request.Machine, plt: Int, got_plt: Int) -> Result[B
 }
 
 ## One lazy `.plt` entry at address `plt`, whose `.got.plt` word is at `slot` and whose relocation is number `index`
-## of `.rela.plt`. `endbr` adds the x86_64 `endbr64` that an entry needs when its address is taken (a canonical PLT
-## entry); an entry reached only by calls omits it. arm64 has no such form here: `endbr` is refused by name.
-export pure entry(machine: request.Machine, plt: Int, slot: Int, index: Int, endbr: Bool) -> Result[Bytes, failure.LinkError] {
+## of `.rela.plt`. `endbr` adds the x86_64 `endbr64` that a canonical entry needs when its address is taken, or the
+## AArch64 `bti c` landing pad. `pac` signs the AArch64 entry with `autia1716`; `wide` reserves the 24-byte AArch64
+## entry box when BTI is enabled even without a landing pad.
+export pure entry(machine: request.Machine, plt: Int, slot: Int, index: Int, endbr: Bool, pac: Bool = false, wide: Bool = false) -> Result[Bytes, failure.LinkError] {
   let _ = check_address(SECTION_PLT, "entry", plt)?
   let _ = check_address(SECTION_GOT_PLT, "slot", slot)?
-  check_pad(machine, endbr)?
   match machine {
     request.Amd64 => amd64_entry(plt, slot, index, endbr)
-    request.Arm64 => arm64_entry(plt, slot)
+    request.Arm64 => arm64_entry(plt, slot, endbr, pac, wide)
   }
 }
 
-## One `.plt.got` entry at address `plt`, jumping through the `.got` word at `got`. `endbr` is the x86_64 form of an
-## ifunc, whose address is taken.
+## One `.plt.got` entry at address `plt`, jumping through the `.got` word at `got`. `endbr` adds the x86_64 `endbr64`
+## of a taken ifunc address, or the AArch64 `bti c` landing pad.
 export pure got_entry(machine: request.Machine, plt: Int, got: Int, endbr: Bool) -> Result[Bytes, failure.LinkError] {
   let _ = check_address(SECTION_PLT_GOT, "entry", plt)?
   let _ = check_address(SECTION_PLT_GOT, "slot", got)?
-  check_pad(machine, endbr)?
   match machine {
     request.Amd64 => amd64_got_entry(plt, got, endbr)
-    request.Arm64 => arm64_got_entry(plt, got)
+    request.Arm64 => arm64_got_entry(plt, got, endbr)
   }
 }
 

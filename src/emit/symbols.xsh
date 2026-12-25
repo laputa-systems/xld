@@ -134,6 +134,14 @@ pure section_symbols(layout: plan.Layout, headers: Bool) -> List[Entry] {
   entries
 }
 
+pure plt_symbol(unit: object.Object, symbol: object.Symbol) -> Bool {
+  if unit.name != "<linker>" or symbol.kind != abi.STT_FUNC { return false }
+  match symbol.place {
+    object.InSection(section) => section < unit.sections.len() and unit.sections[section].name == ".plt" and symbol.name != "_PROCEDURE_LINKAGE_TABLE_"
+    else => false
+  }
+}
+
 pure temporary(name: Str) -> Bool {
   name.starts_with(".L") or bytes.from_text(name) == b"L0\x01"
 }
@@ -194,6 +202,11 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       if filter and symbol.name not in kept { continue }
       let at = placement(resolution, layout, shndx, site, in_file)?
       if at == null { continue }
+      if plt_symbol(unit, symbol) {
+        local_position[owner][index] = locals.len()
+        locals += [Entry(name: symbol.name + "$plt", info: abi.STB_LOCAL * 16 + abi.STT_FUNC, shndx: at.shndx, value: at.value, size: 0)]
+        continue
+      }
       if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL {
         local_position[owner][index] = locals.len()
         locals += [entry(symbol, abi.STB_LOCAL, at)]

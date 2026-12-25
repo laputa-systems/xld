@@ -34,6 +34,7 @@ const DT_SONAME = 14
 const DT_RPATH = 15
 const DT_PLTREL = 20
 const DT_DEBUG = 21
+const DT_TEXTREL = 22
 const DT_JMPREL = 23
 const DT_INIT_ARRAY = 25
 const DT_FINI_ARRAY = 26
@@ -46,7 +47,10 @@ const DT_PREINIT_ARRAYSZ = 33
 const DT_RELACOUNT = 1879048185
 const DT_FLAGS_1 = 1879048187
 const DT_GNU_HASH = 1879047925
+const DT_AARCH64_BTI_PLT = 1879048193
+const DT_AARCH64_PAC_PLT = 1879048195
 const DF_BIND_NOW = 8
+const DF_TEXTREL = 4
 const DF_1_NOW = 1
 const DF_1_PIE = 134217728
 const RELA_SIZE = 24
@@ -112,6 +116,9 @@ export type LinkFacts = {
   pie: Bool,
   debug: Bool,
   spare: Int,
+  bti: Bool = false,
+  pac: Bool = false,
+  textrel: Bool = false,
 }
 
 pure offset_entry(tag: Int, offset: Int?) -> List[Entry] {
@@ -153,9 +160,14 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
   if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined("_fini"))] }
   if facts.hash { entries += [Entry(tag: DT_HASH, value: Address(".hash"))] }
   if facts.gnu_hash { entries += [Entry(tag: DT_GNU_HASH, value: Address(".gnu.hash"))] }
-  if facts.now { entries += [Entry(tag: DT_FLAGS, value: Constant(DF_BIND_NOW))] }
+  if facts.textrel { entries += [Entry(tag: DT_TEXTREL, value: Constant(0))] }
+  var flags = if facts.now { DF_BIND_NOW } else { 0 }
+  if facts.textrel { flags = flags.word_or(DF_TEXTREL) }
+  if flags != 0 { entries += [Entry(tag: DT_FLAGS, value: Constant(flags))] }
   let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 })
   if flags1 != 0 { entries += [Entry(tag: DT_FLAGS_1, value: Constant(flags1))] }
+  if facts.bti { entries += [Entry(tag: DT_AARCH64_BTI_PLT, value: Constant(0))] }
+  if facts.pac { entries += [Entry(tag: DT_AARCH64_PAC_PLT, value: Constant(0))] }
   if facts.debug { entries += [Entry(tag: DT_DEBUG, value: Constant(0))] }
   for _ in range(1 + facts.spare) { entries += [Entry(tag: DT_NULL, value: Constant(0))] }
   entries
@@ -189,7 +201,7 @@ pure constant(value: Value) -> Int {
 }
 
 ## The section .dynamic, and _DYNAMIC at its start unless an input defines that name.
-export pure part(entries: List[Entry], machine: request.Machine, defined_by_input: Bool) -> Result[linker.Part, failure.LinkError] {
+export pure part(entries: List[Entry], machine: request.Machine, defined_by_input: Bool, read_only: Bool = false) -> Result[linker.Part, failure.LinkError] {
   var contents: List[Bytes] = []
   var symbols: List[object.Symbol] = []
   var known: Map[Int] = {}
@@ -205,7 +217,8 @@ export pure part(entries: List[Entry], machine: request.Machine, defined_by_inpu
     fills += [object.Relocation(offset: index * ENTRY_SIZE + WORD_SIZE, kind: pie.absolute_64(machine), symbol: known.get(name) ?? 0, addend: 0)]
   }
   let size = entries.len() * ENTRY_SIZE
-  let section = object.Section(name: SECTION, kind: abi.SHT_DYNAMIC, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: WORD_SIZE, entry_size: ENTRY_SIZE, size: size, link: 0, info: 0, data: bytes.concat(contents))
+  let flags = if read_only { abi.SHF_ALLOC } else { abi.SHF_ALLOC + abi.SHF_WRITE }
+  let section = object.Section(name: SECTION, kind: abi.SHT_DYNAMIC, flags: flags, align: WORD_SIZE, entry_size: ENTRY_SIZE, size: size, link: 0, info: 0, data: bytes.concat(contents))
   if !defined_by_input {
     symbols += [object.Symbol(name: TABLE_SYMBOL, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: object.InSection(0))]
   }

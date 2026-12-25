@@ -27,6 +27,28 @@ pure array_edge(output: Str, end: Bool, arrays: Map[Bool]) -> object.Place {
   if end { object.ChunkEnd(output) } else { object.ChunkStart(output) }
 }
 
+const STANDARD = [
+  "__ehdr_start",
+  "__init_array_start",
+  "__init_array_end",
+  "__fini_array_start",
+  "__fini_array_end",
+  "__preinit_array_start",
+  "__preinit_array_end",
+  "__bss_start",
+  "_end",
+  "_etext",
+  "_edata",
+  "__executable_start",
+  "__rela_iplt_start",
+  "__rela_iplt_end",
+  "end",
+  "etext",
+  "edata",
+  "__dso_handle",
+]
+const HIDDEN = 2
+
 # The linker-defined names that do not depend on a section's name.
 pure standard(name: Str, arrays: Map[Bool]) -> object.Place? {
   match name {
@@ -53,7 +75,8 @@ pure standard(name: Str, arrays: Map[Bool]) -> object.Place? {
   }
 }
 
-## Defines each boundary symbol that an input refers to and none defines.
+## Defines the standard boundary symbols that no input defines, and each `__start_`/`__stop_` boundary that an input
+## refers to.
 export pure part(objects: List[object.Object], sites: Map[plan.Site]) -> linker.Part {
   var section_names: Map[Bool] = {}
   var arrays: Map[Bool] = {}
@@ -67,14 +90,21 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site]) -> linker.
   }
   var symbols: List[object.Symbol] = []
   var seen: Map[Bool] = {}
+  for name in STANDARD {
+    if name in sites { continue }
+    let place = standard(name, arrays)
+    if place != null {
+      seen[name] = true
+      symbols += [object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: HIDDEN, place: place)]
+    }
+  }
   for unit in objects {
     for symbol in unit.symbols[unit.first_global..] {
       if !(symbol.place is object.Undefined) or symbol.name in sites or symbol.name in seen { continue }
-      seen[symbol.name] = true
-      let fixed = standard(symbol.name, arrays)
-      let place = if fixed != null { fixed } else { boundary(symbol.name, section_names) }
+      let place = boundary(symbol.name, section_names)
       if place != null {
-        symbols += [object.Symbol(name: symbol.name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: place)]
+        seen[symbol.name] = true
+        symbols += [object.Symbol(name: symbol.name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: HIDDEN, place: place)]
       }
     }
   }

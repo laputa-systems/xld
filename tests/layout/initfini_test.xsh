@@ -41,15 +41,16 @@ pure reference(name: Str) -> object.Symbol {
   object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)
 }
 
-test standard_names_are_defined_only_when_referenced_and_missing_arrays_are_empty {
-  let unit = {...holder([array_section(".init_array", 8)]), symbols: [reference("__init_array_start"), reference("__init_array_end"), reference("__fini_array_start"), reference("_end"), reference("__ehdr_start"), reference("unrelated")]}
+test standard_names_are_defined_when_missing_and_missing_arrays_are_empty {
+  let unit = {...holder([array_section(".init_array", 8)]), symbols: [reference("__start_custom"), reference("unrelated")]}
   let part = boundaries.part([unit], {})
-  let places = [symbol.place for symbol in part.symbols]
-  assert [symbol.name for symbol in part.symbols] == ["__init_array_start", "__init_array_end", "__fini_array_start", "_end", "__ehdr_start"]
-  assert places[0] == object.ChunkStart(".init_array")
-  assert places[1] == object.ChunkEnd(".init_array")
-  assert places[2] == object.Absolute
-  assert places[3] == object.ImageEnd
-  assert places[4] == object.ImageStart
-  assert boundaries.part([unit], {_end: plan.Site(object: 0, symbol: 3)}).symbols.len() == 4
+  var by_name: Map[object.Symbol] = {}
+  for symbol in part.symbols { by_name[symbol.name] = symbol }
+  assert by_name["__init_array_start"].place == object.ChunkStart(".init_array")
+  assert by_name["__init_array_end"].place == object.ChunkEnd(".init_array")
+  assert by_name["__fini_array_start"].place == object.Absolute
+  assert by_name["_end"].place == object.ImageEnd
+  assert by_name["__ehdr_start"].place == object.ImageStart
+  assert by_name["end"].place == object.ImageEnd
+  assert boundaries.part([unit], {_end: plan.Site(object: 0, symbol: 3)}).symbols.len() == part.symbols.len() - 1
 }

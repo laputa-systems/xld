@@ -101,8 +101,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.default_symver, option: "--default-symver"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
-    Refusal(asked: dynamic_output and wanted.z_relro == false, option: "-z norelro"),
-    Refusal(asked: static_pie and wanted.z_relro == false, option: "-z norelro"),
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
@@ -133,21 +131,9 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.z_dlopen, option: "-z nodlopen"),
     Refusal(asked: !wanted.z_dump, option: "-z nodump"),
     Refusal(asked: !wanted.z_copyreloc, option: "-z nocopyreloc"),
-    Refusal(asked: wanted.z_keep_text_section_prefix, option: "-z keep-text-section-prefix"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
-    Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
-    Refusal(asked: !static_link and wanted.z_ibt, option: "-z ibt"),
-    Refusal(asked: !static_link and wanted.z_shstk, option: "-z shstk"),
-    Refusal(asked: !static_link and wanted.z_force_bti, option: "-z force-bti"),
-    Refusal(asked: !static_link and wanted.z_pac_plt, option: "-z pac-plt"),
-    Refusal(asked: !static_link and wanted.z_gcs != request.GcsImplicit, option: "-z gcs"),
-    Refusal(asked: !static_link and wanted.z_cet_report != request.ReportNone, option: "-z cet-report"),
-    Refusal(asked: !static_link and (wanted.z_bti_report ?? request.ReportNone) != request.ReportNone, option: "-z bti-report"),
-    Refusal(asked: !static_link and (wanted.z_gcs_report ?? request.ReportNone) != request.ReportNone, option: "-z gcs-report"),
-    Refusal(asked: (wanted.z_gcs_report_dynamic ?? request.ReportNone) != request.ReportNone, option: "-z gcs-report-dynamic"),
-    Refusal(asked: !static_link and wanted.z_x86_64_isa_level != 0, option: "-z x86-64-v"),
   ]
   for refusal in refusals {
     if refusal.asked { return Err(failure.unsupported(refusal.option)) }
@@ -245,7 +231,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   let merged = merge.merge(objects, merge.COMMENT_VERSION)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
-  let properties = property.construct(framed.objects, machine, effective)
+  let properties = property.construct(framed.objects, machine, effective, [input.library for input in loaded.libraries])
   objects = properties.objects
   for diagnostic in properties.diagnostics {
     if diagnostic.warning {
@@ -259,7 +245,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, provided)?
+  let plt_bti = machine is request.Arm64 and property.arm64_bti(properties.entries)
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, provided, plt_bti, effective.z_pac_plt)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
@@ -271,7 +258,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
   var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping)?
+  var layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping)?
+  layout = {...layout, plt_bti: plt_bti, plt_pac: effective.z_pac_plt}
   if segs.has_rwx(layout.segments) {
     let warn_rwx = effective.warn_rwx_segments ?? true
     let message = f"{effective.output} has a LOAD segment with RWX permissions"

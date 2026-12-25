@@ -5,6 +5,7 @@
 use src.contracts.failure
 use src.contracts.request
 use src.elf.fields
+use src.elf.gnu_note
 use src.elf.names
 
 ## One dynamic symbol. version is "" for an unversioned symbol. A versioned definition is the default version (`foo@@V`,
@@ -35,6 +36,7 @@ export type Library = {
   needed: List[Str],
   machine: request.Machine,
   symbols: List[Symbol],
+  properties: List[gnu_note.Entry] = [],
 }
 
 type Header = {name: Int, kind: Int, flags: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
@@ -52,6 +54,7 @@ const ET_DYN = 3
 const SHT_NULL = 0
 const SHT_STRTAB = 3
 const SHT_DYNAMIC = 6
+const SHT_NOTE = 7
 const SHT_NOBITS = 8
 const SHT_DYNSYM = 11
 const SHT_GNU_VERDEF = 1879048189
@@ -227,6 +230,13 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
   let headers = [header_at(name, table, index * SECTION_HEADER_SIZE)? for index in range(count)]
   if headers[0].kind != SHT_NULL { return Err(failure.malformed(name, "section 0 is not the null section")) }
 
+  var properties: List[gnu_note.Entry] = []
+  for index, header in headers {
+    if index == 0 or header.kind != SHT_NOTE { continue }
+    let note = contents(name, data, headers, index, "a note section")?
+    properties += gnu_note.entries(note)
+  }
+
   var needed: List[Str] = []
   var soname: Str? = null
   let dynamic = find_kind(name, headers, SHT_DYNAMIC, "dynamic")?
@@ -240,7 +250,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
   }
 
   let dynsym = find_kind(name, headers, SHT_DYNSYM, "dynamic symbol table")?
-  if dynsym == null { return Ok(Library(name: name, soname: soname, needed: needed, machine: machine, symbols: [])) }
+  if dynsym == null { return Ok(Library(name: name, soname: soname, needed: needed, machine: machine, symbols: [], properties: properties)) }
   let symtab = headers[dynsym]
   if symtab.size % SYMBOL_SIZE != 0 { return Err(failure.malformed(name, "dynamic symbol table size is not a multiple of 24")) }
   let total = symtab.size / SYMBOL_SIZE
@@ -306,5 +316,5 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
       writable: writable,
     )]
   }
-  Ok(Library(name: name, soname: soname, needed: needed, machine: machine, symbols: symbols))
+  Ok(Library(name: name, soname: soname, needed: needed, machine: machine, symbols: symbols, properties: properties))
 }

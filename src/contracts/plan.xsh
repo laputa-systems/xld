@@ -36,4 +36,4 @@ export type Thunk = {name: Str, chunk: Int, offset: Int, address: Int, target: I
 ## The complete layout. addresses[object][section] is null for a section that is not in memory. positions[object][section]
 ## is the offset inside its output section of a section that is in the file but not in memory, such as debug information,
 ## and null for every other section.
-export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int, positions: List[List[Int?]] = [], thunks: List[Thunk] = []}
+export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int, positions: List[List[Int?]] = [], thunks: List[Thunk] = [], plt_bti: Bool = false, plt_pac: Bool = false}

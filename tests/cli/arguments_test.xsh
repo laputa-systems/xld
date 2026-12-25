@@ -335,11 +335,11 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-q", "a.o"]) == ""
   assert refused_option(["-static", "-Bsymbolic", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
   assert refused_option(["-static", "-z", "ibt", "-z", "shstk", "-z", "force-bti", "-z", "pac-plt", "-z", "gcs=always", "-z", "cet-report=error", "-z", "bti-report=warning", "-z", "gcs-report=warning", "-z", "x86-64-v3", "a.o"]) == ""
-  assert refused_option(["-r", "-z", "ibt", "a.o"]) == "-z ibt"
-  assert refused_option(["-r", "-z", "gcs=always", "a.o"]) == "-z gcs"
-  assert refused_option(["-r", "-z", "gcs-report-dynamic=warning", "a.o"]) == "-z gcs-report-dynamic"
-  assert refused_option(["-static", "-pie", "-z", "force-bti", "a.o"]) == "-z force-bti"
-  assert refused_option(["-static", "-pie", "-z", "x86-64-v3", "a.o"]) == "-z x86-64-v"
+  assert refused_option(["-r", "-z", "ibt", "a.o"]) == ""
+  assert refused_option(["-r", "-z", "gcs=always", "a.o"]) == ""
+  assert refused_option(["-r", "-z", "gcs-report-dynamic=warning", "a.o"]) == ""
+  assert refused_option(["-static", "-pie", "-z", "force-bti", "a.o"]) == ""
+  assert refused_option(["-static", "-pie", "-z", "x86-64-v3", "a.o"]) == ""
   assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
   assert refused_option(["-r", "-Bsymbolic", "a.o"]) == "-Bsymbolic"
@@ -393,12 +393,9 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-z", "nodlopen"],
     ["-z", "nodump"],
     ["-z", "nocopyreloc"],
-    ["-z", "keep-text-section-prefix"],
     ["-z", "start-stop-visibility=protected"],
-    ["-z", "rodynamic"],
     ["-z", "rewrite-endbr"],
     ["-z", "dynamic-undefined-weak"],
-    ["-z", "gcs-report-dynamic=warning"],
   ]
   for argv in cases {
     let option = refused_option(argv)
@@ -435,7 +432,7 @@ test segment_shape_options_are_honored {
 
 test a_static_pie_honors_what_it_implements_and_refuses_the_rest {
   assert refused_option(["-static", "-pie", "--no-dynamic-linker", "-z", "text", "-z", "now", "-z", "relro", "-Bsymbolic", "--hash-style=gnu", "--spare-dynamic-tags=1"]) == ""
-  assert refused_option(["-static", "-pie", "-z", "norelro"]) == "-z norelro"
+  assert refused_option(["-static", "-pie", "-z", "norelro"]) == ""
   assert refused_option(["-pie", "--spare-dynamic-tags=1"]) == "--spare-dynamic-tags"
   assert refused_option(["-static", "--spare-dynamic-tags=1"]) == "--spare-dynamic-tags"
 }
@@ -448,5 +445,5 @@ test options_that_matter_only_to_other_output_kinds_are_refused_there {
   let dynamic = request.Request(inputs: [], limits: request.Limits(), z_relro: true, output_kind: request.Pie)
   assert link.refuse_unimplemented(dynamic) is Ok(_)
   let norelro = request.Request(inputs: [], limits: request.Limits(), z_relro: false, output_kind: request.Shared)
-  assert link.refuse_unimplemented(norelro) is Err(_)
+  assert link.refuse_unimplemented(norelro) is Ok(_)
 }

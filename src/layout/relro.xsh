@@ -4,8 +4,12 @@
 use src.contracts.request
 
 # The position of a read-only-after-relocation section among them, and the rank of one that is not.
-const RELRO_ORDER = [".data.rel.ro", ".dynamic", ".fini_array", ".init_array", ".preinit_array", ".got"]
+const RELRO_ORDER = [".data.rel.ro", ".dynamic", ".fini_array", ".init_array", ".preinit_array", ".got", ".toc", ".openbsd.randomdata"]
 const NOT_RELRO = 9
+
+pure data_relro(name: Str) -> Bool {
+  name.ends_with(".rel.ro") or name.ends_with(".rel.ro.hot") or name.ends_with(".rel.ro.unlikely")
+}
 
 ## Whether the output is position-independent: it has base address 0 and relocates itself.
 export pure position_independent(kind: request.OutputKind) -> Bool {
@@ -18,8 +22,9 @@ export pure position_independent(kind: request.OutputKind) -> Bool {
 
 ## The order of a writable section within the RELRO region, or 9 when it does not belong to it.
 export pure order(name: Str) -> Int {
-  for index, member in RELRO_ORDER {
-    if name == member { return index }
+  if data_relro(name) { return 0 }
+  for index, member in RELRO_ORDER[1..] {
+    if name == member { return index + 1 }
   }
   NOT_RELRO
 }
@@ -32,13 +37,14 @@ export pure covers(name: Str) -> Bool {
 ## The position of a writable section when the procedure linkage table words are made read-only too.
 export pure order_with_plt(name: Str, plt: Bool) -> Int {
   if !plt { return order(name) }
-  if name == ".data.rel.ro" { return 0 }
+  if data_relro(name) { return 0 }
   if name == ".dynamic" { return 1 }
   if name == ".got.plt" { return 2 }
   if name == ".fini_array" { return 3 }
   if name == ".init_array" { return 4 }
   if name == ".preinit_array" { return 5 }
   if name == ".got" { return 6 }
+  if name == ".toc" or name == ".openbsd.randomdata" { return 7 }
   NOT_RELRO
 }
 

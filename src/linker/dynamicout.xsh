@@ -487,22 +487,23 @@ pure build_relocations(machine: request.Machine, specs: Scan, objects_len: Int, 
   ))
 }
 
-pure build_plt(names: List[Str], machine: request.Machine) -> linker.Part {
-  if names.is_empty() { return linker.Part(sections: [], symbols: [], relocations: []) }
-  let size = pltcode.HEADER_SIZE + names.len() * pltcode.ENTRY_SIZE
-  var symbols: List[object.Symbol] = []
+pure build_plt(names: List[Str], machine: request.Machine, bti: Bool, pac: Bool) -> linker.Part {
+  let stride = pltcode.entry_size(machine, bti, pac)
+  let size = pltcode.HEADER_SIZE + names.len() * stride
+  var symbols: List[object.Symbol] = [
+    object.Symbol(name: "_PROCEDURE_LINKAGE_TABLE_", value: 0, size: 0, bind: abi.STB_LOCAL, kind: 0, visibility: 0, place: object.InSection(0)),
+  ]
   for index, name in names {
-    symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
+    symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index, stride), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
   }
   linker.Part(
-    sections: [object.Section(name: ".plt", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_EXECINSTR, align: 16, entry_size: 0, size: size, link: 0, info: 0, data: bytes.concat([pack.padding(size)?]))],
+    sections: [object.Section(name: ".plt", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_EXECINSTR, align: 16, entry_size: stride, size: size, link: 0, info: 0, data: bytes.concat([pack.padding(size)?]))],
     symbols: symbols,
     relocations: [[]],
   )
 }
 
 pure build_got_plt(machine: request.Machine, count: Int) -> Result[linker.Part, failure.LinkError] {
-  if count == 0 { return Ok(linker.Part(sections: [], symbols: [], relocations: [])) }
   let size = PLT_HEADER_SIZE + count * WORD_SIZE
   var symbols = [
     object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.ChunkStart(".dynamic")),
@@ -544,13 +545,19 @@ pure build_rela_plt(machine: request.Machine, names: List[Str], gotplt_index: In
 
 ## The parts to add after the base linker object for a dynamic PIE or shared library. objects.len() is the final linker
 ## object's index, and the base object's section indices stay the same in the joined object.
-export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], extra: List[object.Symbol] = []) -> Result[List[linker.Part], failure.LinkError] {
+export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], extra: List[object.Symbol] = [], plt_bti: Bool = false, plt_pac: Bool = false) -> Result[List[linker.Part], failure.LinkError] {
   let kind = wanted.output_kind
   let objects_len = objects.len()
   let import_set = external_names(objects, libraries, kind)
   let got_index = got_section(base)
   var extra_map: Map[object.Symbol] = {}
   for symbol in extra { extra_map[symbol.name] = symbol }
+  for index in range(base.first_global, base.symbols.len()) {
+    let symbol = base.symbols[index]
+    if symbol.name.is_empty() or symbol.name in extra_map { continue }
+    if symbol.place is object.Undefined or symbol.place is object.Absolute { continue }
+    extra_map[symbol.name] = symbol
+  }
   let names = plt_names(objects, sites, extra_map, import_set, machine)
   var scan = scan_got(Scan(relative: [], named: [], fixed: [], imports: []), base, got_index, machine, kind, sites, objects, import_set, extra_map, objects_len)
   var object_index = 0
@@ -601,15 +608,14 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     extras += [part]
     next_section += part.sections.len()
   }
-  let plt_part = build_plt(names, machine)
-  var gotplt_index = -1
+  let plt_part = build_plt(names, machine, plt_bti, plt_pac)
+  extras += [plt_part]
+  next_section += 1
+  let gotplt = build_got_plt(machine, names.len())?
+  let gotplt_index = next_section
+  extras += [gotplt]
+  next_section += 1
   if !names.is_empty() {
-    extras += [plt_part]
-    next_section += 1
-    let gotplt = build_got_plt(machine, names.len())?
-    gotplt_index = next_section
-    extras += [gotplt]
-    next_section += 1
     let rela_plt = build_rela_plt(machine, names, gotplt_index, objects_len, dynindex)?
     extras += [rela_plt]
     next_section += 1
@@ -639,10 +645,12 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     fini: "_fini" in sites,
     now: wanted.z_now ?? false,
     pie: kind == request.Pie,
-    debug: kind == request.Pie,
+    debug: kind == request.Pie and !wanted.z_rodynamic,
     spare: wanted.spare_dynamic_tags,
+    bti: plt_bti,
+    pac: plt_pac,
   )
-  let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites)?
+  let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites, wanted.z_rodynamic)?
   extras += [dynamic]
   Ok(extras)
 }
