@@ -53,3 +53,18 @@ test standard_names_are_defined_only_when_referenced_and_missing_arrays_are_empt
   assert places[4] == object.ImageStart
   assert boundaries.part([unit], {_end: plan.Site(object: 0, symbol: 3)}).symbols.len() == 4
 }
+
+test start_stop_sanitizes_section_names_and_protected_exports_them {
+  let plain_section = object.Section(name: ".caf\xc3\xa9", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+  let unit = holder([plain_section])
+  assert boundaries.part([unit], {}).symbols.is_empty()
+  let started = boundaries.part([unit], {}, true, false)
+  assert [symbol.name for symbol in started.symbols] == ["__start_caf__", "__stop_caf__"]
+  assert [symbol.visibility for symbol in started.symbols] == [2, 2]
+  assert started.symbols[0].place == object.ChunkStart(".caf\xc3\xa9")
+  assert started.symbols[1].place == object.ChunkEnd(".caf\xc3\xa9")
+  let protected_part = boundaries.part([unit], {}, true, true)
+  assert [symbol.visibility for symbol in protected_part.symbols] == [0, 0]
+  let identifier = holder([object.Section(name: "items", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")])
+  assert [symbol.name for symbol in boundaries.part([identifier], {}).symbols] == ["__start_items", "__stop_items"]
+}
