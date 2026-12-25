@@ -8,6 +8,7 @@ donor/allow-multiple-definition	x86_64	native
 donor/arch-aarch64-emit-relocs-tlsdesc-relax	aarch64	native
 donor/arch-aarch64-mcmodel-tiny	aarch64	native
 donor/arch-aarch64-note-property	aarch64	native
+donor/arch-aarch64-range-extension-thunk-disassembly	aarch64	native
 donor/arch-aarch64-tls-le-error	aarch64	native
 donor/arch-aarch64-tlsle-ldst	aarch64	native
 donor/arch-x86_64-comdat-signatures	x86_64	native
@@ -80,6 +81,7 @@ donor/disable-new-dtags	aarch64	native
 donor/disable-new-dtags	x86_64	native
 donor/discard	aarch64	native
 donor/discard	x86_64	native
+donor/discard-section	aarch64	native
 donor/dso-undef	aarch64	native
 donor/dso-undef-archive-version	aarch64	native
 donor/dso-undef-archive-version	x86_64	native
@@ -108,6 +110,7 @@ donor/emit-relocs	aarch64	native
 donor/emit-relocs	x86_64	native
 donor/emit-relocs-cpp	aarch64	native
 donor/emit-relocs-cpp	x86_64	native
+donor/emit-relocs-dead-sections	aarch64	native
 donor/emit-relocs-local-sym	aarch64	native
 donor/emit-relocs-local-sym	x86_64	native
 donor/emit-relocs-strip-all	aarch64	native
@@ -142,6 +145,7 @@ donor/export-from-exe	aarch64	native
 donor/export-from-exe	x86_64	native
 donor/func-addr	aarch64	native
 donor/func-addr	x86_64	native
+donor/gc-sections	aarch64	native
 donor/gc-sections-start-stop	aarch64	native
 donor/gdb-index-compress-output	aarch64	native
 donor/gdb-index-compress-output	x86_64	native
@@ -197,6 +201,7 @@ donor/icf-safe-address-taken	aarch64	native
 donor/icf-safe-address-taken	x86_64	native
 donor/icf-symtab	aarch64	native
 donor/icf-symtab	x86_64	native
+donor/image-base	aarch64	native
 donor/invalid-version-script	aarch64	native
 donor/invalid-version-script	x86_64	native
 donor/issue646	aarch64	native
@@ -234,7 +239,9 @@ donor/linker-script4	aarch64	native
 donor/linker-script4	x86_64	native
 donor/long-symbol-name	aarch64	native
 donor/long-symbol-name	x86_64	native
+donor/many-input-sections	aarch64	native
 donor/many-input-sections	x86_64	native
+donor/many-output-sections	aarch64	native
 donor/mcmodel-large	x86_64	native
 donor/mergeable-entsize-order	aarch64	native
 donor/mergeable-entsize-order	x86_64	native
@@ -246,6 +253,7 @@ donor/mergeable-weak-def	aarch64	native
 donor/mergeable-weak-def	x86_64	native
 donor/missing-error	aarch64	native
 donor/missing-error	x86_64	native
+donor/nmagic	aarch64	native
 donor/no-eh-frame-header	aarch64	native
 donor/no-eh-frame-header	x86_64	native
 donor/no-interp-on-shared	aarch64	native
@@ -270,6 +278,7 @@ donor/omagic	aarch64	native
 donor/omagic	x86_64	native
 donor/pack-dyn-relocs-android	aarch64	native
 donor/pack-dyn-relocs-android	x86_64	native
+donor/physical-image-base	aarch64	native
 donor/pie	aarch64	native
 donor/pie	x86_64	native
 donor/plt-struct-return	aarch64	native
@@ -278,12 +287,16 @@ donor/plt-symbols	aarch64	native
 donor/plt-symbols	x86_64	native
 donor/pltgot	aarch64	native
 donor/pltgot	x86_64	native
+donor/preinit-array	aarch64	native
 donor/print-dependencies	aarch64	native
 donor/print-dependencies	x86_64	native
 donor/print-map	aarch64	native
 donor/print-map	x86_64	native
+donor/program-header-align	aarch64	native
 donor/protected	aarch64	native
 donor/protected	x86_64	native
+donor/range-extension-thunk	aarch64	native
+donor/range-extension-thunk-section-offset	aarch64	native
 donor/range-extension-thunk2	aarch64	native
 donor/range-extension-thunk2	x86_64	native
 donor/range-extension-thunk4	aarch64	native
@@ -326,10 +339,17 @@ donor/response-file-quoting	aarch64	native
 donor/response-file-quoting	x86_64	native
 donor/retain-symbols-file	aarch64	native
 donor/retain-symbols-file	x86_64	native
+donor/reverse-sections	aarch64	native
+donor/rodata-name	aarch64	native
 donor/rosegment	aarch64	native
 donor/rosegment	x86_64	native
 donor/rpath	aarch64	native
 donor/rpath	x86_64	native
+donor/section-align	aarch64	native
+donor/section-attributes	aarch64	native
+donor/section-order	aarch64	native
+donor/section-start	aarch64	native
+donor/section-start-overlap	aarch64	native
 donor/separate-debug-file	aarch64	native
 donor/separate-debug-file	x86_64	native
 donor/separate-debug-file-debuglink	aarch64	native
@@ -338,6 +358,8 @@ donor/separate-debug-file-sort	aarch64	native
 donor/separate-debug-file-sort	x86_64	native
 donor/shared	aarch64	native
 donor/shared	x86_64	native
+donor/shuffle-sections	aarch64	native
+donor/shuffle-sections-seed	aarch64	native
 donor/soname	aarch64	native
 donor/soname	x86_64	native
 donor/sort-debug-info-merged-str	aarch64	native
@@ -377,12 +399,14 @@ donor/symver-dup	aarch64	native
 donor/symver-dup	x86_64	native
 donor/symver-executable	aarch64	native
 donor/symver-executable	x86_64	native
+donor/synthetic-symbols	aarch64	native
 donor/sysroot	aarch64	native
 donor/sysroot	x86_64	native
 donor/sysroot-linker-script	aarch64	native
 donor/sysroot-linker-script	x86_64	native
 donor/tail-call	aarch64	native
 donor/tail-call	x86_64	native
+donor/text-startup	aarch64	native
 donor/textrel	aarch64	native
 donor/textrel	x86_64	native
 donor/thin-archive	aarch64	native
@@ -425,6 +449,7 @@ donor/tlsdesc-static	aarch64	native
 donor/tlsdesc-static	x86_64	native
 donor/trace	aarch64	native
 donor/trace	x86_64	native
+donor/ttext-segment	aarch64	native
 donor/undefined	aarch64	native
 donor/undefined	x86_64	native
 donor/undefined-glob	aarch64	native
@@ -433,6 +458,7 @@ donor/undefined-glob-gc-sections	aarch64	native
 donor/undefined-glob-gc-sections	x86_64	native
 donor/undefined2	aarch64	native
 donor/undefined2	x86_64	native
+donor/unknown-section-type	aarch64	native
 donor/unresolved-symbols	aarch64	native
 donor/unresolved-symbols	x86_64	native
 donor/unresolved-symbols2	aarch64	native

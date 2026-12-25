@@ -36,7 +36,7 @@ script-inputs	strong	inputs,script-parser	landed	+src/,+tests/	xsht test tests/i
 map	cheap	inputs	landed	+src/,+tests/	xsht test tests/report
 symbol-table-options	cheap	symtab,inputs	landed	+src/,+tests/	xsht test tests/emit/symbol_options_test.xsh
 icf	strong	gc,eh-frame	landed	+src/,+tests/	xsht test tests/resolve/icf_test.xsh
-section-placement	strong	skeleton	pending	+src/,+tests/	xsht test tests/layout/placement_test.xsh
+section-placement	strong	skeleton	landed	+src/,+tests/	xsht test tests/layout/placement_test.xsh
 segment-options	strong	skeleton	landed	+src/,+tests/	xsht test tests/layout/segments_test.xsh
 thunks	strong	thunks-plan	landed	+src/,+tests/	xsht test tests/layout/thunk_layout_test.xsh
 compressed-debug	strong	debug	landed	+src/,+tests/	xsht test tests/codec
