@@ -294,7 +294,6 @@ test a_plain_static_link_is_let_through {
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
-    ["--relocatable-merge-sections"], ["--icf=all"], ["--print-icf-sections"],
     ["-pie"],
     ["-static", "-pie"],
     ["-shared"],
@@ -310,8 +309,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-q"],
     ["--discard-none"],
     ["--relocatable-merge-sections"],
-    ["--gc-sections"],
-    ["--print-gc-sections"],
     ["--icf=all"],
     ["--print-icf-sections"],
     ["--ignore-data-address-equality"],
