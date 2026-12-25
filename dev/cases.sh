@@ -2,6 +2,7 @@
 # Runs the named cases with xld on every machine this host can judge and fails unless all of them pass.
 # Usage: cases.sh ladder/13-archive donor/whole-archive @pack-gc ...   
 # @UNIT means the donor cases packs.tsv gives UNIT. The single argument "recorded" means every recorded pass.
+# With RESULTS=FILE the rows of that suite run decide, and nothing runs again.
 set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -24,7 +25,12 @@ while read -r id; do
     awk -F '\t' -v id="$id" '$1 == id { print $1 "\t" $2; found = 1 } END { exit !found }' conformance/cases.tsv >>.work/tmp/wanted ||
         { echo "cases: no such case: $id" >&2; exit 2; }
 done <.work/tmp/names
-sh dev/lab.sh sh -c 'sh dev/lab/tools.sh check && exec xsh dev/lab/suite.xsh -- xld .work/cases.tsv --list .work/tmp/wanted --jobs "$1"' sh "${XLD_JOBS:-0}"
+if [ -n "${RESULTS:-}" ]; then
+    awk -F '\t' 'FNR == NR { want[$1 FS $2] = 1; next } ($1 FS $2) in want' .work/tmp/wanted "$RESULTS" >.work/cases.tsv
+    [ -s .work/cases.tsv ] || { echo "cases: $RESULTS has none of them" >&2; exit 2; }
+else
+    sh dev/lab.sh sh -c 'sh dev/lab/tools.sh check && exec xsh dev/lab/suite.xsh -- xld .work/cases.tsv --list .work/tmp/wanted --jobs "$1"' sh "${XLD_JOBS:-0}"
+fi
 status=0
 awk -v mode=require -f dev/score.awk conformance/cases.tsv conformance/passing.tsv .work/cases.tsv || status=$?
 [ "$status" -eq 0 ] || echo "cases: full logs are in .work/cases.tsv.d/" >&2
