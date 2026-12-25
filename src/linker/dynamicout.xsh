@@ -10,11 +10,16 @@ use src.contracts.relocation
 use src.contracts.request
 use src.dynamic.hash as hashes
 use src.dynamic.plt as pltcode
+use src.dynamic.relr as packed
 use src.dynamic.versions as vtable
 use src.elf.shared as elfshared
 use src.emit.pack
 use src.emit.strtab
 use src.io.inputs as inputs
+use src.layout.arrange
+use src.layout.placement
+use src.layout.segments as segs
+use src.layout.tls as thread
 use src.linker.dynamic as dynsec
 use src.linker.got
 use src.linker.versioning
@@ -44,6 +49,9 @@ const SHF_EXECINSTR = 4
 const HIGH32 = 4294967296
 const R_X86_64_GLOB_DAT = 6
 const R_AARCH64_GLOB_DAT = 1025
+const SHT_RELR = 19
+const SHT_ANDROID_RELA = 1610612738
+const SHT_ANDROID_RELR = 1879047936
 
 ## The global names a reference may leave undefined: every public definition of a shared library, and for a shared
 ## output every undefined name its objects mention, which the loader resolves.
@@ -281,7 +289,19 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
   }
   var definitions: List[Str] = []
   if let settings = applied { definitions = settings.definitions }
-  let version_plan = vtable.plan(vtable.Request(soname: versioning.verdef_base(wanted), definitions: definitions, guarded: [], symbols: bindings))?
+  var guarded: List[Str] = []
+  if wanted.pack_dyn_relocs is request.PackRelr or wanted.pack_dyn_relocs is request.PackAndroidRelr {
+    for input in libraries {
+      let soname_value_entry = input.library.soname ?? input.path
+      var glibc = soname_value_entry.starts_with("libc.so.")
+      var glibc_version = false
+      for symbol in input.library.symbols {
+        if symbol.version.starts_with("GLIBC_2.") { glibc_version = true }
+      }
+      if glibc and glibc_version and soname_value_entry not in guarded { guarded += [soname_value_entry] }
+    }
+  }
+  let version_plan = vtable.plan(vtable.Request(soname: versioning.verdef_base(wanted), definitions: definitions, guarded: guarded, symbols: bindings))?
   var strings: List[Str] = []
   for entry in entries { strings += [entry.name] }
   strings += strings_tail
@@ -502,8 +522,8 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
   Ok(result)
 }
 
-pure build_relocations(machine: request.Machine, specs: Scan, objects_len: Int, dynindex: Map[Int]) -> Result[linker.Part, failure.LinkError] {
-  let count = specs.relative.len() + specs.named.len() + specs.fixed.len()
+pure build_relocations(machine: request.Machine, relative: List[RelativeSpec], named: List[NamedSpec], fixed: List[FixedSpec], objects_len: Int, dynindex: Map[Int]) -> Result[linker.Part, failure.LinkError] {
+  let count = relative.len() + named.len() + fixed.len()
   if count == 0 { return Ok(linker.Part(sections: [], symbols: [], relocations: [])) }
   let absolute = relocpie.absolute_64(machine)
   let relative_kind = relocpie.relative(machine)
@@ -512,7 +532,7 @@ pure build_relocations(machine: request.Machine, specs: Scan, objects_len: Int, 
   var known: Map[Int] = {}
   var fills: List[object.Relocation] = []
   var index = 0
-  for spec in specs.relative {
+  for spec in relative {
     let info = pack.field(relative_kind, 8)?
     data_parts += [pack.padding(8)?, info, pack.padding(8)?]
     let place_key = f"p:{spec.place_owner}:{spec.place_section}"
@@ -526,7 +546,7 @@ pure build_relocations(machine: request.Machine, specs: Scan, objects_len: Int, 
     fills += [object.Relocation(offset: index * RELA_SIZE + 16, kind: absolute, symbol: target_index, addend: spec.addend)]
     index += 1
   }
-  for spec in specs.named {
+  for spec in named {
     let symbol_index = dynindex.get(spec.name) ?? -1
     if symbol_index < 0 { return Err(failure.malformed("<linker>", f"dynamic relocation against {spec.name}, which is not in .dynsym")) }
     let number = symbol_index * HIGH32 + spec.kind
@@ -539,7 +559,7 @@ pure build_relocations(machine: request.Machine, specs: Scan, objects_len: Int, 
     fills += [object.Relocation(offset: index * RELA_SIZE, kind: absolute, symbol: known.get(place_key) ?? 0, addend: spec.place_offset)]
     index += 1
   }
-  for spec in specs.fixed {
+  for spec in fixed {
     let literal = if spec.target == null { spec.addend } else { 0 }
     data_parts += [pack.padding(8)?, pack.field(spec.kind, 8)?, pack.word(literal)]
     let place_key = f"p:{spec.place_owner}:{spec.place_section}"
@@ -561,6 +581,184 @@ pure build_relocations(machine: request.Machine, specs: Scan, objects_len: Int, 
     symbols: symbols,
     relocations: [fills],
   ))
+}
+
+type PlacedRelative = {index: Int, chunk: Int, offset: Int, packable: Bool}
+type RelrGroup = {chunk: Int, words: List[Int]}
+type RelrPlan = {groups: List[RelrGroup], removed: Map[Bool]}
+type Spot = {chunk: Int, offset: Int}
+type KeptRelative = {index: Int, chunk: Int, offset: Int}
+
+pure append_sections(base: object.Object, parts: List[linker.Part]) -> object.Object {
+  var sections = base.sections
+  var relocations = base.relocations
+  for part in parts {
+    sections += part.sections
+    relocations += part.relocations
+  }
+  object.Object(name: base.name, machine: base.machine, sections: sections, symbols: base.symbols, first_global: base.first_global, relocations: relocations)
+}
+
+pure simulate_layout(objects: List[object.Object], base: object.Object, parts: List[linker.Part], sites: Map[plan.Site], slots: Map[Int], imports: Map[Bool], machine: request.Machine, wanted: request.Request, kind: request.OutputKind, bind_now: Bool) -> Result[plan.Layout, failure.LinkError] {
+  let tentative = append_sections(base, parts)
+  let resolution = plan.Resolution(objects: objects + [tentative], sites: sites, slots: slots, imports: imports, output_kind: kind, allow_undefined: true)
+  let options = segs.for_request(wanted, segs.needs_executable_stack(objects))
+  arrange.arrange(resolution, machine, wanted.limits, kind, bind_now, options, placement.settings_of(wanted))
+}
+
+pure spots_of(layout: plan.Layout) -> Map[Spot] {
+  var found: Map[Spot] = {}
+  for chunk_index, chunk in layout.chunks {
+    for piece in chunk.pieces {
+      found[f"{piece.object}:{piece.section}"] = Spot(chunk: chunk_index, offset: piece.offset)
+    }
+  }
+  found
+}
+
+pure place_relatives(layout: plan.Layout, specs: List[RelativeSpec], objects: List[object.Object], base: object.Object, objects_len: Int, section_starts: Map[Int]) -> Result[List[PlacedRelative], failure.LinkError] {
+  let spots = spots_of(layout)
+  var out: List[PlacedRelative] = []
+  for index, spec in specs {
+    let key = f"{spec.place_owner}:{spec.place_section}"
+    if key not in spots { return Err(failure.malformed("<linker>", "a dynamic relocation's place is not in the output")) }
+    let spot = spots.get(key) ?? Spot(chunk: 0, offset: 0)
+    let chunk = layout.chunks[spot.chunk]
+    let offset = spot.offset + spec.place_offset
+    let start = section_starts.get(chunk.name) ?? null
+    let aligned_start = start == null or (start ?? 0) % WORD_SIZE == 0
+    let align = if spec.place_owner < objects_len { objects[spec.place_owner].sections[spec.place_section].align } else { base.sections[spec.place_section].align }
+    let packable = chunk.flags.word_and(SHF_EXECINSTR) == 0 and aligned_start and align % WORD_SIZE == 0 and offset >= 0 and offset % WORD_SIZE == 0
+    out += [PlacedRelative(index: index, chunk: spot.chunk, offset: offset, packable: packable)]
+  }
+  Ok(out)
+}
+
+pure plan_relr(places: List[PlacedRelative], chunks_len: Int) -> Result[RelrPlan, failure.LinkError] {
+  var groups: List[RelrGroup] = []
+  var removed: Map[Bool] = {}
+  for chunk_index in range(chunks_len) {
+    var members: List[PlacedRelative] = []
+    for place in places {
+      if place.packable and place.chunk == chunk_index { members += [place] }
+    }
+    if members.is_empty() { continue }
+    let ordered = members |> sort-by .offset
+    let offsets = [item.offset for item in ordered]
+    let encoded = packed.relr(offsets)?
+    if !encoded.unpacked.is_empty() { return Err(failure.malformed("<linker>", "a relative relocation that RELR cannot encode")) }
+    var words: List[Int] = []
+    let count = encoded.data.len() / WORD_SIZE
+    for index in range(count) { words += [bytes.unpack_le(encoded.data, width: 8, offset: index * WORD_SIZE) ?? 0] }
+    groups += [RelrGroup(chunk: chunk_index, words: words)]
+    for item in ordered { removed[f"{item.index}"] = true }
+  }
+  Ok(RelrPlan(groups: groups, removed: removed))
+}
+
+pure kept_indices(places: List[PlacedRelative], removed: Map[Bool]) -> List[Int] {
+  var kept: List[KeptRelative] = []
+  for place in places {
+    if f"{place.index}" in removed { continue }
+    kept += [KeptRelative(index: place.index, chunk: place.chunk, offset: place.offset)]
+  }
+  let sorted = kept |> sort-by .offset |> sort-by .chunk
+  [item.index for item in sorted]
+}
+
+pure relr_part(groups: List[RelrGroup], layout: plan.Layout, machine: request.Machine, android_tags: Bool) -> Result[linker.Part, failure.LinkError] {
+  let absolute = relocpie.absolute_64(machine)
+  var data_parts: List[Bytes] = []
+  var symbols: List[object.Symbol] = []
+  var fills: List[object.Relocation] = []
+  var at = 0
+  for group in groups {
+    let chunk = layout.chunks[group.chunk]
+    if chunk.pieces.is_empty() { return Err(failure.malformed("<linker>", "packed relative relocations without an output section piece")) }
+    let anchor = chunk.pieces[0]
+    let symbol_index = symbols.len()
+    symbols += [object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(anchor.object, anchor.section))]
+    for word in group.words {
+      if word.word_and(1) == 0 {
+        data_parts += [pack.word(0)]
+        fills += [object.Relocation(offset: at, kind: absolute, symbol: symbol_index, addend: word - anchor.offset)]
+      } else {
+        data_parts += [pack.word(word)]
+      }
+      at += WORD_SIZE
+    }
+  }
+  let data = bytes.concat(data_parts)
+  let kind = if android_tags { SHT_ANDROID_RELR } else { SHT_RELR }
+  Ok(linker.Part(
+    sections: [object.Section(name: ".relr.dyn", kind: kind, flags: SHF_ALLOC, align: WORD_SIZE, entry_size: WORD_SIZE, size: data.len(), link: 0, info: 0, data: data)],
+    symbols: symbols,
+    relocations: [fills],
+  ))
+}
+
+pure section_place(layout: plan.Layout, owner: Int, section: Int, offset: Int) -> Result[Int, failure.LinkError] {
+  if owner < 0 or owner >= layout.addresses.len() { return Err(failure.malformed("<linker>", "a dynamic relocation's place is outside the output")) }
+  let row = layout.addresses[owner]
+  if section < 0 or section >= row.len() { return Err(failure.malformed("<linker>", "a dynamic relocation's place is outside the output")) }
+  let base = row[section]
+  if base == null { return Err(failure.malformed("<linker>", "a dynamic relocation's place is not loaded")) }
+  Ok((base ?? 0) + offset)
+}
+
+pure target_address(symbol: object.Symbol, owner: Int, layout: plan.Layout, objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], objects_len: Int) -> Result[Int, failure.LinkError] {
+  match symbol.place {
+    object.InSection(section) => {
+      let base = section_place(layout, owner, section, 0)?
+      Ok(base + symbol.value)
+    }
+    object.InObject(_, _) => arrange.place_address(layout, symbol.place, symbol.value)
+    object.Absolute => Ok(symbol.value)
+    object.Undefined => {
+      if symbol.name != "" {
+        if let Ok(site) = sites.get(symbol.name) {
+          let defined = objects[site.object].symbols[site.symbol]
+          return target_address(defined, site.object, layout, objects, sites, extra, objects_len)
+        }
+        if let Ok(known) = extra.get(symbol.name) {
+          return target_address(known, objects_len, layout, objects, sites, extra, objects_len)
+        }
+      }
+      Ok(0)
+    }
+    else => arrange.place_address(layout, symbol.place, symbol.value)
+  }
+}
+
+pure packed_fixed_addend(spec: FixedSpec, layout: plan.Layout, objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], objects_len: Int) -> Result[Int, failure.LinkError] {
+  if spec.target == null { return Ok(spec.addend) }
+  let target = spec.target ?? global_reference("")
+  let address = target_address(target, objects_len, layout, objects, sites, extra, objects_len)?
+  let template = thread.segment(layout)
+  if template == null { return Err(failure.unsupported("thread-local relocation in an output without thread-local data")) }
+  Ok(address - thread.block_start(template) + spec.addend)
+}
+
+pure android_relocs(machine: request.Machine, relative: List[RelativeSpec], named: List[NamedSpec], fixed: List[FixedSpec], layout: plan.Layout, objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], dynindex: Map[Int], objects_len: Int) -> Result[List[packed.Rela], failure.LinkError] {
+  var out: List[packed.Rela] = []
+  let relative_kind = relocpie.relative(machine)
+  for spec in relative {
+    let place = section_place(layout, spec.place_owner, spec.place_section, spec.place_offset)?
+    let target = target_address(spec.target, objects_len, layout, objects, sites, extra, objects_len)?
+    out += [packed.Rela(offset: place, sym: 0, kind: relative_kind, addend: target + spec.addend)]
+  }
+  for spec in named {
+    let place = section_place(layout, spec.place_owner, spec.place_section, spec.place_offset)?
+    let symbol_index = dynindex.get(spec.name) ?? -1
+    if symbol_index < 0 { return Err(failure.malformed("<linker>", f"dynamic relocation against {spec.name}, which is not in .dynsym")) }
+    out += [packed.Rela(offset: place, sym: symbol_index, kind: spec.kind, addend: spec.addend)]
+  }
+  for spec in fixed {
+    let place = section_place(layout, spec.place_owner, spec.place_section, spec.place_offset)?
+    let addend = packed_fixed_addend(spec, layout, objects, sites, extra, objects_len)?
+    out += [packed.Rela(offset: place, sym: 0, kind: spec.kind, addend: addend)]
+  }
+  Ok(out)
 }
 
 pure build_plt(names: List[Str], machine: request.Machine) -> linker.Part {
@@ -695,12 +893,26 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     extras += [rela_plt]
     next_section += 1
   }
-  let rela_dyn = build_relocations(machine, scan, objects_len, dynindex)?
-  let rela_count = scan.relative.len() + scan.named.len() + scan.fixed.len()
-  if rela_count > 0 {
-    extras += [rela_dyn]
-    next_section += 1
+  let packing = wanted.pack_dyn_relocs
+  let use_relr = packing == request.PackRelr or packing == request.PackAndroidRelr
+  let use_android = packing == request.PackAndroid or packing == request.PackAndroidRelr
+  var kept_relative: List[RelativeSpec] = scan.relative
+  var relr_parts: List[linker.Part] = []
+  let bind_now = wanted.z_now ?? false
+  if use_relr or use_android {
+    let baseline = simulate_layout(objects, base, extras, sites, slots, import_set, machine, wanted, kind, bind_now)?
+    let places = place_relatives(baseline, scan.relative, objects, base, objects_len, wanted.section_start)?
+    var removed: Map[Bool] = {}
+    if use_relr {
+      let planned = plan_relr(places, baseline.chunks.len())?
+      removed = planned.removed
+      let built = relr_part(planned.groups, baseline, machine, wanted.use_android_relr_tags)?
+      relr_parts += [built]
+    }
+    let kept = kept_indices(places, removed)
+    kept_relative = [scan.relative[index] for index in kept]
   }
+  let rela_count = kept_relative.len() + scan.named.len() + scan.fixed.len()
   let needed_offsets = [strtab.offset(dynstr, name) for name in needed]
   let soname_offset = if soname_value != "" { strtab.offset(dynstr, soname_value) } else { null }
   let runpath_tag = if wanted.rpaths.is_empty() { null } else if wanted.enable_new_dtags { 29 } else { 15 }
@@ -711,7 +923,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     runpath_tag: runpath_tag,
     runpath: runpath_offset,
     rela_count: rela_count,
-    relative_count: scan.relative.len(),
+    relative_count: kept_relative.len(),
     plt_count: names.len(),
     hash: wanted.hash_style == null or wanted.hash_style == request.HashBoth or wanted.hash_style == request.HashSysv,
     gnu_hash: wanted.hash_style == null or wanted.hash_style == request.HashBoth or wanted.hash_style == request.HashGnu,
@@ -725,9 +937,56 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     versym: tables.versym,
     verneed: tables.verneed_count,
     verdef: tables.verdef_count,
+    android_relocs: use_android,
+    relr: use_relr,
+    android_relr_tags: wanted.use_android_relr_tags,
     arrays: dynsec.array_sections(objects),
   )
   let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites)?
-  extras += [dynamic]
+  if !use_android {
+    for part in relr_parts { extras += [part] }
+    if rela_count > 0 {
+      let rela_dyn = build_relocations(machine, kept_relative, scan.named, scan.fixed, objects_len, dynindex)?
+      extras += [rela_dyn]
+      next_section += 1
+    }
+    extras += [dynamic]
+    return Ok(extras)
+  }
+  var base_parts = extras
+  for part in relr_parts { base_parts += [part] }
+  var current_size = 0
+  var keep_android_size = false
+  var final_data = b""
+  var iteration = 0
+  while true {
+    iteration += 1
+    if iteration > 64 { return Err(failure.LinkError.Limit(limit: "relocations", message: "packed relocations did not converge")) }
+    let placeholder = linker.Part(
+      sections: [object.Section(name: ".rela.dyn", kind: SHT_ANDROID_RELA, flags: SHF_ALLOC, align: 1, entry_size: 0, size: current_size, link: 0, info: 0, data: b"")],
+      symbols: [], relocations: [[]],
+    )
+    let trial_parts = base_parts + [placeholder, dynamic]
+    let layout = simulate_layout(objects, base, trial_parts, sites, slots, import_set, machine, wanted, kind, bind_now)?
+    let relocs = android_relocs(machine, kept_relative, scan.named, scan.fixed, layout, objects, sites, extra_map, dynindex, objects_len)?
+    let encoded = packed.android(relocs)?
+    if current_size != 0 and current_size < encoded.len() { keep_android_size = true }
+    var sized = encoded
+    if keep_android_size and encoded.len() < current_size {
+      let padding = pack.padding(current_size - encoded.len())?
+      sized = bytes.concat([encoded, padding])
+    }
+    if sized.len() == current_size {
+      final_data = sized
+      break
+    }
+    current_size = sized.len()
+  }
+  let rela_dyn = linker.Part(
+    sections: [object.Section(name: ".rela.dyn", kind: SHT_ANDROID_RELA, flags: SHF_ALLOC, align: 1, entry_size: 0, size: final_data.len(), link: 0, info: 0, data: final_data)],
+    symbols: [], relocations: [[]],
+  )
+  for part in relr_parts { extras += [part] }
+  extras += [rela_dyn, dynamic]
   Ok(extras)
 }

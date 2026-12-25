@@ -358,6 +358,10 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
   assert refused_option(["-r", "-Bsymbolic", "a.o"]) == ""
+  assert refused_option(["-pie", "--pack-dyn-relocs=relr", "a.o"]) == ""
+  assert refused_option(["-pie", "-z", "pack-relative-relocs", "a.o"]) == ""
+  assert refused_option(["-pie", "--use-android-relr-tags", "a.o"]) == ""
+  assert refused_option(["--section-start=.x=0x1", "a.o"]) == ""
 }
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
@@ -375,8 +379,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--audit=x"],
     ["--depaudit=x"],
     ["--no-apply-dynamic-relocs"],
-    ["--pack-dyn-relocs=relr"],
-    ["--use-android-relr-tags"],
     ["--package-metadata=x"],
     ["--compact-debug"],
     ["--repro"],

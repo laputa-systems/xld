@@ -104,8 +104,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: static_pie and wanted.z_relro == false, option: "-z norelro"),
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
-    Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
-    Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),

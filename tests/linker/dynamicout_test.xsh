@@ -1,4 +1,5 @@
 use src.contracts.abi
+use src.contracts.linker
 use src.contracts.object
 use src.contracts.request
 use src.elf.shared as elfshared
@@ -111,4 +112,85 @@ test dynamic_section_declares_init_and_fini_arrays {
     tags += [bytes.unpack_le(data, width: 8, offset: index * 16) ?? -1]
   }
   assert 25 in tags and 27 in tags
+}
+
+const R_X86_64_64 = 1
+const SHF_WRITE = 1
+const SHT_ANDROID_RELA = 1610612738
+
+pure pointer_object(machine: request.Machine, kind: Int, offsets: List[Int], align: Int) -> object.Object {
+  let null_section = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+  let data = object.Section(name: ".data", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_WRITE, align: align, entry_size: 0, size: 16, link: 0, info: 0, data: bytes.zero(16)?)
+  let local = object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InSection(1))
+  let start = object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1))
+  let entries = [object.Relocation(offset: offset, kind: kind, symbol: 0, addend: 0) for offset in offsets]
+  object.Object(name: "ptr.o", machine: machine, sections: [null_section, data], symbols: [local, start], first_global: 1, relocations: [[], entries])
+}
+
+pure packed_request(pack: request.PackRelocs) -> request.Request {
+  let base = pie_request()
+  {...base, pack_dyn_relocs: pack}
+}
+
+pure section_named(parts: List[linker.Part], name: Str) -> object.Section {
+  for part in parts {
+    for section in part.sections {
+      if section.name == name { return section }
+    }
+  }
+  object.Section(name: "<missing>", kind: 0, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+}
+
+pure part_named(parts: List[linker.Part], name: Str) -> linker.Part {
+  for part in parts {
+    for section in part.sections {
+      if section.name == name { return part }
+    }
+  }
+  linker.Part(sections: [], symbols: [], relocations: [])
+}
+
+test relr_packs_aligned_relative_relocations_and_leaves_rela_dyn_out {
+  let machine = request.Amd64
+  let object = pointer_object(machine, R_X86_64_64, [0, 8], 8)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, packed_request(request.PackRelr), [], {})?
+  assert section_named(built, ".relr.dyn").name == ".relr.dyn"
+  assert section_named(built, ".relr.dyn").size == 16
+  assert section_named(built, ".relr.dyn").data.slice(8) == bytes.from_ints([3, 0, 0, 0, 0, 0, 0, 0])?
+  assert section_named(built, ".rela.dyn").name == "<missing>"
+  let relr = part_named(built, ".relr.dyn")
+  assert relr.relocations[0].len() == 1
+  assert relr.relocations[0][0].offset == 0
+  assert relr.relocations[0][0].addend == 0
+}
+
+test relr_leaves_an_unaligned_relative_relocation_in_rela_dyn {
+  let machine = request.Amd64
+  let object = pointer_object(machine, R_X86_64_64, [4], 8)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, packed_request(request.PackRelr), [], {})?
+  assert section_named(built, ".relr.dyn").name == ".relr.dyn"
+  assert section_named(built, ".relr.dyn").size == 0
+  assert section_named(built, ".rela.dyn").name == ".rela.dyn"
+  assert section_named(built, ".rela.dyn").size == 24
+}
+
+test android_packs_all_dynamic_relocations_as_aps2 {
+  let machine = request.Amd64
+  let object = pointer_object(machine, R_X86_64_64, [0, 8], 8)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, packed_request(request.PackAndroid), [], {})?
+  let rela = section_named(built, ".rela.dyn")
+  assert rela.kind == SHT_ANDROID_RELA
+  assert rela.align == 1
+  assert rela.entry_size == 0
+  assert rela.data.slice(0, length: 4) == b"APS2"
+  assert section_named(built, ".relr.dyn").name == "<missing>"
+}
+
+test android_with_relr_splits_relative_relocations_into_relr {
+  let machine = request.Amd64
+  let object = pointer_object(machine, R_X86_64_64, [0, 8], 8)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, packed_request(request.PackAndroidRelr), [], {})?
+  assert section_named(built, ".rela.dyn").kind == SHT_ANDROID_RELA
+  assert section_named(built, ".relr.dyn").size == 16
+  assert section_named(built, ".relr.dyn").kind == 19
 }
