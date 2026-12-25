@@ -101,13 +101,10 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: static_pie and wanted.z_relro == false, option: "-z norelro"),
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
-    Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
-    Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
     Refusal(asked: wanted.image_base != null, option: "--image-base"),
     Refusal(asked: wanted.physical_image_base != null, option: "--physical-image-base"),
     Refusal(asked: wanted.ttext_segment != null, option: "--Ttext-segment"),
-    Refusal(asked: !wanted.section_start.is_empty(), option: "--section-start"),
     Refusal(asked: !wanted.section_align.is_empty(), option: "--section-align"),
     Refusal(asked: !wanted.section_order.is_empty(), option: "--section-order"),
     Refusal(asked: !wanted.discard_sections.is_empty(), option: "--discard-section"),
@@ -293,7 +290,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   var resolution = {...resolved, slots: dynamic_slots, imports: imports, plt: plt_sites, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized}
   let bind_now = effective.z_now ?? false
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping)?
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, effective.section_start)?
   if segs.has_rwx(layout.segments) {
     let warn_rwx = effective.warn_rwx_segments ?? true
     let message = f"{effective.output} has a LOAD segment with RWX permissions"

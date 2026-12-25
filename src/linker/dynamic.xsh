@@ -45,6 +45,14 @@ const DT_PREINIT_ARRAY = 32
 const DT_PREINIT_ARRAYSZ = 33
 const DT_VERSYM = 1879048176
 const DT_RELACOUNT = 1879048185
+const DT_RELRSZ = 35
+const DT_RELR = 36
+const DT_RELRENT = 37
+const DT_ANDROID_RELA = 1610612753
+const DT_ANDROID_RELASZ = 1610612754
+const DT_ANDROID_RELR = 1879040000
+const DT_ANDROID_RELRSZ = 1879040001
+const DT_ANDROID_RELRENT = 1879040003
 const DT_VERDEF = 1879048188
 const DT_VERDEFNUM = 1879048189
 const DT_VERNEED = 1879048190
@@ -143,6 +151,9 @@ export type LinkFacts = {
   versym: Bool = false,
   verneed: Int = 0,
   verdef: Int = 0,
+  android_relocs: Bool = false,
+  relr: Bool = false,
+  android_relr_tags: Bool = false,
 }
 
 pure offset_entry(tag: Int, offset: Int?) -> List[Entry] {
@@ -162,13 +173,33 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
   entries += offset_entry(DT_AUDIT, facts.audit)
   entries += offset_entry(DT_DEPAUDIT, facts.depaudit)
   for offset in facts.filter { entries += [Entry(tag: DT_FILTER, value: Constant(offset))] }
-  if facts.rela_count > 0 {
+  if facts.android_relocs {
+    entries += [
+      Entry(tag: DT_ANDROID_RELA, value: Address(".rela.dyn")),
+      Entry(tag: DT_ANDROID_RELASZ, value: Size(".rela.dyn")),
+    ]
+  } else if facts.rela_count > 0 {
     entries += [
       Entry(tag: DT_RELA, value: Address(".rela.dyn")),
       Entry(tag: DT_RELASZ, value: Size(".rela.dyn")),
       Entry(tag: DT_RELAENT, value: Constant(RELA_SIZE)),
       Entry(tag: DT_RELACOUNT, value: Constant(facts.relative_count)),
     ]
+  }
+  if facts.relr {
+    if facts.android_relr_tags {
+      entries += [
+        Entry(tag: DT_ANDROID_RELR, value: Address(".relr.dyn")),
+        Entry(tag: DT_ANDROID_RELRSZ, value: Size(".relr.dyn")),
+        Entry(tag: DT_ANDROID_RELRENT, value: Constant(WORD_SIZE)),
+      ]
+    } else {
+      entries += [
+        Entry(tag: DT_RELR, value: Address(".relr.dyn")),
+        Entry(tag: DT_RELRSZ, value: Size(".relr.dyn")),
+        Entry(tag: DT_RELRENT, value: Constant(WORD_SIZE)),
+      ]
+    }
   }
   if facts.plt_count > 0 {
     entries += [
