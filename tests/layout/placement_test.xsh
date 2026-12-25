@@ -104,6 +104,25 @@ test linker_merged_sections_keep_their_names {
   assert names == [".rodata.str1.1"], names.join(",")
 }
 
+test output_sections_merge_across_input_flags {
+  let unit = holder([
+    section(".foobar", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 1, 4),
+    section(".foobar", abi.SHT_PROGBITS, abi.SHF_ALLOC, 1, 4),
+    section(".foobar", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 1, 4),
+  ])
+  let layout = laid_out(unit, placement.Settings())?
+  let names = [chunk.name for chunk in layout.chunks]
+  assert names == [".foobar"], names.join(",")
+  assert chunk_named(layout, ".foobar").flags.word_and(7) == 7
+  assert chunk_named(layout, ".foobar").size == 12
+}
+
+test an_unknown_section_type_is_refused_with_the_donor_wording {
+  let unit = holder([section(".my_section", 2147483648, abi.SHF_ALLOC, 1, 4)])
+  let message = failure_text(laid_out(unit, placement.Settings()))
+  assert message == "unsupported: t.o: .my_section: unsupported section type: 0x80000000", message
+}
+
 test text_startup_and_exit_are_their_own_output_sections {
   let unit = holder([
     section(".text", abi.SHT_PROGBITS, 6, 1, 1),

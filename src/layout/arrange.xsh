@@ -83,7 +83,9 @@ pure admitted(unit: object.Object, section: object.Section, prepared: placement.
     if section.kind != abi.SHT_PROGBITS or section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind} that is not loaded")) }
     return Ok(true)
   }
-  if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and !linker_table(unit, section) and initfini.output_name(section.name, section.kind) == null and section.name != ".eh_frame" { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind}")) }
+  if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and !linker_table(unit, section) and initfini.output_name(section.name, section.kind) == null and section.name != ".eh_frame" {
+    return Err(failure.unsupported(f"{unit.name}: {section.name}: unsupported section type: {placement.hex(section.kind)}"))
+  }
   Ok(true)
 }
 
@@ -123,8 +125,7 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
       if binary and section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
       let merged_name = unit.name == "<linker>" and section.flags.word_and(abi.SHF_MERGE) != 0
       let name = output_name(section.name, section.kind, merged_name, prepared)
-      let section_rank = rank(section.kind, section.flags)
-      let key = f"{section_rank} {name}"
+      let key = name
       let merged = unit.name == "<linker>" and section.flags.word_and(abi.SHF_MERGE) != 0
       if key not in known {
         known[key] = chunks.len()
