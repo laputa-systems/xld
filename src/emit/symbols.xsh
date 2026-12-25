@@ -96,10 +96,15 @@ pure skipped_local(resolution: plan.Resolution, owner: Int, symbol: object.Symbo
   mergeable_place(resolution, owner, symbol)
 }
 
+# Collects the local and global symbol entries of every object. Section and discarded-symbol locals are left out; a
+# .L name is kept only when discard_locals is false and it is in an ordinary section. An undefined symbol that nothing
+# defines is written once with its binding, and a weak one gets its index for --emit-relocs. Global symbols with hidden
+# or internal visibility are written local, as the donor does.
 pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool, discard_locals: Bool) -> Result[Collected, failure.LinkError] {
   let shndx = sections.indices(resolution, layout)
   var locals: List[Entry] = []
   var globals: List[Entry] = []
+  var undefined_seen: Map[Bool] = {}
   var local_position = [[-1 for _ in unit.symbols] for unit in resolution.objects]
   var global_position = [[-1 for _ in unit.symbols] for unit in resolution.objects]
   var weak_position: Map[Int] = {}
@@ -115,9 +120,10 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         continue
       }
       if symbol.place is object.Undefined {
-        if symbol.bind == abi.STB_WEAK and symbol.name not in resolution.sites and symbol.name not in weak_position {
-          weak_position[symbol.name] = globals.len()
-          globals += [entry(symbol, abi.STB_WEAK, Placement(shndx: abi.SHN_UNDEF, value: 0))]
+        if symbol.name not in resolution.sites and symbol.name not in undefined_seen {
+          undefined_seen[symbol.name] = true
+          if symbol.bind == abi.STB_WEAK { weak_position[symbol.name] = globals.len() }
+          globals += [entry(symbol, symbol.bind, Placement(shndx: abi.SHN_UNDEF, value: 0))]
         }
         continue
       }
@@ -146,9 +152,9 @@ pure encode_table(entries: List[Entry], first_global: Int) -> Result[sections.Ta
 }
 
 ## Builds .symtab and .strtab from a resolved and laid-out link. Left out: section symbols, .L names unless discard_locals is
-## false (and a .L name in a mergeable section is left out either way), symbols of sections that are not in the output,
-## and every undefined symbol except a weak one that nothing defines. Global symbols with hidden or internal visibility
-## are written local, as the donor does.
+## false (and a .L name in a mergeable section is left out either way), and symbols of sections that are not in the output.
+## An undefined symbol that nothing defines is written once with its binding. Global symbols with hidden or internal
+## visibility are written local, as the donor does.
 export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false, discard_locals: Bool = true) -> Result[sections.Tables, failure.LinkError] {
   let gathered = collect_entries(resolution, layout, in_file, discard_locals)?
   encode_table(gathered.locals + gathered.globals, 1 + gathered.locals.len())

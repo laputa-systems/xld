@@ -30,6 +30,7 @@ use src.resolve.gc
 use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
+use src.resolve.unresolved
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
   let first = objects[0].machine
@@ -83,17 +84,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: !wanted.discard_locals and !wanted.emit_relocs, option: "--discard-none"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.init != null, option: "--init"),
-    Refusal(asked: wanted.fini != null, option: "--fini"),
-    Refusal(asked: !wanted.undefined_globs.is_empty(), option: "--undefined-glob"),
-    Refusal(asked: !wanted.require_defined.is_empty(), option: "--require-defined"),
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
-    Refusal(asked: !wanted.wrap.is_empty(), option: "--wrap"),
-    Refusal(asked: wanted.allow_multiple_definition, option: "--allow-multiple-definition"),
-    Refusal(asked: wanted.report_undefined == false, option: "--unresolved-symbols=ignore-all"),
-    Refusal(asked: !wanted.error_unresolved, option: "--warn-unresolved-symbols"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
-    Refusal(asked: wanted.noinhibit_exec, option: "--noinhibit-exec"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
     Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
     Refusal(asked: dynamic and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
@@ -201,7 +193,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
   let defined_names = defsym.names(effective)
   let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
-  let selected = selection.select_with_roots(sources, defsym.references(effective), defined_names, effective.limits)?
+  let referenced = defsym.references(effective) + effective.require_defined
+  let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
   var objects = selected.objects
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
@@ -218,10 +211,16 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
+  var warnings: List[Str] = []
+  let repeated = symbols.duplicates(objects)
+  if !repeated.is_empty() and !effective.allow_multiple_definition {
+    if effective.noinhibit_exec { warnings += repeated } else { return Err(failure.LinkError.Report(lines: repeated)) }
+  }
+  let multiple = effective.allow_multiple_definition or effective.noinhibit_exec
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
   var removed: List[Str] = []
   if effective.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects, imports)?, {...effective, undefined: defsym.references(effective)})?
+    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple, imports: imports)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
   }
@@ -236,7 +235,6 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let properties = property.construct(framed.objects, machine, effective)
   objects = properties.objects
   var errors: List[Str] = []
-  var warnings: List[Str] = []
   for diagnostic in properties.diagnostics {
     if diagnostic.warning {
       if !effective.no_warnings {
@@ -247,11 +245,19 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
-  let defined = symbols.resolve(objects, imports)?
+  let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots)?
-  let resolved = symbols.resolve(objects + [linker_object], imports)?
-  let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind}
+  let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
+  let missing = unresolved.policy(effective)
+  let required = unresolved.require_defined(resolved.sites, effective)
+  if !required.errors.is_empty() { return Err(failure.LinkError.Report(lines: required.errors)) }
+  warnings += required.warnings
+  let undefined = unresolved.references(resolved, effective, missing)
+  if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
+  warnings += undefined.warnings
+  let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
+  let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
   let pie = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
