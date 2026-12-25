@@ -115,6 +115,12 @@ pure references_by_shared(libraries: List[inputs.DynamicInput]) -> Map[Bool] {
   keys
 }
 
+pure referenced_by(symbol: object.Symbol, sharp: Map[Bool]) -> Bool {
+  if symbol.name in sharp { return true }
+  if symbol.suffix.starts_with("@@") and f"{symbol.name}@{symbol.suffix.byte_slice(2)}" in sharp { return true }
+  false
+}
+
 pure demangled_of(base_name: Str) -> Str? {
   if !base_name.starts_with("_Z") { return null }
   let text = demangle.demangle_cpp(base_name)
@@ -166,14 +172,14 @@ export pure setup(objects: List[object.Object], sites: Map[plan.Site], libraries
         hidden: symbol.visibility == 1 or symbol.visibility == 2,
         is_func: symbol.kind == 2,
         exclude_libs: from_excluded_archive(unit.name, wanted.exclude_libs),
-        referenced_by_shared: symbol.name in sharp,
+        referenced_by_shared: referenced_by(symbol, sharp),
       )]
       assign_symbols += [assign.Symbol(
         name: raw_name, demangled: demangled_of(base_name), file: unit.name, object: object_index, place: place,
         hidden: symbol.visibility == 1 or symbol.visibility == 2,
         is_func: symbol.kind == 2,
         exclude_libs: from_excluded_archive(unit.name, wanted.exclude_libs),
-        referenced_by_shared: symbol.name in sharp,
+        referenced_by_shared: referenced_by(symbol, sharp),
       )]
     }
   }
