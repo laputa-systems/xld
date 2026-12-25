@@ -27,6 +27,8 @@ ladder/12-relocations	aarch64	native
 ladder/12-relocations	x86_64	emulated
 ladder/16-common	aarch64	native
 ladder/16-common	x86_64	emulated
+ladder/17-comdat	aarch64	native
+ladder/17-comdat	x86_64	emulated
 ladder/18-symtab	aarch64	native
 ladder/18-symtab	x86_64	emulated
 ladder/19-linker-symbols	aarch64	native
