@@ -7,6 +7,7 @@ use src.contracts.request
 use src.emit.digest
 use src.emit.image
 use src.emit.relocatable
+use src.emit.separate_debug
 use src.io.entropy
 use src.io.files
 use src.io.inputs
@@ -21,6 +22,7 @@ use src.linker.ehframe
 use src.linker.got
 use src.resolve.comdat
 use src.resolve.gc
+use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
 
@@ -65,6 +67,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: dynamic and !relocated, option: kind_option(wanted.output_kind)),
     Refusal(asked: relocated and wanted.strip != request.KeepAll, option: "-r with --strip-debug or --strip-all"),
     Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
+    Refusal(asked: relocated and wanted.separate_debug_file != null, option: "-r with --separate-debug-file"),
     Refusal(asked: wanted.dynamic_linker != null, option: "--dynamic-linker"),
     Refusal(asked: wanted.soname != null, option: "--soname"),
     Refusal(asked: !wanted.rpaths.is_empty(), option: "--rpath"),
@@ -74,9 +77,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
     Refusal(asked: !wanted.discard_locals, option: "--discard-none"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.icf != request.IcfOff, option: "--icf"),
-    Refusal(asked: wanted.print_icf_sections != null, option: "--print-icf-sections"),
-    Refusal(asked: wanted.ignore_data_address_equality, option: "--ignore-data-address-equality"),
     Refusal(asked: wanted.init != null, option: "--init"),
     Refusal(asked: wanted.fini != null, option: "--fini"),
     Refusal(asked: !wanted.undefined_globs.is_empty(), option: "--undefined-glob"),
@@ -135,7 +135,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.print_dependencies, option: "--print-dependencies"),
     Refusal(asked: wanted.dependency_file != null, option: "--dependency-file"),
     Refusal(asked: wanted.map != null, option: "--Map"),
-    Refusal(asked: wanted.separate_debug_file != null, option: "--separate-debug-file"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: wanted.z_execstack, option: "-z execstack"),
@@ -175,8 +174,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   Ok(())
 }
 
-# The output file's bytes, and the lines `--print-gc-sections` reports.
-type Built = {image: Bytes, removed: List[Str]}
+# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, the lines `--print-gc-sections` reports and the groups `--print-icf-sections` reports.
+type Built = {image: Bytes, removed: List[Str], groups: List[icf.Group], debug: Bytes? = null}
 
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
@@ -192,7 +191,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   if effective.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits, effective.compress_debug_sections)?, removed: []))
+    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
@@ -201,6 +200,12 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let collected = gc.collect(symbols.resolve(objects)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
+  }
+  var groups: List[icf.Group] = []
+  if effective.icf != request.IcfOff {
+    let folded = icf.fold(objects, effective)?
+    objects = folded.objects
+    groups = folded.groups
   }
   let merged = merge.merge(objects)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
@@ -211,10 +216,16 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind)?
   let pie = effective.output_kind == request.StaticPie
-  let built = image.image(resolution, layout, machine, entry_address(effective, resolution, layout)?, effective.strip == request.StripAll, pie, effective.compress_debug_sections)?
+  let entry = entry_address(effective, resolution, layout)?
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
+  let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
+  if debug_path != null {
+    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections)?
+    return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug))
+  }
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
-  Ok(Built(image: stamped, removed: removed))
+  Ok(Built(image: stamped, removed: removed, groups: groups))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
@@ -229,5 +240,13 @@ export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
   if wanted.gc_sections {
     if let target = wanted.print_gc_sections { report.gc_sections(target, built.removed)? }
   }
-  files.publish(wanted.output, built.image, mode)
+  if wanted.icf != request.IcfOff {
+    if let target = wanted.print_icf_sections { report.icf_sections(target, built.groups)? }
+  }
+  let debug_path = separate_debug.path_of(wanted.output, wanted.separate_debug_file)
+  if debug_path != null {
+    files.publish_pair(wanted.output, built.image, mode, debug_path ?? "", built.debug ?? b"", 0o644)
+  } else {
+    files.publish(wanted.output, built.image, mode)
+  }
 }
