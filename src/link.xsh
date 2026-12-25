@@ -128,7 +128,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.execute_only, option: "--execute-only"),
     Refusal(asked: wanted.zero_to_bss, option: "--zero-to-bss"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
-    Refusal(asked: wanted.compress_debug_sections != request.DebugPlain, option: "--compress-debug-sections"),
     Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
@@ -192,7 +191,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   if effective.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits)?, removed: [], groups: []))
+    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
@@ -221,10 +220,10 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   if debug_path != null {
-    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "")?
+    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie)?
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups))
 }
