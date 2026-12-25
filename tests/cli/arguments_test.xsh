@@ -50,6 +50,18 @@ test values_join_or_separate {
   assert parsed(["-L", "a", "-Lb", "--library-path=c", "-library-path", "d"]).library_paths == ["a", "b", "c", "d"]
 }
 
+test report_options_choose_their_destinations {
+  assert parsed(["-Map=out.map"]).map == request.ToFile("out.map")
+  assert parsed(["-Map=-"]).map == request.ToStdout
+  assert parsed(["--print-map"]).map == request.ToStdout
+  assert parsed(["--dependency-file=dep"]).dependency_file == request.ToFile("dep")
+  assert parsed(["--dependency-file=-"]).dependency_file == request.ToStdout
+  assert parsed(["--dependency-file="]).dependency_file == null
+  assert parsed(["--trace"]).trace
+  assert parsed(["-y", "x"]).trace_symbols == ["x"]
+  assert parsed(["--print-dependencies"]).print_dependencies
+}
+
 test the_last_of_a_repeated_option_wins_and_lists_collect {
   assert parsed(["-o", "one", "-o", "two"]).output == "two"
   assert parsed(["-u", "a", "--undefined=b", "-ua"]).undefined == ["a", "b", "a"]
@@ -349,8 +361,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--require-defined=x"],
     ["--unique=x"],
     ["--wrap=x"],
-    ["-y", "x"],
-    ["-t"],
     ["--allow-multiple-definition"],
     ["--unresolved-symbols=ignore-all"],
     ["--warn-unresolved-symbols"],
@@ -394,8 +404,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--repro"],
     ["--start-stop"],
     ["--gdb-index"],
-    ["--print-dependencies"],
-    ["--dependency-file=d"],
     ["-C", "d"],
     ["--chroot=d"],
     ["-z", "execstack"],

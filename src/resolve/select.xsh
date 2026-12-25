@@ -76,6 +76,38 @@ pure command_line(referenced: List[Str], defined: List[Str]) -> contract.Object 
   contract.Object(name: "<command line>", machine: request.Amd64, sections: [], symbols: symbols, first_global: 0, relocations: [])
 }
 
+## The objects the link uses, in command-line order, each archive member named `archive(member)`, and whether each
+## was live before any archive member was pulled.
+export type Selection = {objects: List[contract.Object], roots: List[Bool]}
+
+# The directory part of a path, or empty.
+pure parent(path: Str) -> Str {
+  var at = path.byte_len() - 1
+  while at >= 0 {
+    if path.byte_at(at) == 47 {
+      if at == 0 { return "/" }
+      return path.byte_slice(0, at)
+    }
+    at -= 1
+  }
+  ""
+}
+
+## How an archive member is named inside its archive: a thin archive member is the file it names, next to the
+## archive.
+export pure member_display(source: Str, data: Bytes, name: Str) -> Str {
+  if !data.starts_with(b"!<thin>\n") or name.starts_with("/") { return name }
+  let base = parent(source)
+  if base == "" { return name }
+  if base == "/" { return "/" + name }
+  f"{base}/{name}"
+}
+
+## How an archive member is labelled: `archive(member)`.
+export pure archive_label(source: Str, data: Bytes, name: Str) -> Str {
+  f"{source}({member_display(source, data, name)})"
+}
+
 ## Returns the objects the link uses, in command-line order, each archive member named `archive(member)`.
 export pure select(sources: List[Source], limits: request.Limits) -> Result[List[contract.Object], failure.LinkError] {
   select_with(sources, [], [], limits)
@@ -83,6 +115,11 @@ export pure select(sources: List[Source], limits: request.Limits) -> Result[List
 
 ## Like `select`, for a command line that refers to the names `referenced` (`-u`) and defines the names `defined` (`--defsym`).
 export pure select_with(sources: List[Source], referenced: List[Str], defined: List[Str], limits: request.Limits) -> Result[List[contract.Object], failure.LinkError] {
+  Ok(select_with_roots(sources, referenced, defined, limits)?.objects)
+}
+
+## Like `select_with`, and also says which chosen objects were live before extraction.
+export pure select_with_roots(sources: List[Source], referenced: List[Str], defined: List[Str], limits: request.Limits) -> Result[Selection, failure.LinkError] {
   var units: List[Candidate] = []
   var providers: Map[List[Int]] = {}
   var parsed: Map[contract.Object] = {}
@@ -109,7 +146,7 @@ export pure select_with(sources: List[Source], referenced: List[Str], defined: L
         }
       }
       by_offset[f"{member.offset}"] = units.len()
-      units += [Candidate(label: f"{source.name}({member.name})", data: data, live: source.whole)]
+      units += [Candidate(label: archive_label(source.name, source.data, member.name), data: data, live: source.whole)]
     }
     if source.whole { continue }
     let listed = reader.symbol_index(source.name, source.data)?
@@ -181,8 +218,12 @@ export pure select_with(sources: List[Source], referenced: List[Str], defined: L
     }
   }
   var chosen: List[contract.Object] = []
+  var roots: List[Bool] = []
   for at in range(units.len()) {
-    if at != command and f"{at}" in selected { chosen += [object_of(units, parsed, at, limits)?] }
+    if at != command and f"{at}" in selected {
+      chosen += [object_of(units, parsed, at, limits)?]
+      roots += [units[at].live]
+    }
   }
-  Ok(chosen)
+  Ok(Selection(objects: chosen, roots: roots))
 }

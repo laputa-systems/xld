@@ -233,7 +233,7 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
     "spare-dynamic-tags" => r.wanted.spare_dynamic_tags = values.number("spare-dynamic-tags", value)?
     "spare-program-headers" => r.wanted.spare_program_headers = values.number("spare-program-headers", value)?
     "start-stop" => r.wanted.start_stop = true
-    "dependency-file" => r.wanted.dependency_file = value
+    "dependency-file" => r.wanted.dependency_file = if value.is_empty() { null } else { report_to(value) }
     "defsym" => r.wanted.defsyms += [values.defsym(value)?]
     "default-symver" => r.wanted.default_symver = true
     "noinhibit-exec" => r.wanted.noinhibit_exec = true
