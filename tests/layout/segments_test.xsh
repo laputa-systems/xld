@@ -259,6 +259,21 @@ test no_rosegment_merges_read_only_data_into_the_executable_segment {
   assert data.address == text.address + 8 + 4096
 }
 
+test a_zero_filled_only_segment_keeps_its_offset_congruent_and_has_no_file_size {
+  let sections = [section(".text", abi.SHT_PROGBITS, TEXT, 16, 9), section(".bss", abi.SHT_NOBITS, DATA, 16, 4096)]
+  let layout = laid_out(sections, request.Amd64, segments.Options())
+  let found = loads(layout)
+  assert found.len() == 3
+  let zero = found[2]
+  assert zero.flags == RW
+  assert zero.file_size == 0
+  assert zero.memory_size == 4096
+  assert zero.address % 4096 == zero.offset % 4096
+  assert (zero.address - zero.offset) % zero.align == 0
+  let bss = chunk(layout, ".bss")
+  assert bss.address == zero.address
+}
+
 test execute_only_reduces_the_code_segment_to_execute {
   let sections = [section(".rodata", abi.SHT_PROGBITS, READONLY, 1, 16), section(".text", abi.SHT_PROGBITS, TEXT, 16, 8)]
   let layout = laid_out(sections, request.Amd64, segments.Options(execute_only: true))

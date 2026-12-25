@@ -245,7 +245,8 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     }
     if !policy.binary {
       if new_segment {
-        segments += [plan.Segment(kind: abi.PT_LOAD, flags: chunk_flags, offset: offset, address: start, file_size: 0, memory_size: 0, align: segs.initial_align(chunk, policy))]
+        let segment_offset = if chunk.kind == abi.SHT_NOBITS { start % page } else { offset }
+        segments += [plan.Segment(kind: abi.PT_LOAD, flags: chunk_flags, offset: segment_offset, address: start, file_size: 0, memory_size: 0, align: segs.initial_align(chunk, policy))]
       } else if policy.nmagic or policy.omagic {
         let last = segments.len() - 1
         if chunk.align > segments[last].align { segments[last].align = chunk.align }
@@ -260,7 +261,8 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     if offset > limits.output_bytes { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes")) }
     if !policy.binary {
       let last = segments.len() - 1
-      segments[last].file_size = offset - segments[last].offset
+      let written = offset - segments[last].offset
+      segments[last].file_size = if written > 0 { written } else { 0 }
       segments[last].memory_size = address - segments[last].address
     }
   }
