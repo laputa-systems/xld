@@ -27,6 +27,16 @@ pure edge_index(layout: plan.Layout, name: Str, last: Bool) -> Int {
   found
 }
 
+# The section an image edge belongs to: the last one that contains or ends at the address. The file header is in none.
+pure edge_of_image(resolution: plan.Resolution, layout: plan.Layout, site: plan.Site) -> Result[Placement?, failure.LinkError] {
+  let address = arrange.symbol_address(resolution, layout, site)?
+  var found = abi.SHN_ABS
+  for position, chunk in layout.chunks {
+    if chunk.address != 0 and address >= chunk.address and address <= chunk.address + chunk.size { found = position + 1 }
+  }
+  Ok(Placement(shndx: found, value: address))
+}
+
 pure in_section(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site, owner: Int, section: Int) -> Result[Placement?, failure.LinkError] {
   if layout.addresses[owner][section] == null { return Ok(null) }
   Ok(Placement(shndx: shndx[owner][section], value: arrange.symbol_address(resolution, layout, site)?))
@@ -43,6 +53,7 @@ pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[Lis
     object.InObject(owner, section) => in_section(resolution, layout, shndx, site, owner, section)
     object.ChunkStart(name) => Ok(Placement(shndx: edge_index(layout, name, false), value: arrange.symbol_address(resolution, layout, site)?))
     object.ChunkEnd(name) => Ok(Placement(shndx: edge_index(layout, name, true), value: arrange.symbol_address(resolution, layout, site)?))
+    else => edge_of_image(resolution, layout, site)
   }
 }
 
