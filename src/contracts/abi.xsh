@@ -78,6 +78,8 @@ export const STT_GNU_IFUNC = 10
 export const PT_LOAD = 1
 ## Dynamic linking information.
 export const PT_DYNAMIC = 2
+## Program interpreter.
+export const PT_INTERP = 3
 ## Auxiliary notes.
 export const PT_NOTE = 4
 ## The program header table itself.

@@ -43,6 +43,21 @@ export pure tp_key(unit: object.Object, object_index: Int, symbol_index: Int) ->
   f"t:{key(unit, object_index, symbol_index)}"
 }
 
+## The key of a symbol's two-word thread-local descriptor.
+export pure descriptor_key(unit: object.Object, object_index: Int, symbol_index: Int) -> Str {
+  f"x:{key(unit, object_index, symbol_index)}"
+}
+
+## The key of a symbol's two-word local-dynamic module block.
+export pure module_key(unit: object.Object, object_index: Int, symbol_index: Int) -> Str {
+  f"m:{key(unit, object_index, symbol_index)}"
+}
+
+# A slot that only reserves table space has no symbol of its own.
+pure placeholder() -> object.Symbol {
+  object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.Absolute)
+}
+
 # A slot's symbol in the linker's object: a global is referred to by name and may be undefined and weak,
 # a local symbol is a symbol of the linker's object that points into the section of its own object.
 pure slot_symbol(unit: object.Object, object_index: Int, symbol_index: Int) -> object.Symbol {
@@ -57,9 +72,10 @@ pure slot_symbol(unit: object.Object, object_index: Int, symbol_index: Int) -> o
 }
 
 # The symbols that have a slot in order of first reference, and whether the table's address is needed.
-type Table = {slots: Map[Int], symbols: List[object.Symbol], fills: List[Int], base_needed: Bool}
+# A null fill reserves space that the dynamic linker fills: a thread-local descriptor or module block.
+type Table = {slots: Map[Int], symbols: List[object.Symbol], fills: List[Int?], base_needed: Bool}
 
-pure collect(objects: List[object.Object], machine: request.Machine) -> Table {
+pure collect(objects: List[object.Object], machine: request.Machine, dynamic: Bool) -> Table {
   var table = Table(slots: {}, symbols: [], fills: [], base_needed: false)
   for object_index, unit in objects {
     for section_index, entries in unit.relocations {
@@ -67,9 +83,18 @@ pure collect(objects: List[object.Object], machine: request.Machine) -> Table {
       for entry in entries {
         let meaning = reference(machine, entry.kind)
         if meaning is relocation.GotBase or meaning is relocation.GotOffset { table.base_needed = true }
+        if meaning is relocation.Descriptor or meaning is relocation.ModuleSlot {
+          if !dynamic { continue }
+          let name = if meaning is relocation.Descriptor { descriptor_key(unit, object_index, entry.symbol) } else { module_key(unit, object_index, entry.symbol) }
+          if name in table.slots { continue }
+          table.slots[name] = table.symbols.len()
+          table.symbols += [placeholder(), placeholder()]
+          table.fills += [null, null]
+          continue
+        }
         if !(meaning is relocation.Slot or meaning is relocation.TpSlot) { continue }
-        # A load that is rewritten to an immediate move never reads the slot.
-        if tls.rewrites(machine, unit.sections[section_index].data, entry) { continue }
+        # A load that is rewritten to an immediate move never reads the slot. A dynamic output keeps its dynamic form.
+        if !dynamic and tls.rewrites(machine, unit.sections[section_index].data, entry) { continue }
         let name = if meaning is relocation.TpSlot { tp_key(unit, object_index, entry.symbol) } else { key(unit, object_index, entry.symbol) }
         if name in table.slots { continue }
         table.slots[name] = table.symbols.len()
@@ -82,8 +107,8 @@ pure collect(objects: List[object.Object], machine: request.Machine) -> Table {
 }
 
 ## The slot number of every symbol that has one.
-export pure slots(objects: List[object.Object], machine: request.Machine) -> Map[Int] {
-  collect(objects, machine).slots
+export pure slots(objects: List[object.Object], machine: request.Machine, dynamic: Bool = false) -> Map[Int] {
+  collect(objects, machine, dynamic).slots
 }
 
 pure refers_to_table(objects: List[object.Object], sites: Map[plan.Site]) -> Bool {
@@ -98,14 +123,18 @@ pure refers_to_table(objects: List[object.Object], sites: Map[plan.Site]) -> Boo
 
 ## The table .got, and _GLOBAL_OFFSET_TABLE_ at its start when something refers to the table's address.
 ## A table with no slot that is still needed has one reserved slot, so that the section exists.
-export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine) -> linker.Part {
-  let table = collect(objects, machine)
+export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, dynamic: Bool = false) -> linker.Part {
+  let table = collect(objects, machine, dynamic)
   let named = refers_to_table(objects, sites)
   if table.symbols.is_empty() and !table.base_needed and !named { return linker.Part(sections: [], symbols: [], relocations: []) }
   let count = if table.symbols.is_empty() { 1 } else { table.symbols.len() }
   let size = count * SLOT_SIZE
   let section = object.Section(name: TABLE_SECTION, kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: SLOT_SIZE, entry_size: SLOT_SIZE, size: size, link: 0, info: 0, data: bytes.concat([b"\0\0\0\0\0\0\0\0" for _ in range(count)]))
-  let fills = [object.Relocation(offset: index * SLOT_SIZE, kind: table.fills[index], symbol: index, addend: 0) for index in range(table.symbols.len())]
+  var fills: List[object.Relocation] = []
+  for index in range(table.symbols.len()) {
+    let kind = table.fills[index]
+    if kind != null { fills += [object.Relocation(offset: index * SLOT_SIZE, kind: kind ?? 0, symbol: index, addend: 0)] }
+  }
   var symbols = table.symbols
   if TABLE_SYMBOL not in sites {
     symbols += [object.Symbol(name: TABLE_SYMBOL, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: object.InSection(0))]
@@ -143,4 +172,16 @@ export pure slot_address(resolution: plan.Resolution, layout: plan.Layout, objec
 export pure tp_slot_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[object_index]
   address_of(resolution, layout, unit, tp_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
+}
+
+## The address of the thread-local descriptor of symbol symbol_index of object object_index.
+export pure descriptor_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
+  let unit = resolution.objects[object_index]
+  address_of(resolution, layout, unit, descriptor_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
+}
+
+## The address of the local-dynamic module block of symbol symbol_index of object object_index.
+export pure module_slot_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
+  let unit = resolution.objects[object_index]
+  address_of(resolution, layout, unit, module_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
 }
