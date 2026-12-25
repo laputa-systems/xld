@@ -627,6 +627,10 @@ List them: `awk -v want=pack-tls -f dev/packs.awk conformance/packs.tsv conforma
 
 If a few cases remain that need a feature far from this pack, commit what passes, and report those cases with the reason. The coordinator then narrows the pack.
 
+## pack-tls-amd64
+
+Outcome: the x86_64 rows of the `pack-tls` cases pass natively: x86_64 general-dynamic and local-dynamic TLS in dynamic outputs, TLS descriptors, static TLS in shared libraries. On main the aarch64 rows pass while x86_64 fails with `unsupported: relocation type 19 in .text` (`R_X86_64_TLSGD` has no width/encoding in `src/reloc/amd64.xsh` once the sequence rewrite does not apply in a dynamic output), and `donor/tlsdesc` fails at runtime on x86_64. Implement the missing x86_64 TLS relocation handling in `src/reloc/amd64.xsh`, `src/reloc/tls.xsh`, `src/reloc/apply.xsh` and `src/linker/dynamicout.xsh`/`got.xsh`, keeping aarch64 behaviour. `sh dev/cases.sh @pack-tls` only judges the aarch64 rows on this host; the x86_64 rows are judged by the native x86_64 score ratchet on threadripper and by running the donor scripts in the lab with `MACHINE=x86_64 EXEC=qemu-x86_64`.
+
 ## pack-needed
 
 Outcome: the donor's cases for `--as-needed`, `-rpath`, `-soname`, `-init`, `-z` flags that set `.dynamic` entries pass.
