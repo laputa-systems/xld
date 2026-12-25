@@ -4,7 +4,9 @@ use src.contracts.failure
 use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
+use src.emit.digest
 use src.emit.image
+use src.io.entropy
 use src.io.files
 use src.io.inputs
 use src.io.report
@@ -58,7 +60,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.soname != null, option: "--soname"),
     Refusal(asked: !wanted.rpaths.is_empty(), option: "--rpath"),
     Refusal(asked: !wanted.enable_new_dtags, option: "--disable-new-dtags"),
-    Refusal(asked: wanted.build_id != request.NoId, option: "--build-id"),
     Refusal(asked: wanted.discard_all, option: "--discard-all"),
     Refusal(asked: wanted.retain_symbols_file != null, option: "--retain-symbols-file"),
     Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
@@ -190,11 +191,13 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let framed = ehframe.construct(merged.objects, machine, wanted.eh_frame_hdr ?? true)?
   objects = framed.objects
   let defined = symbols.resolve(objects)?
-  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part)])?
+  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, wanted.build_id)])?
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
-  let bytes_out = image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)?
-  Ok(Built(image: bytes_out, removed: removed))
+  let built = image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)?
+  let random = if wanted.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
+  let stamped = digest.stamp(wanted.build_id, resolution, layout, built, random)?
+  Ok(Built(image: stamped, removed: removed))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.

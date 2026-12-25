@@ -302,8 +302,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-soname", "x"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
-    ["--build-id"],
-    ["--build-id=none", "--build-id=uuid"],
     ["-x"],
     ["--retain-symbols-file=f"],
     ["-q"],
