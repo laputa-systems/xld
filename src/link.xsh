@@ -23,6 +23,7 @@ use src.linker.got
 use src.report.mapfile as report_map
 use src.resolve.comdat
 use src.resolve.gc
+use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
 
@@ -77,9 +78,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
     Refusal(asked: !wanted.discard_locals, option: "--discard-none"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.icf != request.IcfOff, option: "--icf"),
-    Refusal(asked: wanted.print_icf_sections != null, option: "--print-icf-sections"),
-    Refusal(asked: wanted.ignore_data_address_equality, option: "--ignore-data-address-equality"),
     Refusal(asked: wanted.init != null, option: "--init"),
     Refusal(asked: wanted.fini != null, option: "--fini"),
     Refusal(asked: !wanted.undefined_globs.is_empty(), option: "--undefined-glob"),
@@ -177,8 +175,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   Ok(())
 }
 
-# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, and the reports' lines.
-type Built = {image: Bytes, removed: List[Str], debug: Bytes? = null, map_lines: List[Str]}
+# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, and the reports' lines and groups.
+type Built = {image: Bytes, removed: List[Str], groups: List[icf.Group], debug: Bytes? = null, map_lines: List[Str]}
 
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
@@ -194,7 +192,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   if effective.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits)?, removed: [], map_lines: []))
+    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits)?, removed: [], groups: [], map_lines: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
@@ -203,6 +201,12 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let collected = gc.collect(symbols.resolve(objects)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
+  }
+  var groups: List[icf.Group] = []
+  if effective.icf != request.IcfOff {
+    let folded = icf.fold(objects, effective)?
+    objects = folded.objects
+    groups = folded.groups
   }
   let merged = merge.merge(objects)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
@@ -219,11 +223,11 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll)? } else { [] }
   if debug_path != null {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "")?
-    return Ok(Built(image: split.main, removed: removed, debug: split.debug, map_lines: map_lines))
+    return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, map_lines: map_lines))
   }
   let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
-  Ok(Built(image: stamped, removed: removed, map_lines: map_lines))
+  Ok(Built(image: stamped, removed: removed, groups: groups, map_lines: map_lines))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
@@ -237,6 +241,9 @@ export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
   let built = build_report(wanted)?
   if wanted.gc_sections {
     if let target = wanted.print_gc_sections { report.gc_sections(target, built.removed)? }
+  }
+  if wanted.icf != request.IcfOff {
+    if let target = wanted.print_icf_sections { report.icf_sections(target, built.groups)? }
   }
   if wanted.map != null {
     let target = wanted.map
