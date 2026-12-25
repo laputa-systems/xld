@@ -165,6 +165,25 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
   Ok(named |> sort-by { |chunk| sort_key(chunk, pie, bind_now) })
 }
 
+## True when the input objects alone produce more output sections than the ELF section table allows.
+export pure over_output_limit(objects: List[object.Object], settings: placement.Settings, binary: Bool) -> Result[Bool, failure.LinkError] {
+  let prepared = placement.prepare(settings)?
+  var seen: Map[Bool] = {}
+  for unit in objects {
+    for section in unit.sections {
+      if !admitted(unit, section, prepared)? { continue }
+      if binary and section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
+      let merged = unit.name == "<linker>" and section.flags.word_and(abi.SHF_MERGE) != 0
+      let name = output_name(section.name, section.kind, merged, prepared)
+      if name not in seen {
+        seen[name] = true
+        if seen.len() > abi.MOST_OUTPUT_SECTIONS - 4 { return Ok(true) }
+      }
+    }
+  }
+  Ok(false)
+}
+
 # The PT_TLS segment: from the first thread-local chunk through the last. .tdata is its file contents, .tbss its tail.
 pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment {
   let members = [chunk for chunk in chunks if is_tls(chunk.flags)]
