@@ -10,6 +10,7 @@ use src.io.files
 use src.layout.arrange
 use src.layout.merge
 use src.linker.assemble
+use src.linker.ehframe
 use src.resolve.symbols
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
@@ -41,9 +42,10 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   }
   let machine = machine_for(wanted, objects)?
   let merged = merge.merge(objects)?
-  objects = merged.objects
+  let framed = ehframe.construct(merged.objects, machine, wanted.eh_frame_hdr ?? true)?
+  objects = framed.objects
   let inputs = symbols.resolve(objects)?
-  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part)])?
+  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part, framed.part)])?
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
   image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip_all)
 }

@@ -36,6 +36,10 @@ export pure parse(argv: List[Str]) -> Result[Action, failure.LinkError] {
       return Ok(ShowVersion)
     } else if option == "-static" or option == "--static" {
       continue
+    } else if option == "--eh-frame-hdr" {
+      wanted.eh_frame_hdr = true
+    } else if option == "--no-eh-frame-hdr" {
+      wanted.eh_frame_hdr = false
     } else if option == "-s" or option == "--strip-all" {
       wanted.strip_all = true
     } else if option.starts_with("-") {

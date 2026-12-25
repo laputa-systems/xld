@@ -22,5 +22,6 @@ export type Request = {
   output: Str = "a.out",
   entry: Str = "_start",
   strip_all: Bool = false,
+  eh_frame_hdr: Bool? = null,
   limits: Limits,
 }
