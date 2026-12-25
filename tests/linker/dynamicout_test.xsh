@@ -10,6 +10,7 @@ const SHF_EXECINSTR = 4
 const R_X86_64_PC32 = 2
 const R_X86_64_PLT32 = 4
 const R_X86_64_32S = 11
+const R_AARCH64_TLSDESC_CALL = 569
 
 pure section(name: Str, kind: Int, flags: Int, size: Int, data: Bytes) -> object.Section {
   object.Section(name: name, kind: kind, flags: flags, align: 4, entry_size: 0, size: size, link: 0, info: 0, data: data)
@@ -23,11 +24,11 @@ pure base_object(machine: request.Machine) -> object.Object {
   )
 }
 
-pure call_object(machine: request.Machine, kind: Int) -> object.Object {
+pure call_object(machine: request.Machine, kind: Int, symbol_name: Str = "puts", symbol_kind: Int = 0) -> object.Object {
   let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
   let symbols = [
     object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1)),
-    object.Symbol(name: "puts", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined),
+    object.Symbol(name: symbol_name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: symbol_kind, visibility: 0, place: object.Undefined),
   ]
   object.Object(
     name: "a.o", machine: machine,
@@ -37,10 +38,10 @@ pure call_object(machine: request.Machine, kind: Int) -> object.Object {
   )
 }
 
-pure libc_like(machine: request.Machine) -> List[inputs.DynamicInput] {
+pure libc_like(machine: request.Machine, name: Str = "puts", kind: Int = 2) -> List[inputs.DynamicInput] {
   let symbol = elfshared.Symbol(
-    name: "puts", version: "", default_version: false, hidden: false, value: 0, size: 0,
-    kind: 2, bind: 1, visibility: 0, undefined: false, align: 1, writable: false,
+    name: name, version: "", default_version: false, hidden: false, value: 0, size: 0,
+    kind: kind, bind: 1, visibility: 0, undefined: false, align: 1, writable: false,
   )
   let library = elfshared.Library(name: "libc.so", soname: "libc.so", needed: [], machine: machine, symbols: [symbol])
   [inputs.DynamicInput(path: "libc.so", library: library)]
@@ -81,4 +82,11 @@ test a_narrow_absolute_relocation_is_refused {
     Err(error) => assert "R_X86_64_32S" in error.message
     Ok(_) => ()
   }
+}
+
+test a_marker_only_relocation_against_an_imported_tls_symbol_is_accepted {
+  let machine = request.Arm64
+  let object = call_object(machine, R_AARCH64_TLSDESC_CALL, "x", 6)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), libc_like(machine, "x", 6), {})?
+  assert built.len() > 0
 }

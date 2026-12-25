@@ -90,6 +90,13 @@ pure call_through_plt(machine: request.Machine, kind: Int) -> Bool {
   }
 }
 
+pure field_width(machine: request.Machine, kind: Int) -> Int? {
+  match machine {
+    request.Amd64 => amd64.width(kind)
+    request.Arm64 => arm64.width(kind)
+  }
+}
+
 pure plt_names(objects: List[object.Object], sites: Map[plan.Site], import_set: Map[Bool], machine: request.Machine) -> List[Str] {
   var seen: Map[Bool] = {}
   var names: List[Str] = []
@@ -363,7 +370,9 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
       }
       if meaning is relocation.Address and entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
         let target = unit.symbols[entry.symbol]
-        if !(target.place is object.Absolute) and target.name not in sites and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) {
+        let width = field_width(machine, entry.kind)
+        let marker_only = width != null and width == 0
+        if !marker_only and !(target.place is object.Absolute) and target.name not in sites and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) {
           return Err(failure.unsupported(f"{unit.name}:({section.name}): relocation type {entry.kind} against undefined symbol {target.name} needs a copy relocation or -fPIC"))
         }
       }
@@ -379,8 +388,21 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
           let offset = first * WORD_SIZE
           if descriptor {
             let symbol = unit.symbols[entry.symbol]
-            let addend = if entry.symbol < unit.first_global { symbol.value } else { 0 }
-            result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, addend: addend)]
+            var named = false
+            if entry.symbol >= unit.first_global {
+              match decide(symbol.name, kind, sites, objects, import_set) {
+                Named => {
+                  result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, name: symbol.name, addend: 0)]
+                  result.imports = add_unique(result.imports, symbol.name)
+                  named = true
+                }
+                else => ()
+              }
+            }
+            if !named {
+              let addend = if entry.symbol < unit.first_global { symbol.value } else { 0 }
+              result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, addend: addend)]
+            }
           } else {
             result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: amd64.R_X86_64_DTPMOD64, addend: 0)]
           }
