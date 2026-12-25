@@ -376,7 +376,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-C", "d"],
     ["--chroot=d"],
     ["-z", "nodelete"],
-    ["-z", "nodlopen"],
     ["-z", "keep-text-section-prefix"],
     ["-z", "start-stop-visibility=protected"],
     ["-z", "rewrite-endbr"],
@@ -399,6 +398,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["--gdb-index"]) == ""
   assert refused_option(["-u", "x", "--defsym=a=1"]) == ""
   assert refused_option(["-l", "c"]) == ""
+  assert refused_option(["-shared", "-z", "nodlopen"]) == ""
 }
 
 test segment_shape_options_are_honored {

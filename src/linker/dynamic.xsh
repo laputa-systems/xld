@@ -65,9 +65,11 @@ const DT_AUXILIARY = 2147483645
 const DT_FILTER = 2147483647
 const DF_ORIGIN = 1
 const DF_BIND_NOW = 8
+const DF_STATIC_TLS = 16
 const DF_1_NOW = 1
 const DF_1_GLOBAL = 2
 const DF_1_INITFIRST = 32
+const DF_1_NOOPEN = 64
 const DF_1_ORIGIN = 128
 const DF_1_INTERPOSE = 1024
 const DF_1_NODEFLIB = 2048
@@ -154,6 +156,8 @@ export type LinkFacts = {
   android_relocs: Bool = false,
   relr: Bool = false,
   android_relr_tags: Bool = false,
+  static_tls: Bool = false,
+  no_open: Bool = false,
 }
 
 pure offset_entry(tag: Int, offset: Int?) -> List[Entry] {
@@ -232,9 +236,10 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
   if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined(facts.fini_name))] }
   if facts.hash { entries += [Entry(tag: DT_HASH, value: Address(".hash"))] }
   if facts.gnu_hash { entries += [Entry(tag: DT_GNU_HASH, value: Address(".gnu.hash"))] }
-  let flags = (if facts.now { DF_BIND_NOW } else { 0 }) + (if facts.origin { DF_ORIGIN } else { 0 })
+  let flags = (if facts.now { DF_BIND_NOW } else { 0 }) + (if facts.static_tls { DF_STATIC_TLS } else { 0 })
+    + (if facts.origin { DF_ORIGIN } else { 0 })
   if flags != 0 { entries += [Entry(tag: DT_FLAGS, value: Constant(flags))] }
-  let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 })
+  let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 }) + (if facts.no_open { DF_1_NOOPEN } else { 0 })
     + (if facts.origin { DF_1_ORIGIN } else { 0 }) + (if facts.global { DF_1_GLOBAL } else { 0 })
     + (if facts.initfirst { DF_1_INITFIRST } else { 0 }) + (if facts.interpose { DF_1_INTERPOSE } else { 0 })
     + (if facts.nodefaultlib { DF_1_NODEFLIB } else { 0 }) + (if facts.nodump { DF_1_NODUMP } else { 0 })

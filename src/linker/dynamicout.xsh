@@ -408,6 +408,13 @@ pure got_section(base: object.Object) -> Int {
   -1
 }
 
+pure has_tp_slot(slots: Map[Int]) -> Bool {
+  for {key, value: _} in slots {
+    if key.starts_with("t:") { return true }
+  }
+  false
+}
+
 pure sonames(libraries: List[inputs.DynamicInput]) -> List[Str] {
   var seen: Map[Bool] = {}
   var names: List[Str] = []
@@ -671,6 +678,49 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
           return Err(failure.unsupported(f"{unit.name}:({section.name}): relocation type {entry.kind} against undefined symbol {target.name} needs a copy relocation or -fPIC"))
         }
       }
+      if meaning is relocation.TpSlot {
+        if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
+        let key = got.tp_key(unit, object_index, entry.symbol)
+        let first = slots.get(key) ?? -1
+        if first < 0 { return Err(failure.malformed(unit.name, "thread-local relocation without a slot")) }
+        let slot_key = f"t:{first}"
+        if slot_key not in seen_fixed {
+          seen_fixed[slot_key] = true
+          let offset = first * WORD_SIZE
+          let symbol = unit.symbols[entry.symbol]
+          let tpoff = relocpie.tpoff(machine)
+          if entry.symbol < unit.first_global {
+            if kind == request.Shared {
+              let local = input_local_target(object_index, symbol)
+              if local != null {
+                result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, addend: 0, target: local)]
+              }
+            }
+          } else {
+            match decide(symbol.name, kind, sites, objects, import_set, wanted, applied, extra) {
+              Named => {
+                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, name: symbol.name, addend: 0)]
+                result.imports = add_unique(result.imports, symbol.name)
+              }
+              Relative => {
+                if kind == request.Shared {
+                  if symbol.place is object.Absolute {
+                    result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, addend: symbol.value, target: null)]
+                  } else if symbol.name in sites {
+                    result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, addend: 0, target: global_reference(symbol.name))]
+                  } else {
+                    let local = input_local_target(object_index, symbol)
+                    if local != null {
+                      result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, addend: 0, target: local)]
+                    }
+                  }
+                }
+              }
+              Absent => ()
+            }
+          }
+        }
+      }
       if meaning is relocation.Descriptor or meaning is relocation.ModuleSlot {
         if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
         let descriptor = meaning is relocation.Descriptor
@@ -687,7 +737,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
             if entry.symbol >= unit.first_global {
               match decide(symbol.name, kind, sites, objects, import_set, wanted, applied, extra) {
                 Named => {
-                  result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, name: symbol.name, addend: entry.addend)]
+                  result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.tlsdesc(machine), name: symbol.name, addend: entry.addend)]
                   result.imports = add_unique(result.imports, symbol.name)
                   named = true
                 }
@@ -704,7 +754,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
                 target = null
               }
               let constant = if target == null and entry.symbol < unit.first_global { symbol.value + entry.addend } else if target == null { entry.addend } else { 0 }
-              result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, addend: constant, target: target)]
+              result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.tlsdesc(machine), addend: constant, target: target)]
             }
           } else {
             result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: amd64.R_X86_64_DTPMOD64, addend: 0)]
@@ -1226,6 +1276,8 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     android_relocs: use_android,
     relr: use_relr,
     android_relr_tags: wanted.use_android_relr_tags,
+    static_tls: has_tp_slot(slots),
+    no_open: !wanted.z_dlopen,
   )
   let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites, writable: !wanted.z_rodynamic)?
   if !use_android {
