@@ -10,6 +10,7 @@ use src.emit.sections
 use src.emit.strtab
 use src.layout.arrange
 use src.layout.tls as thread
+use src.version.names as symnames
 
 const VISIBILITY_INTERNAL = 1
 const VISIBILITY_HIDDEN = 2
@@ -82,7 +83,7 @@ pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[Lis
 }
 
 pure entry(symbol: object.Symbol, bind: Int, at: Placement) -> Entry {
-  Entry(name: symbol.name, info: bind * 16 + symbol.kind, shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { symbol.size })
+  Entry(name: symnames.base(symbol.name), info: bind * 16 + symbol.kind, shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { symbol.size })
 }
 
 pure encode(item: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
@@ -180,15 +181,16 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         continue
       }
       if symbol.place is object.Undefined {
+        let name = symnames.symbol_key(symbol)
         if filter and symbol.name not in kept { continue }
-        if symbol.name not in resolution.sites and symbol.name not in undefined_seen {
-          undefined_seen[symbol.name] = true
-          if symbol.bind == abi.STB_WEAK { weak_position[symbol.name] = globals.len() }
+        if name not in resolution.sites and name not in undefined_seen {
+          undefined_seen[name] = true
+          if symbol.bind == abi.STB_WEAK { weak_position[name] = globals.len() }
           globals += [entry(symbol, symbol.bind, Placement(shndx: abi.SHN_UNDEF, value: 0))]
         }
         continue
       }
-      let defining = resolution.sites.get(symbol.name)
+      let defining = resolution.sites.get(symnames.symbol_key(symbol))
       guard let site = defining else { continue }
       if site.object != owner or site.symbol != index { continue }
       if filter and symbol.name not in kept { continue }
@@ -250,7 +252,8 @@ export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_f
     for symbol_index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[symbol_index]
       if symbol.place is object.Undefined and symbol.bind == abi.STB_WEAK {
-        if let Ok(position) = gathered.weak_position.get(symbol.name) { weak[symbol.name] = first_global + position }
+        let name = symnames.symbol_key(symbol)
+        if let Ok(position) = gathered.weak_position.get(name) { weak[name] = first_global + position }
       }
     }
   }

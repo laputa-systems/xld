@@ -4,6 +4,7 @@ use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
+use src.version.names as symnames
 
 ## Resolves names across objects in input order. A strong definition beats a weak one; two strong ones are an error
 ## unless `allow_multiple`, which keeps the first. Common symbols define nothing here: the linker's object defines the
@@ -16,9 +17,17 @@ export pure resolve(objects: List[object.Object], allow_multiple: Bool = false, 
     for index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[index]
       if symbol.place is object.Undefined or symbol.place is object.Common { continue }
-      let known = sites.get(symbol.name)
+      let name = symnames.symbol_key(symbol)
+      let known = sites.get(name)
       if let Ok(site) = known {
         let earlier = objects[site.object].symbols[site.symbol]
+        # `foo` and `foo@@V` of one object name one place; the suffixed entry carries the version.
+        if site.object == object_index and earlier.place == symbol.place {
+          if earlier.suffix == "" and symbol.suffix != "" {
+            sites[name] = plan.Site(object: object_index, symbol: index)
+          }
+          continue
+        }
         if symbol.bind == abi.STB_WEAK { continue }
         if earlier.bind != abi.STB_WEAK {
           if !allow_multiple {
@@ -27,7 +36,7 @@ export pure resolve(objects: List[object.Object], allow_multiple: Bool = false, 
           continue
         }
       }
-      sites[symbol.name] = plan.Site(object: object_index, symbol: index)
+      sites[name] = plan.Site(object: object_index, symbol: index)
     }
   }
   if !duplicates.is_empty() { return Err(failure.LinkError.Report(lines: duplicates)) }
@@ -42,11 +51,14 @@ export pure duplicates(objects: List[object.Object]) -> List[Str] {
     for index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[index]
       if symbol.place is object.Undefined or symbol.place is object.Common or symbol.bind == abi.STB_WEAK { continue }
-      let known = sites.get(symbol.name)
+      let name = symnames.symbol_key(symbol)
+      let known = sites.get(name)
       if let Ok(site) = known {
+        let earlier = objects[site.object].symbols[site.symbol]
+        if site.object == object_index and earlier.place == symbol.place { continue }
         lines += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {symbol.name}"]
       } else {
-        sites[symbol.name] = plan.Site(object: object_index, symbol: index)
+        sites[name] = plan.Site(object: object_index, symbol: index)
       }
     }
   }
@@ -104,7 +116,9 @@ export pure definition(resolution: plan.Resolution, object_index: Int, index: In
   let unit = resolution.objects[object_index]
   let symbol = unit.symbols[index]
   if index < unit.first_global { return Ok(plan.Site(object: object_index, symbol: index)) }
-  if let Ok(site) = resolution.sites.get(symbol.name) { return Ok(site) }
-  if symbol.bind == abi.STB_WEAK or resolution.allow_undefined or symbol.name in resolution.imports { return Ok(null) }
-  Err(failure.LinkError.Undefined(symbol: symbol.name, input: unit.name, message: f"undefined symbol: {symbol.name}: referenced by {unit.name}"))
+  let name = symnames.symbol_key(symbol)
+  if let Ok(site) = resolution.sites.get(name) { return Ok(site) }
+  if symbol.bind == abi.STB_WEAK or resolution.allow_undefined or name in resolution.imports { return Ok(null) }
+  let shown = symnames.base(name)
+  Err(failure.LinkError.Undefined(symbol: shown, input: unit.name, message: f"undefined symbol: {shown}: referenced by {unit.name}"))
 }

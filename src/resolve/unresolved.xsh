@@ -9,6 +9,7 @@ use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
 use src.version.pattern
+use src.version.names as symnames
 
 const MAX_ERRORS = 3
 const STT_FUNC = 2
@@ -126,30 +127,32 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
         let symbol = unit.symbols[index]
         if !(symbol.place is object.Undefined) { continue }
         if symbol.bind == abi.STB_WEAK { continue }
-        if symbol.name in resolution.sites or symbol.name in resolution.imports { continue }
+        let key = symnames.symbol_key(symbol)
+        if key in resolution.sites or key in resolution.imports { continue }
         let is_hidden = symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL
         if kind is MissingIgnore and !is_hidden { continue }
-        if symbol.name not in messages {
-          order += [symbol.name]
-          messages[symbol.name] = []
-          hidden[symbol.name] = is_hidden
+        if key not in messages {
+          order += [key]
+          messages[key] = []
+          hidden[key] = is_hidden
         } else if is_hidden {
-          hidden[symbol.name] = true
+          hidden[key] = true
         }
-        messages[symbol.name] = (messages.get(symbol.name) ?? []) + [reference_block(unit, section_index, section, entry.offset)]
+        messages[key] = (messages.get(key) ?? []) + [reference_block(unit, section_index, section, entry.offset)]
       }
     }
   }
   var errors: List[Str] = []
   var warnings: List[Str] = []
-  for name in order {
-    let refs = messages.get(name) ?? []
+  for key in order {
+    let name = symnames.base(key)
+    let refs = messages.get(key) ?? []
     var lines: List[Str] = [f"undefined symbol: {name}"]
     let shown = if refs.len() > MAX_ERRORS { MAX_ERRORS } else { refs.len() }
     for index in range(shown) { lines += [refs[index]] }
     if refs.len() > MAX_ERRORS { lines += [f">>> referenced {refs.len() - MAX_ERRORS} more times"] }
     let message = lines.join("\n")
-    let severity = classed(kind, hidden.get(name) ?? false, wanted)
+    let severity = classed(kind, hidden.get(key) ?? false, wanted)
     if severity == null { continue }
     if severity ?? false { errors += [message] } else { warnings += [message] }
   }
