@@ -65,6 +65,15 @@ pure chunk_contents(resolution: plan.Resolution, layout: plan.Layout, chunk: pla
   Ok(bytes.concat(parts))
 }
 
+pure aligned(value: Int, align: Int) -> Int {
+  if align <= 1 { value } else { (value + align - 1) / align * align }
+}
+
+# Loaded chunks keep their layout offset; a section after the loaded contents may move when compression changes a size.
+pure chunk_offset(chunk: plan.Chunk, cursor: Int) -> Int {
+  if chunk.flags.word_and(abi.SHF_ALLOC) != 0 or chunk.offset >= cursor { chunk.offset } else { aligned(cursor, chunk.align) }
+}
+
 ## Builds the whole output file. entry is the address of the first instruction. strip leaves out .symtab and .strtab.
 ## pie makes the file ET_DYN, as a static or dynamic PIE and a shared library are. debug_file leaves out the program
 ## headers and writes symbols whose sections are not loaded with their offset in the section. compression squeezes
@@ -98,28 +107,31 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
       if squeezed != null { packed = squeezed }
     }
     if packed.len() > 0 {
-      let start = chunk.offset
+      let start = chunk_offset(chunk, cursor)
       if start < cursor { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} overlaps earlier output")) }
       if start > cursor { parts += [pack.padding(start - cursor)?] }
       parts += [packed]
       cursor = start + packed.len()
-      chunks += [{...chunk, flags: compressed.compressed_flags(chunk.flags), align: 1, size: packed.len()}]
+      chunks += [{...chunk, offset: start, flags: compressed.compressed_flags(chunk.flags), align: 1, size: packed.len()}]
       continue
     }
-    chunks += [chunk]
     if chunk.contents != null {
       let literal = chunk.contents ?? b""
       if literal.len() != chunk.size { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} has {literal.len()} bytes where its size is {chunk.size}")) }
-      let start = chunk.offset
+      let start = chunk_offset(chunk, cursor)
       if start < cursor { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} overlaps earlier output")) }
       if start > cursor { parts += [pack.padding(start - cursor)?] }
       parts += [literal]
       cursor = start + literal.len()
+      chunks += [{...chunk, offset: start}]
       continue
     }
+    let base = chunk_offset(chunk, cursor)
+    if base < cursor { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} overlaps earlier output")) }
+    chunks += [{...chunk, offset: base}]
     for piece in chunk.pieces {
       let section = resolution.objects[piece.object].sections[piece.section]
-      let start = chunk.offset + piece.offset
+      let start = base + piece.offset
       if start > cursor { parts += [pack.padding(start - cursor)?] }
       let computed = late.contents(resolution, base_layout, piece)?
       var contents = pack.padding(0)?

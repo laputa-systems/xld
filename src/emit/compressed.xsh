@@ -1,6 +1,7 @@
 ##! Compresses `.debug_*` sections for output, wrapping them in an Elf64_Chdr header.
 ##!
-##! A section whose compressed form is not smaller stays plain, as the donor keeps it.
+##! A section whose compressed payload is not smaller than its bytes stays plain. Level 0 of
+##! zlib asks for a stored stream explicitly and is wrapped even though it is larger.
 
 use src.codec.deflate
 use src.codec.zstd_writer
@@ -19,7 +20,7 @@ export pure eligible(compression: request.DebugCompression, name: Str, kind: Int
   kind == abi.SHT_PROGBITS and size > 0 and flags.word_and(abi.SHF_ALLOC) == 0 and name.starts_with(".debug_")
 }
 
-## The header and compressed bytes of a section, or null when compression does not make it smaller.
+## The header and compressed bytes of a section, or null when the payload is not smaller than data.
 ## align is the section's original alignment, which the header records.
 export pure encode(compression: request.DebugCompression, data: Bytes, align: Int, flags: Int) -> Result[Bytes?, failure.LinkError] {
   let payload = match compression {
@@ -27,7 +28,8 @@ export pure encode(compression: request.DebugCompression, data: Bytes, align: In
     request.DebugZstd(level) => zstd_writer.compress(level, data)?
     request.DebugPlain => b""
   }
-  if payload.len() == 0 or COMPRESSION_HEADER_SIZE + payload.len() >= data.len() { return Ok(null) }
+  let forced = compression == request.DebugZlib(0)
+  if payload.len() == 0 or (!forced and payload.len() >= data.len()) { return Ok(null) }
   let kind = match compression {
     request.DebugZlib(_) => ELFCOMPRESS_ZLIB
     request.DebugZstd(_) => ELFCOMPRESS_ZSTD
