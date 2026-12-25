@@ -16,6 +16,9 @@ export type Symbol = {name: Str, value: Int, size: Int, bind: Int, kind: Int, vi
 ## One RELA entry. symbol indexes the object's own symbol table.
 export type Relocation = {offset: Int, kind: Int, symbol: Int, addend: Int}
 
+## One section group. signature is the name of the symbol its section names. members index the object's sections.
+export type Group = {signature: Str, comdat: Bool, members: List[Int]}
+
 ## One relocatable object. relocations[i] applies to sections[i]. Symbols below first_global are local.
 export type Object = {
   name: Str,
@@ -24,4 +27,5 @@ export type Object = {
   symbols: List[Symbol],
   first_global: Int,
   relocations: List[List[Relocation]],
+  groups: List[Group] = [],
 }
