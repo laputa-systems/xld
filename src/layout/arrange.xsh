@@ -74,10 +74,13 @@ pure order(kind: Int, flags: Int) -> Int {
 const SHT_HASH = 5
 const SHT_DYNSYM = 11
 const SHT_GNU_HASH = 1879047926
+const SHT_GNU_VERDEF = 1879048189
+const SHT_GNU_VERNEED = 1879048190
+const SHT_GNU_VERSYM = 1879048191
 
-# The tables the linker adds to a position-independent output: its dynamic relocations, symbol and string tables.
+# The tables the linker adds to a position-independent output: its dynamic relocations, symbol, string and version tables.
 pure linker_table(unit: object.Object, section: object.Section) -> Bool {
-  unit.name == "<linker>" and (section.kind in [abi.SHT_RELA, abi.SHT_DYNAMIC, SHT_HASH, SHT_DYNSYM, SHT_GNU_HASH] or section.name in [".dynstr", ".interp"])
+  unit.name == "<linker>" and (section.kind in [abi.SHT_RELA, abi.SHT_DYNAMIC, SHT_HASH, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM] or section.name in [".dynstr", ".interp"])
 }
 
 pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, failure.LinkError] {
@@ -124,7 +127,9 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool) -> Result[L
       if key not in known {
         known[key] = chunks.len()
         let entry_size = if linker_table(unit, section) or merged { section.entry_size } else { 0 }
-        chunks += [plan.Chunk(name: name, kind: section.kind, flags: 0, align: 1, address: 0, offset: 0, size: 0, pieces: [], entry_size: entry_size)]
+        let link = if unit.name == "<linker>" { section.link } else { 0 }
+        let info = if unit.name == "<linker>" { section.info } else { 0 }
+        chunks += [plan.Chunk(name: name, kind: section.kind, flags: 0, align: 1, address: 0, offset: 0, size: 0, pieces: [], entry_size: entry_size, link: link, info: info)]
       }
       let at = known.get(key) ?? 0
       let offset = align_up(chunks[at].size, section.align)

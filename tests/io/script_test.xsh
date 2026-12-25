@@ -309,16 +309,16 @@ test assignments_provides_and_version_blocks_are_kept_as_typed_values {
 test what_no_unit_applies_yet_is_refused_by_name_when_linking {
   tempdir dir {
     write(dir / "a.o", OBJECT)
-    for {name, text, feature} in [
-      {name: "provide", text: "PROVIDE(x = 1);", feature: "PROVIDE in a linker script"},
-      {name: "version", text: "VERSION { v { global: f; }; }", feature: "VERSION in a linker script"},
-    ] {
-      write_text(dir / f"{name}.ld", f"INPUT(a.o)\n{text}")
-      match inputs.load(ask([request.File(f"{dir}/{name}.ld")])) {
-        Ok(_) => assert false, f"{name} was read"
-        Err(failure.LinkError.Unsupported {feature: found, ..}) => assert found == feature
-        Err(other) => assert false, other.message
-      }
+    write_text(dir / "provide.ld", "INPUT(a.o)\nPROVIDE(x = 1);")
+    match inputs.load(ask([request.File(f"{dir}/provide.ld")])) {
+      Ok(_) => assert false, "provide was read"
+      Err(failure.LinkError.Unsupported {feature: found, ..}) => assert found == "PROVIDE in a linker script"
+      Err(other) => assert false, other.message
+    }
+    write_text(dir / "version.ld", "INPUT(a.o)\nVERSION { v { global: f; }; }")
+    match inputs.load(ask([request.File(f"{dir}/version.ld")])) {
+      Ok(items) => assert items.len() == 1
+      Err(other) => assert false, other.message
     }
   }
 }
