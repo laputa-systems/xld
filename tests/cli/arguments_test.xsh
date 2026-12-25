@@ -391,8 +391,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--gdb-index"],
     ["--print-dependencies"],
     ["--dependency-file=d"],
-    ["-M"],
-    ["--Map=m"],
     ["-C", "d"],
     ["--chroot=d"],
     ["-z", "execstack"],
