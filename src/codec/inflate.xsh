@@ -2,6 +2,7 @@
 ##! ch_type ELFCOMPRESS_ZLIB. Nothing in the stream is trusted: the output may not pass the size the caller expects, and
 ##! reading past the end of the input is a failure.
 
+use src.codec.adler32
 use src.contracts.failure
 
 # Canonical Huffman code: how many codes have each length, and the symbols in code order.
@@ -16,15 +17,26 @@ const DISTANCE_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193
 const DISTANCE_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
 const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 
-# The value of count bits from position, least significant first. Bits past the end read as zero; the caller checks the end.
+# The count bits from position, least significant first, read a word at a time. Bits past the end read as zero;
+# the caller checks the end.
 pure take(data: Bytes, position: Int, count: Int) -> Int {
-  var value = 0
-  for index in range(count) {
-    let at = position + index
-    let byte = data.byte_at(at / 8) ?? 0
-    value += byte.word_shr(at % 8).word_and(1).word_shl(index)
+  if count == 0 { return 0 }
+  let byte = position / 8
+  let shift = position % 8
+  let need = shift + count
+  let width = if need <= 8 { 1 } else if need <= 16 { 2 } else if need <= 32 { 4 } else { 8 }
+  let mask = 1.word_shl(count) - 1
+  if byte >= 0 and byte + width <= data.len() {
+    let word = bytes.unpack_le(data, width: width, offset: byte) ?? 0
+    return word.word_shr(shift).word_and(mask)
   }
-  value
+  var value = 0
+  for index in range(width) {
+    let at = byte + index
+    let part = if at >= 0 and at < data.len() { data.byte_at(at) ?? 0 } else { 0 }
+    value += part.word_shl(index * 8)
+  }
+  value.word_shr(shift).word_and(mask)
 }
 
 # Builds the decoding table for code lengths, or null when the lengths over-subscribe the code space.
@@ -48,36 +60,24 @@ pure build(lengths: List[Int]) -> Table? {
   Table(count: count, symbol: symbol)
 }
 
-# Reads one symbol, or null when no code of at most 15 bits matches.
+# Reads one symbol from at most 15 bits, or null when no code matches.
 pure decode(data: Bytes, position: Int, table: Table) -> Decoded? {
+  let peek = take(data, position, MAX_BITS)
   var code = 0
   var first = 0
   var index = 0
-  var at = position
   for length in range(1, MAX_BITS + 1) {
-    code += take(data, at, 1)
-    at += 1
+    code = code * 2 + peek.word_shr(length - 1).word_and(1)
     let count = table.count[length]
-    if code - count < first { return Decoded(value: table.symbol[index + (code - first)], position: at) }
+    if code - count < first { return Decoded(value: table.symbol[index + (code - first)], position: position + length) }
     index += count
     first = (first + count) * 2
-    code = code * 2
   }
   null
 }
 
 pure fixed_literals() -> List[Int] {
   [if index < 144 { 8 } else if index < 256 { 9 } else if index < 280 { 7 } else { 8 } for index in range(288)]
-}
-
-pure adler32(values: List[Int]) -> Int {
-  var low = 1
-  var high = 0
-  for value in values {
-    low = (low + value) % 65521
-    high = (high + low) % 65521
-  }
-  high * 65536 + low
 }
 
 ## Inflates the zlib stream in data, which must yield exactly size bytes. `name` only labels failures.
@@ -103,7 +103,8 @@ export pure zlib(name: Str, data: Bytes, size: Int) -> Result[Bytes, failure.Lin
       if take(data, position + 16, 16) != 65535 - length { return Err(failure.malformed(name, "a stored block has a bad length")) }
       position += 32
       if position + length * 8 > end_bits or out.len() + length > size { return Err(failure.malformed(name, "a compressed section is truncated or too long")) }
-      for index in range(length) { out += [data.byte_at(position / 8 + index) ?? 0] }
+      let start = position / 8
+      for index in range(length) { out += [data.byte_at(start + index) ?? 0] }
       position += length * 8
       continue
     }
@@ -193,9 +194,11 @@ export pure zlib(name: Str, data: Bytes, size: Int) -> Result[Bytes, failure.Lin
   if tail + 4 != data.len() { return Err(failure.malformed(name, "a compressed section has trailing bytes")) }
   var checksum = 0
   for index in range(4) { checksum = checksum * 256 + (data.byte_at(tail + index) ?? 0) }
-  if checksum != adler32(out) { return Err(failure.malformed(name, "a compressed section fails its checksum")) }
   match bytes.from_ints(out) {
-    Ok(result) => Ok(result)
+    Ok(result) => {
+      if checksum != adler32.compute(result) { return Err(failure.malformed(name, "a compressed section fails its checksum")) }
+      Ok(result)
+    }
     Err(_) => Err(failure.malformed(name, "a compressed section did not decode"))
   }
 }

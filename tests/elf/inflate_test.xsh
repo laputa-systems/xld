@@ -1,5 +1,5 @@
 use src.contracts.failure
-use src.elf.inflate
+use src.codec.inflate
 
 # Streams made by zlib: a stored block, a fixed-code block (Z_FIXED) and a dynamic-code block.
 const STORED = b"\x78\x01\x01\x0c\x00\xf3\xff\x68\x65\x6c\x6c\x6f\x20\x73\x74\x6f\x72\x65\x64\x1e\xd5\x04\xc6"

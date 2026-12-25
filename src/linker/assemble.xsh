@@ -54,12 +54,13 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
 ## under their names. A static PIE also gets its dynamic relocations and dynamic section, which depend on what the other
 ## parts hold, so they are made from a first join of those.
 ## merged goes first: src/layout/merge.xsh numbers its sections from FIRST_SECTION.
-export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, wanted: request.Request) -> Result[object.Object, failure.LinkError] {
+export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, properties: linker.Part, wanted: request.Request) -> Result[object.Object, failure.LinkError] {
   let edges = boundaries.part(objects + [defsym.target_references(wanted.defsyms, machine)], sites)
   let aliases = defsym.part(objects, sites, edges.symbols, wanted.defsyms)?
   let parts = [
     merged,
     frames,
+    properties,
     commons.part(objects, sites),
     buildid.part(wanted.build_id),
     defsym.unshadowed(edges, aliases),

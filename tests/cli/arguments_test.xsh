@@ -320,6 +320,13 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-r", "--separate-debug-file", "a.o"]) == "-r with --separate-debug-file"
   assert refused_option(["-r", "--gc-sections", "a.o"]) == ""
   assert refused_option(["-static", "-Bsymbolic", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
+  assert refused_option(["-static", "-z", "ibt", "-z", "shstk", "-z", "force-bti", "-z", "pac-plt", "-z", "gcs=always", "-z", "cet-report=error", "-z", "bti-report=warning", "-z", "gcs-report=warning", "-z", "x86-64-v3", "a.o"]) == ""
+  assert refused_option(["-r", "-z", "ibt", "a.o"]) == "-z ibt"
+  assert refused_option(["-r", "-z", "gcs=always", "a.o"]) == "-z gcs"
+  assert refused_option(["-r", "-z", "gcs-report-dynamic=warning", "a.o"]) == "-z gcs-report-dynamic"
+  assert refused_option(["-static", "-pie", "-z", "force-bti", "a.o"]) == "-z force-bti"
+  assert refused_option(["-static", "-pie", "-z", "x86-64-v3", "a.o"]) == "-z x86-64-v"
+  assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
   assert refused_option(["-r", "-Bsymbolic", "a.o"]) == "-Bsymbolic"
 }
@@ -383,7 +390,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--execute-only"],
     ["--zero-to-bss"],
     ["--compact-debug"],
-    ["--compress-debug-sections=zlib"],
     ["--shuffle-sections"],
     ["--reverse-sections"],
     ["--repro"],
@@ -413,16 +419,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-z", "rodynamic"],
     ["-z", "rewrite-endbr"],
     ["-z", "dynamic-undefined-weak"],
-    ["-z", "ibt"],
-    ["-z", "shstk"],
-    ["-z", "force-bti"],
-    ["-z", "pac-plt"],
-    ["-z", "gcs=always"],
-    ["-z", "cet-report=error"],
-    ["-z", "bti-report=warning"],
-    ["-z", "gcs-report=warning"],
     ["-z", "gcs-report-dynamic=warning"],
-    ["-z", "x86-64-v3"],
   ]
   for argv in cases {
     let option = refused_option(argv)

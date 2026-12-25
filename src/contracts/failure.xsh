@@ -9,6 +9,7 @@ export error LinkError =
   Undefined(symbol: Str, input: Str, message: Str) |
   Duplicate(symbol: Str, first: Str, second: Str, message: Str) |
   Overflow(input: Str, section: Str, offset: Int, message: Str) |
+  Report(lines: List[Str]) |
   Limit(limit: Str, message: Str)
 
 ## Refuses a feature by name.
