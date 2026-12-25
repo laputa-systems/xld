@@ -1,0 +1,356 @@
+# Mangled name, TAB, the text diagnostics show.
+# C++: GNU c++filt -i 2.45 (libiberty, the style the donor prints: "> >" before a closing bracket, "vtable for", "{lambda()#1}"); run in the lab as sh dev/lab.sh c++filt -i NAME.
+# Rust: rustc-demangle 0.1.28 {:#} (crate hashes omitted), the crate the donor links.
+# A name that is not mangled, or that the demangler does not read, is its own expected text.
+# C++ names written by hand, then names from libstdc++.a.
+_Z3foov	foo()
+_Z3fooi	foo(int)
+_Z3fooii	foo(int, int)
+_Z3fooPKc	foo(char const*)
+_Z3fooRKSs	foo(std::string const&)
+_Z3fooPFviE	foo(void (*)(int))
+_Z3fooA10_i	foo(int [10])
+_Z3fooPA10_i	foo(int (*) [10])
+_Z3fooM1AFviE	foo(void (A::*)(int))
+_Z3fooM1AKFviE	foo(void (A::*)(int) const)
+_Z3fooM1Ai	foo(int A::*)
+_Z3foodz	foo(double, ...)
+_Z3fooDn	foo(decltype(nullptr))
+_Z3fooPDn	foo(decltype(nullptr)*)
+_Z3fooOi	foo(int&&)
+_Z3fooRA3_i	foo(int (&) [3])
+_Z3fooPVKi	foo(int const volatile*)
+_ZN3foo3barEv	foo::bar()
+_ZN3foo3Bar3bazEi	foo::Bar::baz(int)
+_ZNK3foo3Bar3bazEv	foo::Bar::baz() const
+_ZNV3foo3Bar3bazEv	foo::Bar::baz() volatile
+_ZNKR3foo3Bar3bazEv	foo::Bar::baz() const &
+_ZNO3foo3Bar3bazEv	foo::Bar::baz() &&
+_ZN3foo3BarC1Ev	foo::Bar::Bar()
+_ZN3foo3BarC2ERKS0_	foo::Bar::Bar(foo::Bar const&)
+_ZN3foo3BarD0Ev	foo::Bar::~Bar()
+_ZN3foo3BarD1Ev	foo::Bar::~Bar()
+_ZN3foo3BarD2Ev	foo::Bar::~Bar()
+_ZN3foo3BarcvbEv	foo::Bar::operator bool()
+_ZN3foo3BarixEi	foo::Bar::operator[](int)
+_ZN3foo3BarclEv	foo::Bar::operator()()
+_ZN3foo3BarplERKS0_	foo::Bar::operator+(foo::Bar const&)
+_ZN3foo3BaraSEOS0_	foo::Bar::operator=(foo::Bar&&)
+_ZN3foo3BarppEv	foo::Bar::operator++()
+_ZN3foo3BarppEi	foo::Bar::operator++(int)
+_ZN3foo3BarntEv	foo::Bar::operator!()
+_ZN3foo3BarneERKS0_	foo::Bar::operator!=(foo::Bar const&)
+_ZN3foo3BarltERKS0_	foo::Bar::operator<(foo::Bar const&)
+_ZN3foo3BarlsEi	foo::Bar::operator<<(int)
+_ZN3foo3BardeEv	foo::Bar::operator*()
+_ZN3foo3BarptEv	foo::Bar::operator->()
+_ZN3foo3BarnwEm	foo::Bar::operator new(unsigned long)
+_ZN3foo3BardlEPv	foo::Bar::operator delete(void*)
+_ZN3foo3BarnaEm	foo::Bar::operator new[](unsigned long)
+_ZN3foo3BardaEPv	foo::Bar::operator delete[](void*)
+_ZNK3foo3BarcvPKcEv	foo::Bar::operator char const*() const
+_ZN12_GLOBAL__N_13fooEv	(anonymous namespace)::foo()
+_ZN12_GLOBAL__N_13foo3barEv	(anonymous namespace)::foo::bar()
+_ZNSt6vectorIiSaIiEE9push_backERKi	std::vector<int, std::allocator<int> >::push_back(int const&)
+_ZNSt6vectorIiSaIiEE9push_backEOi	std::vector<int, std::allocator<int> >::push_back(int&&)
+_ZNSt6vectorIiSaIiEEixEm	std::vector<int, std::allocator<int> >::operator[](unsigned long)
+_ZNKSt6vectorIiSaIiEE4sizeEv	std::vector<int, std::allocator<int> >::size() const
+_ZNSt3mapIiSsSt4lessIiESaISt4pairIKiSsEEEixERS3_	std::map<int, std::string, std::less<int>, std::allocator<std::pair<int const, std::string> > >::operator[](int const&)
+_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEC1EPKcRKS3_	std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(char const*, std::allocator<char> const&)
+_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEED1Ev	std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::~basic_string()
+_ZNSsC1Ev	std::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string()
+_ZNSsD1Ev	std::basic_string<char, std::char_traits<char>, std::allocator<char> >::~basic_string()
+_ZNSs4sizeEv	std::string::size()
+_ZNSiD1Ev	std::basic_istream<char, std::char_traits<char> >::~basic_istream()
+_ZNSolsEi	std::ostream::operator<<(int)
+_ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_PKc	std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char const*)
+_ZSt4cout	std::cout
+_ZSt4endlIcSt11char_traitsIcEERSt13basic_ostreamIT_T0_ES6_	std::basic_ostream<char, std::char_traits<char> >& std::endl<char, std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&)
+_ZSt4moveIRiEONSt16remove_referenceIT_E4typeEOS2_	std::remove_reference<int&>::type&& std::move<int&>(int&)
+_ZSt7forwardIiEOT_RNSt16remove_referenceIS0_E4typeE	int&& std::forward<int>(std::remove_reference<int>::type&)
+_ZSt3maxIiERKT_S2_S2_	int const& std::max<int>(int const&, int const&)
+_ZNSt8ios_base4InitC1Ev	std::ios_base::Init::Init()
+_ZNSt8ios_base4InitD1Ev	std::ios_base::Init::~Init()
+_ZNSaIcEC1Ev	std::allocator<char>::allocator()
+_ZNSaIcED1Ev	std::allocator<char>::~allocator()
+_ZN9__gnu_cxx13new_allocatorIcED2Ev	__gnu_cxx::new_allocator<char>::~new_allocator()
+_ZNKSt5ctypeIcE8do_widenEc	std::ctype<char>::do_widen(char) const
+_ZTVN10__cxxabiv117__class_type_infoE	vtable for __cxxabiv1::__class_type_info
+_ZTVN4grpc8internal13ClientReactorE	vtable for grpc::internal::ClientReactor
+_ZTSN3foo3BarE	typeinfo name for foo::Bar
+_ZTIN3foo3BarE	typeinfo for foo::Bar
+_ZTISt9exception	typeinfo for std::exception
+_ZTTN3foo3BarE	VTT for foo::Bar
+_ZTIPi	typeinfo for int*
+_ZTIPKc	typeinfo for char const*
+_ZThn8_N3foo3Bar1fEv	non-virtual thunk to foo::Bar::f()
+_ZTv0_n24_N3foo3Bar1fEv	virtual thunk to foo::Bar::f()
+_ZTch0_h8_N3foo3Bar1fEv	covariant return thunk to foo::Bar::f()
+_ZTCN1A1BE0_N1CE	construction vtable for C-in-A::B
+_ZGVZ4mainE1x	guard variable for main::x
+_ZGVN3foo3barE	guard variable for foo::bar
+_ZZ4mainE1x	main::x
+_ZZ4mainE1x_0	main::x
+_ZZ3foovE1x	foo()::x
+_ZZ3foovE1x_1	foo()::x
+_ZZN3foo3barEvE1x	foo::bar()::x
+_ZZ4mainENKUlvE_clEv	main::{lambda()#1}::operator()() const
+_ZZ4mainENKUliE_clEi	main::{lambda(int)#1}::operator()(int) const
+_ZZ4mainENKUlvE0_clEv	main::{lambda()#2}::operator()() const
+_ZZ4mainEUlvE_	main::{lambda()#1}
+_ZN3foo3barEUlvE_	_ZN3foo3barEUlvE_
+_ZNK3foo3barMUlvE_clEv	foo::bar::{lambda()#1}::operator()() const
+_Z3fooILi3EEvv	void foo<3>()
+_Z3fooILi5EEvv	void foo<5>()
+_Z3fooILin5EEvv	void foo<-5>()
+_Z3fooILb1EEvv	void foo<true>()
+_Z3fooILb0EEvv	void foo<false>()
+_Z3fooILc97EEvv	void foo<(char)97>()
+_Z3fooILj3EEvv	void foo<3u>()
+_Z3fooILl3EEvv	void foo<3l>()
+_Z3fooILm3EEvv	void foo<3ul>()
+_Z3fooILx3EEvv	void foo<3ll>()
+_Z3fooILy3EEvv	void foo<3ull>()
+_Z3fooILs3EEvv	void foo<(short)3>()
+_Z3fooIiEvT_	void foo<int>(int)
+_Z3fooIiEvT_S0_	void foo<int>(int, int)
+_Z3fooIidEvT_T0_	void foo<int, double>(int, double)
+_Z3fooIiJdcEEvT_DpT0_	void foo<int, double, char>(int, double, char)
+_Z3fooIJidEEvDpT_	void foo<int, double>(int, double)
+_Z3fooIJidEEvDpRKT_	void foo<int, double>(int const&, double const&)
+_Z3fooIJEEvDpT_	void foo<>()
+_Z3fooISt6vectorIiSaIiEEEvT_	void foo<std::vector<int, std::allocator<int> > >(std::vector<int, std::allocator<int> >)
+_Z3fooIXadL_Z3barvEEEvv	void foo<&(bar())>()
+_Z3fooIXadL_Z1xEEEvv	void foo<&x>()
+_Z3fooIXplLi1ELi2EEEvv	void foo<(1)+(2)>()
+_Z3fooIXszLi0EEEvv	void foo<sizeof (0)>()
+_Z3fooIiEPFviEv	void (*foo<int>())(int)
+_Z3fooIiEPFPFviEvEv	void (*(*foo<int>())())(int)
+_Z3fooIiEiv	int foo<int>()
+_Z3fooIiEDaT_	auto foo<int>(int)
+_Z3fooIiEDTcl3barfp_EET_	decltype (bar({parm#1})) foo<int>(int)
+_ZN3fooIiE3barEv	foo<int>::bar()
+_ZN3fooIiE3barIdEEvT_	void foo<int>::bar<double>(double)
+_ZNK3fooIiE3barIdEEvT_	void foo<int>::bar<double>(double) const
+_ZN3fooIiEC1Ev	foo<int>::foo()
+_ZN3fooIiED1Ev	foo<int>::~foo()
+_ZN3fooIiE3bazES0_	foo<int>::baz(foo<int>)
+_ZN3foo3barB5cxx11Ev	foo::bar[abi:cxx11]()
+_ZN3fooB5cxx11Ev	foo[abi:cxx11]()
+_Z3barB5cxx11v	bar[abi:cxx11]()
+_Z3foov.constprop.0	foo() [clone .constprop.0]
+_Z3foov.isra.0	foo() [clone .isra.0]
+_Z3foov.part.0	foo() [clone .part.0]
+_Z3foov.cold	foo() [clone .cold]
+_Z3foov.llvm.12345	foo() [clone .llvm.12345]
+_Z3foov.constprop.0.cold	foo() [clone .constprop.0] [clone .cold]
+_ZN3foo3barE	foo::bar
+_ZN3foo3bar3bazE	foo::bar::baz
+_ZN3fooIiE3barE	foo<int>::bar
+_Zli2_xPKc	operator"" _x(char const*)
+_ZN3fooli2_xEPKc	foo::operator"" _x(char const*)
+_Z1fDv4_f	f(float __vector(4))
+_Z1fCi	f(int _Complex)
+_Z1fCd	f(double _Complex)
+_Z1fe	f(long double)
+_Z1fg	f(__float128)
+_Z1fn	f(__int128)
+_Z1fo	f(unsigned __int128)
+_Z1fDi	f(char32_t)
+_Z1fDs	f(char16_t)
+_Z1fDu	f(char8_t)
+_Z1fw	f(wchar_t)
+_Z1fa	f(signed char)
+_Z1fh	f(unsigned char)
+_Z1ft	f(unsigned short)
+_Z1fy	f(unsigned long long)
+_Z1fDh	f(half)
+_Z1fDF16_	f(_Float16)
+_Z1fSt9nothrow_t	f(std::nothrow_t)
+_Z1fRSt6vectorIiSaIiEE	f(std::vector<int, std::allocator<int> >&)
+_Z1fSaIcE	f(std::allocator<char>)
+_Z1fSsS_	_Z1fSsS_
+_Z1fPSsS0_	_Z1fPSsS0_
+_Z1fPKS_	_Z1fPKS_
+_Z1fS_S_	_Z1fS_S_
+_Z1fS0_	_Z1fS0_
+_Z1fN1A1BE	f(A::B)
+_Z1fN1A1BES1_	_Z1fN1A1BES1_
+_Z1fPN1A1BES2_	_Z1fPN1A1BES2_
+_Z1fIN1A1BEEvT_	void f<A::B>(A::B)
+_Z1fDpT_	_Z1fDpT_
+_Z1fILDnEEvv	void f<decltype(nullptr)>()
+_Z1fIL_Z1gvEEvv	void f<g()>()
+_Z1fIXadL_Z1gvEEEvv	void f<&(g())>()
+main	main
+_Z	_Z
+_ZN	_ZN
+_ZN3foo	_ZN3foo
+_ZN3foo3bar	_ZN3foo3bar
+_Z3fo	_Z3fo
+_ZZ	_ZZ
+_Z1fS5_	_Z1fS5_
+_Z1fIiE	f<int>
+_ZN3foo3barE.	_ZN3foo3barE.
+_Z3foov.	_Z3foov.
+_ZNK	_ZNK
+_ZTV	_ZTV
+_ZTI	_ZTI
+_Z99999999999	_Z99999999999
+_ZN9999999999E	_ZN9999999999E
+printf	printf
+_start	_start
+__libc_csu_init	__libc_csu_init
+_Z27_txnal_cow_string_D1_commitPv	_txnal_cow_string_D1_commit(void*)
+_ZGVNSt7__cxx117collateIcE2idE	guard variable for std::__cxx11::collate<char>::id
+_ZN11__gnu_debug25_Safe_local_iterator_base9_M_attachEPNS_19_Safe_sequence_baseEb	__gnu_debug::_Safe_local_iterator_base::_M_attach(__gnu_debug::_Safe_sequence_base*, bool)
+_ZN9__gnu_cxx13stdio_filebufIwSt11char_traitsIwEED1Ev	__gnu_cxx::stdio_filebuf<wchar_t, std::char_traits<wchar_t> >::~stdio_filebuf()
+_ZN9__gnu_cxx19__function_requiresINS_19_ConvertibleConceptIjjEEEEvv	void __gnu_cxx::__function_requires<__gnu_cxx::_ConvertibleConcept<unsigned int, unsigned int> >()
+_ZN9__gnu_cxxeqIPwNSt7__cxx1112basic_stringIwSt11char_traitsIwESaIwEEEEEbRKNS_17__normal_iteratorIT_T0_EESD_	bool __gnu_cxx::operator==<wchar_t*, std::__cxx11::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> > >(__gnu_cxx::__normal_iterator<wchar_t*, std::__cxx11::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> > > const&, __gnu_cxx::__normal_iterator<wchar_t*, std::__cxx11::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> > > const&)
+_ZNKSbIwSt11char_traitsIwESaIwEE17find_first_not_ofERKS2_m	std::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> >::find_first_not_of(std::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> > const&, unsigned long) const
+_ZNKSs5rfindEcm	std::string::rfind(char, unsigned long) const
+_ZNKSt10moneypunctIcLb0EE10pos_formatEv	std::moneypunct<char, false>::pos_format() const
+_ZNKSt11__timepunctIwE21_M_months_abbreviatedEPPKw	std::__timepunct<wchar_t>::_M_months_abbreviated(wchar_t const**) const
+_ZNKSt19__codecvt_utf8_baseIDiE10do_unshiftER11__mbstate_tPcS3_RS3_	std::__codecvt_utf8_base<char32_t>::do_unshift(__mbstate_t&, char*, char*, char*&) const
+_ZNKSt3tr14hashIRKNSt7__cxx1112basic_stringIwSt11char_traitsIwESaIwEEEEclES8_	std::tr1::hash<std::__cxx11::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> > const&>::operator()(std::__cxx11::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> > const&) const
+_ZNKSt7__cxx1110moneypunctIwLb0EE13do_neg_formatEv	std::__cxx11::moneypunct<wchar_t, false>::do_neg_format() const
+_ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEixEm	std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::operator[](unsigned long) const
+_ZNKSt7__cxx117collateIcE12_M_transformEPcPKcm	std::__cxx11::collate<char>::_M_transform(char*, char const*, unsigned long) const
+_ZNKSt7__cxx118time_getIwSt19istreambuf_iteratorIwSt11char_traitsIwEEE8get_timeES4_S4_RSt8ios_baseRSt12_Ios_IostateP2tm	std::__cxx11::time_get<wchar_t, std::istreambuf_iterator<wchar_t, std::char_traits<wchar_t> > >::get_time(std::istreambuf_iterator<wchar_t, std::char_traits<wchar_t> >, std::istreambuf_iterator<wchar_t, std::char_traits<wchar_t> >, std::ios_base&, std::_Ios_Iostate&, tm*) const
+_ZNKSt7num_getIcSt19istreambuf_iteratorIcSt11char_traitsIcEEE14_M_extract_intIjEES3_S3_S3_RSt8ios_baseRSt12_Ios_IostateRT_	std::istreambuf_iterator<char, std::char_traits<char> > std::num_get<char, std::istreambuf_iterator<char, std::char_traits<char> > >::_M_extract_int<unsigned int>(std::istreambuf_iterator<char, std::char_traits<char> >, std::istreambuf_iterator<char, std::char_traits<char> >, std::ios_base&, std::_Ios_Iostate&, unsigned int&) const
+_ZNKSt7num_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEE13_M_insert_intIlEES3_S3_RSt8ios_basewT_	std::ostreambuf_iterator<wchar_t, std::char_traits<wchar_t> > std::num_put<wchar_t, std::ostreambuf_iterator<wchar_t, std::char_traits<wchar_t> > >::_M_insert_int<long>(std::ostreambuf_iterator<wchar_t, std::char_traits<wchar_t> >, std::ios_base&, wchar_t, long) const
+_ZNKSt8time_getIwSt19istreambuf_iteratorIwSt11char_traitsIwEEE11do_get_yearES3_S3_RSt8ios_baseRSt12_Ios_IostateP2tm	std::time_get<wchar_t, std::istreambuf_iterator<wchar_t, std::char_traits<wchar_t> > >::do_get_year(std::istreambuf_iterator<wchar_t, std::char_traits<wchar_t> >, std::istreambuf_iterator<wchar_t, std::char_traits<wchar_t> >, std::ios_base&, std::_Ios_Iostate&, tm*) const
+_ZNOSt7__cxx1119basic_ostringstreamIcSt11char_traitsIcESaIcEE3strEv	std::__cxx11::basic_ostringstream<char, std::char_traits<char>, std::allocator<char> >::str() &&
+_ZNSbIwSt11char_traitsIwESaIwEE7replaceEN9__gnu_cxx17__normal_iteratorIPwS2_EES6_PKw	std::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> >::replace(__gnu_cxx::__normal_iterator<wchar_t*, std::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> > >, __gnu_cxx::__normal_iterator<wchar_t*, std::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> > >, wchar_t const*)
+_ZNSi3getERSt15basic_streambufIcSt11char_traitsIcEEc	std::istream::get(std::basic_streambuf<char, std::char_traits<char> >&, char)
+_ZNSolsEd	std::ostream::operator<<(double)
+_ZNSs7replaceEN9__gnu_cxx17__normal_iteratorIPcSsEES2_RKSs	std::string::replace(__gnu_cxx::__normal_iterator<char*, std::string>, __gnu_cxx::__normal_iterator<char*, std::string>, std::string const&)
+_ZNSt10filesystem10equivalentERKNS_7__cxx114pathES3_	std::filesystem::equivalent(std::filesystem::__cxx11::path const&, std::filesystem::__cxx11::path const&)
+_ZNSt10filesystem19temp_directory_pathERSt10error_code	std::filesystem::temp_directory_path(std::error_code&)
+_ZNSt10filesystem7__cxx1128recursive_directory_iteratorD2Ev	std::filesystem::__cxx11::recursive_directory_iterator::~recursive_directory_iterator()
+_ZNSt10moneypunctIcLb0EED2Ev	std::moneypunct<char, false>::~moneypunct()
+_ZNSt11range_errorC1ERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE	std::range_error::range_error(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+_ZNSt12__shared_ptrINSt10filesystem4_DirELN9__gnu_cxx12_Lock_policyE2EEC2Ev	std::__shared_ptr<std::filesystem::_Dir, (__gnu_cxx::_Lock_policy)2>::__shared_ptr()
+_ZNSt12out_of_rangeC2EPKc	std::out_of_range::out_of_range(char const*)
+_ZNSt13__facet_shims15__messages_openIcEEiSt17integral_constantIbLb0EEPKNSt6locale5facetEPKcmRKS3_	int std::__facet_shims::__messages_open<char>(std::integral_constant<bool, false>, std::locale::facet const*, char const*, unsigned long, std::locale const&)
+_ZNSt13basic_filebufIwSt11char_traitsIwEE4syncEv	std::basic_filebuf<wchar_t, std::char_traits<wchar_t> >::sync()
+_ZNSt13basic_istreamIwSt11char_traitsIwEE6sentryC2ERS2_b	std::basic_istream<wchar_t, std::char_traits<wchar_t> >::sentry::sentry(std::basic_istream<wchar_t, std::char_traits<wchar_t> >&, bool)
+_ZNSt13random_device7_M_initEPKcm	std::random_device::_M_init(char const*, unsigned long)
+_ZNSt14basic_ofstreamIcSt11char_traitsIcEED2Ev	std::basic_ofstream<char, std::char_traits<char> >::~basic_ofstream()
+_ZNSt14numeric_limitsIDsE15tinyness_beforeE	std::numeric_limits<char16_t>::tinyness_before
+_ZNSt14numeric_limitsIcE14min_exponent10E	std::numeric_limits<char>::min_exponent10
+_ZNSt14numeric_limitsIhE14is_specializedE	std::numeric_limits<unsigned char>::is_specialized
+_ZNSt14numeric_limitsImE12min_exponentE	std::numeric_limits<unsigned long>::min_exponent
+_ZNSt14numeric_limitsItE12max_digits10E	std::numeric_limits<unsigned short>::max_digits10
+_ZNSt14overflow_errorC2EPKc	std::overflow_error::overflow_error(char const*)
+_ZNSt15basic_streambufIwSt11char_traitsIwEE5sgetcEv	std::basic_streambuf<wchar_t, std::char_traits<wchar_t> >::sgetc()
+_ZNSt15messages_bynameIcEC1ERKSsm	std::messages_byname<char>::messages_byname(std::string const&, unsigned long)
+_ZNSt16invalid_argumentC2EPKc	std::invalid_argument::invalid_argument(char const*)
+_ZNSt18basic_stringstreamIcSt11char_traitsIcESaIcEED0Ev	std::basic_stringstream<char, std::char_traits<char>, std::allocator<char> >::~basic_stringstream()
+_ZNSt19basic_ostringstreamIwSt11char_traitsIwESaIwEEC2EOS3_	std::basic_ostringstream<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> >::basic_ostringstream(std::basic_ostringstream<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> >&&)
+_ZNSt25__codecvt_utf8_utf16_baseIDiED0Ev	std::__codecvt_utf8_utf16_base<char32_t>::~__codecvt_utf8_utf16_base()
+_ZNSt5dequeINSt10filesystem4pathESaIS1_EE23_M_new_elements_at_backEm	std::deque<std::filesystem::path, std::allocator<std::filesystem::path> >::_M_new_elements_at_back(unsigned long)
+_ZNSt6locale5facet19_S_destroy_c_localeERPi	std::locale::facet::_S_destroy_c_locale(int*&)
+_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcENSt3pmr21polymorphic_allocatorIcEEE9_M_mutateEmmPKcm	std::__cxx11::basic_string<char, std::char_traits<char>, std::pmr::polymorphic_allocator<char> >::_M_mutate(unsigned long, unsigned long, char const*, unsigned long)
+_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE7replaceEN9__gnu_cxx17__normal_iteratorIPcS4_EES8_PKc	std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::replace(__gnu_cxx::__normal_iterator<char*, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, __gnu_cxx::__normal_iterator<char*, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, char const*)
+_ZNSt7__cxx1112basic_stringIwSt11char_traitsIwESaIwEE13_M_local_dataEv	std::__cxx11::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> >::_M_local_data()
+_ZNSt7__cxx1112basic_stringIwSt11char_traitsIwESaIwEE9_M_mutateEmmPKwm	std::__cxx11::basic_string<wchar_t, std::char_traits<wchar_t>, std::allocator<wchar_t> >::_M_mutate(unsigned long, unsigned long, wchar_t const*, unsigned long)
+_ZNSt7__cxx1115basic_stringbufIcSt11char_traitsIcESaIcEEC1Ev	std::__cxx11::basic_stringbuf<char, std::char_traits<char>, std::allocator<char> >::basic_stringbuf()
+_ZNSt7__cxx1115time_get_bynameIcSt19istreambuf_iteratorIcSt11char_traitsIcEEED1Ev	std::__cxx11::time_get_byname<char, std::istreambuf_iterator<char, std::char_traits<char> > >::~time_get_byname()
+_ZNSt7__cxx1119basic_istringstreamIcSt11char_traitsIcESaIcEEC2ERKNS_12basic_stringIcS2_S3_EESt13_Ios_Openmode	std::__cxx11::basic_istringstream<char, std::char_traits<char>, std::allocator<char> >::basic_istringstream(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::_Ios_Openmode)
+_ZNSt7__cxx118messagesIwEC1EPiPKcm	std::__cxx11::messages<wchar_t>::messages(int*, char const*, unsigned long)
+_ZNSt7codecvtIwc11__mbstate_tEC1EPim	std::codecvt<wchar_t, char, __mbstate_t>::codecvt(int*, unsigned long)
+_ZNSt8ios_base6binaryE	std::ios_base::binary
+_ZNSt8time_putIcSt19ostreambuf_iteratorIcSt11char_traitsIcEEED1Ev	std::time_put<char, std::ostreambuf_iterator<char, std::char_traits<char> > >::~time_put()
+_ZNSt9money_putIcSt19ostreambuf_iteratorIcSt11char_traitsIcEEED1Ev	std::money_put<char, std::ostreambuf_iterator<char, std::char_traits<char> > >::~money_put()
+_ZSt15__try_use_facetISt8time_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEEEPKT_RKSt6locale	std::time_put<wchar_t, std::ostreambuf_iterator<wchar_t, std::char_traits<wchar_t> > > const* std::__try_use_facet<std::time_put<wchar_t, std::ostreambuf_iterator<wchar_t, std::char_traits<wchar_t> > > >(std::locale const&)
+_ZSt4endsIcSt11char_traitsIcEERSt13basic_ostreamIT_T0_ES6_	std::basic_ostream<char, std::char_traits<char> >& std::ends<char, std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&)
+_ZSt9use_facetISt10moneypunctIwLb1EEERKT_RKSt6locale	std::moneypunct<wchar_t, true> const& std::use_facet<std::moneypunct<wchar_t, true> >(std::locale const&)
+_ZStrsIwSt11char_traitsIwEERSt13basic_istreamIT_T0_ES6_RS3_	std::basic_istream<wchar_t, std::char_traits<wchar_t> >& std::operator>><wchar_t, std::char_traits<wchar_t> >(std::basic_istream<wchar_t, std::char_traits<wchar_t> >&, wchar_t&)
+_ZTINSt3pmr28unsynchronized_pool_resourceE	typeinfo for std::pmr::unsynchronized_pool_resource
+_ZTIPKu11__SVUint8_t	typeinfo for __SVUint8_t const*
+_ZTISt14basic_ifstreamIwSt11char_traitsIwEE	typeinfo for std::basic_ifstream<wchar_t, std::char_traits<wchar_t> >
+_ZTISt8numpunctIwE	typeinfo for std::numpunct<wchar_t>
+_ZTSNSt3pmr15memory_resourceE	typeinfo name for std::pmr::memory_resource
+_ZTSPKu11__SVInt16_t	typeinfo name for __SVInt16_t const*
+_ZTSSt13messages_base	typeinfo name for std::messages_base
+_ZTSSt8ios_base	typeinfo name for std::ios_base
+_ZTVN10__cxxabiv120__si_class_type_infoE	vtable for __cxxabiv1::__si_class_type_info
+_ZTVSt13basic_fstreamIcSt11char_traitsIcEE	vtable for std::basic_fstream<char, std::char_traits<char> >
+_ZTVSt8bad_cast	vtable for std::bad_cast
+_ZTv0_n24_NSt9strstreamD0Ev	virtual thunk to std::strstream::~strstream()
+# Rust legacy and v0 names from rustc output, and the names the donor tests use.
+_RINvCsFGwWO5Pu6j_2m24hrtbNCNvB2_9main_like0EB2_	m2::hrtb::<m2::main_like::{closure#0}>
+_RINvMs2_NtNtCslElat0oqjV8_3std6thread5localINtB6_8LocalKeyINtNtCsaHfKWZq67oM_4core4cell4CellTyyEEE4withNCNvMNtNtBa_4hash6randomNtB1I_11RandomState3new0B21_ECsFGwWO5Pu6j_2m2	<std::thread::local::LocalKey<core::cell::Cell<(u64, u64)>>>::with::<<std::hash::random::RandomState>::new::{closure#0}, std::hash::random::RandomState>
+_RINvMsa_NtCs9OTcWcuURo8_9hashbrown3rawNtB6_13RawTableInner22fallible_with_capacityNtNtCsknDr5v74dwp_5alloc5alloc6GlobalECsFGwWO5Pu6j_2m2	<hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
+_RINvNtCsaHfKWZq67oM_4core3ptr10swap_chunkKj8_ECsFGwWO5Pu6j_2m2	core::ptr::swap_chunk::<8>
+_RINvNtCsaHfKWZq67oM_4core3ptr9drop_glueINtNtCs9OTcWcuURo8_9hashbrown3raw8RawTableTNtNtCsknDr5v74dwp_5alloc6string6StringINtNtB1m_3vec3VecjEEEECsFGwWO5Pu6j_2m2	core::ptr::drop_glue::<hashbrown::raw::RawTable<(alloc::string::String, alloc::vec::Vec<usize>)>>
+_RINvNtCsaHfKWZq67oM_4core3ptr9drop_glueINtNtNtNtCslElat0oqjV8_3std11collections4hash3map7HashMapNtNtCsknDr5v74dwp_5alloc6string6StringINtNtB1A_3vec3VecjEEECsFGwWO5Pu6j_2m2	core::ptr::drop_glue::<std::collections::hash::map::HashMap<alloc::string::String, alloc::vec::Vec<usize>>>
+_RINvNtCsb3iiPxmNVDp_1m5inner4deepmEB4_	m::inner::deep::<u32>
+_RINvXs_NtNtNtCsaHfKWZq67oM_4core4iter8adapters6copiedINtB5_6CopiedINtNtNtBb_5slice4iter4IteryEENtNtNtB9_6traits8iterator8Iterator4foldyNCINvNtB7_6filter11filter_foldyyNCNvCsFGwWO5Pu6j_2m24iter0NCINvNtB7_3map8map_foldyyyNCB2H_s_0NCINvXsC_NtB1z_5accumyNtB3N_3Sum3sumINtB3a_3MapINtB2e_6FilterBP_B2F_EB3v_EE0E0E0EB2J_	<core::iter::adapters::copied::Copied<core::slice::iter::Iter<u64>> as core::iter::traits::iterator::Iterator>::fold::<u64, core::iter::adapters::filter::filter_fold<u64, u64, m2::iter::{closure#0}, core::iter::adapters::map::map_fold<u64, u64, u64, m2::iter::{closure#1}, <u64 as core::iter::traits::accum::Sum>::sum<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<u64>>, m2::iter::{closure#0}>, m2::iter::{closure#1}>>::{closure#0}>::{closure#0}>::{closure#0}>
+_RINvYINtNtNtCsaHfKWZq67oM_4core3str4iter5SplitNtB8_12IsWhitespaceENtNtNtNtBa_4iter6traits8iterator8Iterator4findQNtB8_10IsNotEmptyECsFGwWO5Pu6j_2m2	<core::str::iter::Split<core::str::IsWhitespace> as core::iter::traits::iterator::Iterator>::find::<&mut core::str::IsNotEmpty>
+_RNCINvMs6_NtCs9OTcWcuURo8_9hashbrown3rawINtB8_8RawTableTNtNtCsknDr5v74dwp_5alloc6string6StringINtNtBW_3vec3VecjEEE14reserve_rehashNCINvNtBa_3map11make_hasherBS_B1u_NtNtNtCslElat0oqjV8_3std4hash6random11RandomStateE0Es_0CsFGwWO5Pu6j_2m2	<hashbrown::raw::RawTable<(alloc::string::String, alloc::vec::Vec<usize>)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, alloc::vec::Vec<usize>, std::hash::random::RandomState>::{closure#0}>::{closure#1}
+_RNCINvXsC_NtNtNtCsaHfKWZq67oM_4core4iter6traits5accumyNtB8_3Sum3sumINtNtNtBc_8adapters3map3MapINtNtB18_6filter6FilterINtNtB18_6copied6CopiedINtNtNtBe_5slice4iter4IteryEENCNvCsFGwWO5Pu6j_2m24iter0ENCB2J_s_0EE0B2L_	<u64 as core::iter::traits::accum::Sum>::sum::<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<u64>>, m2::iter::{closure#0}>, m2::iter::{closure#1}>>::{closure#0}
+_RNCNvMNtCs9OTcWcuURo8_9hashbrown11rustc_entryINtNtB6_3map7HashMapNtNtCsknDr5v74dwp_5alloc6string6StringINtNtB15_3vec3VecjENtNtNtCslElat0oqjV8_3std4hash6random11RandomStateE11rustc_entry0CsFGwWO5Pu6j_2m2	<hashbrown::map::HashMap<alloc::string::String, alloc::vec::Vec<usize>, std::hash::random::RandomState>>::rustc_entry::{closure#0}
+_RNSNvYNCNvCsFGwWO5Pu6j_2m25boxed0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTmEE9call_once6vtableB8_	<m2::boxed::{closure#0} as core::ops::function::FnOnce<(u32,)>>::call_once::{shim:vtable#0}
+_RNvCsb3iiPxmNVDp_1m4dynf	m::dynf
+_RNvMNtCs9OTcWcuURo8_9hashbrown11rustc_entryINtNtB4_3map7HashMapNtNtCsknDr5v74dwp_5alloc6string6StringINtNtB13_3vec3VecjENtNtNtCslElat0oqjV8_3std4hash6random11RandomStateE11rustc_entryCsFGwWO5Pu6j_2m2	<hashbrown::map::HashMap<alloc::string::String, alloc::vec::Vec<usize>, std::hash::random::RandomState>>::rustc_entry
+_RNvMNtCsb3iiPxmNVDp_1m5innerNtB2_3Foo1m	<m::inner::Foo>::m
+_RNvMNtNtNtCsaHfKWZq67oM_4core4iter8adapters7step_byINtB2_6StepByINtNtNtB8_3ops5range5RangejEE3newCsFGwWO5Pu6j_2m2	<core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>>>::new
+_RNvMs4_NtCsaHfKWZq67oM_4core3fmtNtB5_9Arguments23as_statically_known_strCsFGwWO5Pu6j_2m2	<core::fmt::Arguments>::as_statically_known_str
+_RNvMsa_NtCs9OTcWcuURo8_9hashbrown3rawNtB5_13RawTableInner15rehash_in_placeCsFGwWO5Pu6j_2m2	<hashbrown::raw::RawTableInner>::rehash_in_place
+_RNvMsG_NtCsknDr5v74dwp_5alloc3vecINtB5_3VecjE4pushCsFGwWO5Pu6j_2m2	<alloc::vec::Vec<usize>>::push
+_RNvNtCsaHfKWZq67oM_4core3fmt5write	core::fmt::write
+_RNvNtCsaHfKWZq67oM_4core9panicking5panic	core::panicking::panic
+_RNvNtNtCsaHfKWZq67oM_4core4char7methods25encode_utf8_raw_uncheckedCsFGwWO5Pu6j_2m2	core::char::methods::encode_utf8_raw_unchecked
+_RNvNtNtCslElat0oqjV8_3std6thread5local18panic_access_error	std::thread::local::panic_access_error
+_RNvNtNtNtNtCsaHfKWZq67oM_4core9core_arch10arm_shared4neon9generated9vdup_n_u8CsFGwWO5Pu6j_2m2	core::core_arch::arm_shared::neon::generated::vdup_n_u8
+_RNvNvMs_NtCsknDr5v74dwp_5alloc3vecINtB6_3VecppE7set_len18precondition_checkCsFGwWO5Pu6j_2m2	<alloc::vec::Vec<_, _>>::set_len::precondition_check
+_RNvNvNtCsaHfKWZq67oM_4core4hint21unreachable_unchecked18precondition_checkCsFGwWO5Pu6j_2m2	core::hint::unreachable_unchecked::precondition_check
+_RNvNvXs0_NtNtCsaHfKWZq67oM_4core5slice5indexjINtB7_10SliceIndexSpE13get_unchecked18precondition_checkCsFGwWO5Pu6j_2m2	<usize as core::slice::index::SliceIndex<[_]>>::get_unchecked::precondition_check
+_RNvXs_NtNtCsaHfKWZq67oM_4core3ops12control_flowINtB4_11ControlFlowReEINtNtB6_9try_trait12FromResidualIBK_B12_zEE13from_residualCsFGwWO5Pu6j_2m2	<core::ops::control_flow::ControlFlow<&str> as core::ops::try_trait::FromResidual<core::ops::control_flow::ControlFlow<&str, !>>>::from_residual
+_RNvXs1_NtCsknDr5v74dwp_5alloc5allocNtB5_6GlobalNtNtCsaHfKWZq67oM_4core5alloc9Allocator8allocateCsFGwWO5Pu6j_2m2	<alloc::alloc::Global as core::alloc::Allocator>::allocate
+_RNvXs26_NtCsknDr5v74dwp_5alloc6stringeNtB6_12SpecToString14spec_to_stringCsFGwWO5Pu6j_2m2	<str as alloc::string::SpecToString>::spec_to_string
+_RNvXs3_NtNtNtCslElat0oqjV8_3std3sys5stdio4unixNtB5_6StderrNtNtNtCsaHfKWZq67oM_4core2io5write5Write5write	<std::sys::stdio::unix::Stderr as core::io::write::Write>::write
+_RNvXs8_NtCsknDr5v74dwp_5alloc5boxedINtB5_3BoxDINtNtNtCsaHfKWZq67oM_4core3ops8function2FnTmEEp6OutputmNtNtBP_6marker4SendEL_ENtNtBN_4drop4Drop4dropCsFGwWO5Pu6j_2m2	<alloc::boxed::Box<dyn core::ops::function::Fn<(u32,), Output = u32> + core::marker::Send> as core::ops::drop::Drop>::drop
+_RNvXso_NtCsaHfKWZq67oM_4core3numlNtNtNtB7_3str6traits7FromStr8from_strCsFGwWO5Pu6j_2m2	<i32 as core::str::traits::FromStr>::from_str
+_RNvXsw_NtNtCsaHfKWZq67oM_4core3fmt3nummNtB7_8UpperHex3fmt	<u32 as core::fmt::UpperHex>::fmt
+_RNvYNCINvMs6_NtCs9OTcWcuURo8_9hashbrown3rawINtBb_8RawTableTNtNtCsknDr5v74dwp_5alloc6string6StringINtNtBZ_3vec3VecjEEE4findNCNvMNtBd_11rustc_entryINtNtBd_3map7HashMapBV_B1x_NtNtNtCslElat0oqjV8_3std4hash6random11RandomStateE11rustc_entry0E0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTjEE9call_onceCsFGwWO5Pu6j_2m2	<<hashbrown::raw::RawTable<(alloc::string::String, alloc::vec::Vec<usize>)>>::find<<hashbrown::map::HashMap<alloc::string::String, alloc::vec::Vec<usize>, std::hash::random::RandomState>>::rustc_entry::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(usize,)>>::call_once
+_RNvYNvYeNtNtCsknDr5v74dwp_5alloc6borrow7ToOwned8to_ownedINtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTReEE9call_onceCsFGwWO5Pu6j_2m2	<<str as alloc::borrow::ToOwned>::to_owned as core::ops::function::FnOnce<(&str,)>>::call_once
+_ZN108_$LT$core..iter..adapters..filter..Filter$LT$I$C$P$GT$$u20$as$u20$core..iter..traits..iterator..Iterator$GT$4fold17h8a0cb9fda9574adaE	<core::iter::adapters::filter::Filter<I,P> as core::iter::traits::iterator::Iterator>::fold
+_ZN1m4clos28_$u7b$$u7b$closure$u7d$$u7d$17hc975af39acc6a6d0E	m::clos::{{closure}}
+_ZN2m24iter17h76706a221deab744E	m2::iter
+_ZN2m29main_like17h0b634ebf5cd0438cE	m2::main_like
+_ZN3std4hash6random11RandomState3new28_$u7b$$u7b$closure$u7d$$u7d$17h1ad7d45cafab248aE	std::hash::random::RandomState::new::{{closure}}
+_ZN4core10intrinsics23is_val_statically_known17hd1d98a0859c37d11E	core::intrinsics::is_val_statically_known
+_ZN4core2io5write17default_write_fmt17hccbed5d2497511bdE	core::io::write::default_write_fmt
+_ZN4core3mem9alignment9Alignment13new_unchecked18precondition_check17h34e9b675ae9f6e98E	core::mem::alignment::Alignment::new_unchecked::precondition_check
+_ZN4core3ops8function6FnOnce9call_once17h13b9226521a0586cE	core::ops::function::FnOnce::call_once
+_ZN4core3ptr109drop_glue$LT$hashbrown..raw..RawTable$LT$$LP$alloc..string..String$C$alloc..vec..Vec$LT$usize$GT$$RP$$GT$$GT$17hd879294d818bc0e7E	core::ptr::drop_glue<hashbrown::raw::RawTable<(alloc::string::String,alloc::vec::Vec<usize>)>>
+_ZN4core3ptr122drop_glue$LT$dyn$u20$core..ops..function..Fn$LT$$LP$u32$C$$RP$$GT$$u2b$Output$u20$$u3d$$u20$u32$u2b$core..marker..Send$GT$17hd773217444aeccdeE	core::ptr::drop_glue<dyn core::ops::function::Fn<(u32,)>+Output = u32+core::marker::Send>
+_ZN4core3ptr243drop_glue$LT$$LP$std..collections..hash..map..HashMap$LT$alloc..string..String$C$alloc..vec..Vec$LT$usize$GT$$GT$$C$alloc..string..String$C$u32$C$u64$C$core..result..Result$LT$i32$C$core..num..error..ParseIntError$GT$$C$$RF$str$C$usize$RP$$GT$17h0fde6130a3c416feE	core::ptr::drop_glue<(std::collections::hash::map::HashMap<alloc::string::String,alloc::vec::Vec<usize>>,alloc::string::String,u32,u64,core::result::Result<i32,core::num::error::ParseIntError>,&str,usize)>
+_ZN4core3ptr45drop_glue$LT$alloc..vec..Vec$LT$usize$GT$$GT$17h43e3c451adba728dE	core::ptr::drop_glue<alloc::vec::Vec<usize>>
+_ZN4core3ptr8non_null16NonNull$LT$T$GT$13new_unchecked18precondition_check17h3862b490aeb3bd67E	core::ptr::non_null::NonNull<T>::new_unchecked::precondition_check
+_ZN4core3str21_$LT$impl$u20$str$GT$5chars17h7b9a31e88cde1daeE	core::str::<impl str>::chars
+_ZN4core4char7methods15encode_utf8_raw8do_panic7runtime17hd8a3ba835e28108bE	core::char::methods::encode_utf8_raw::do_panic::runtime
+_ZN4core4hint16assert_unchecked18precondition_check17h1b645c589ccdb676E	core::hint::assert_unchecked::precondition_check
+_ZN4core4iter6traits8iterator8Iterator8try_fold17hf95345667eca5871E	core::iter::traits::iterator::Iterator::try_fold
+_ZN4core5slice29_$LT$impl$u20$$u5b$T$u5d$$GT$4iter17he80309cd8ac99b55E	core::slice::<impl [T]>::iter
+_ZN4core9core_arch10arm_shared4neon9generated19vreinterpret_u64_u817h3c0a0817888029a8E	core::core_arch::arm_shared::neon::generated::vreinterpret_u64_u8
+_ZN4core9core_arch7aarch644neon9generated8vcltz_s817h6fec258d96673895E	core::core_arch::aarch64::neon::generated::vcltz_s8
+_ZN5alloc3fmt6format17h9bcc20568f4387ffE	alloc::fmt::format
+_ZN5alloc5boxed14box_new_uninit17h627c50adf76b35bfE	alloc::boxed::box_new_uninit
+_ZN63_$LT$I$u20$as$u20$core..iter..traits..collect..IntoIterator$GT$9into_iter17hd72f729e25b62550E	<I as core::iter::traits::collect::IntoIterator>::into_iter
+_ZN71_$LT$core..hash..sip..Hasher$LT$S$GT$$u20$as$u20$core..hash..Hasher$GT$6finish17he6bbbcc89226cb42E	<core::hash::sip::Hasher<S> as core::hash::Hasher>::finish
+_ZN77_$LT$alloc..raw_vec..RawVec$LT$T$C$A$GT$$u20$as$u20$core..ops..drop..Drop$GT$4drop17h43b976ac71d0834eE	<alloc::raw_vec::RawVec<T,A> as core::ops::drop::Drop>::drop
+_ZN89_$LT$core..io..write..default_write_fmt..Adapter$LT$T$GT$$u20$as$u20$core..fmt..Write$GT$9write_str17ha23ff4ff83bef333E	<core::io::write::default_write_fmt::Adapter<T> as core::fmt::Write>::write_str
+_ZN95_$LT$core..str..pattern..MultiCharEqPattern$LT$C$GT$$u20$as$u20$core..str..pattern..Pattern$GT$13into_searcher17h85f5166a386daca7E	<core::str::pattern::MultiCharEqPattern<C> as core::str::pattern::Pattern>::into_searcher
+_ZN9hashbrown3raw11TableLayout20calculate_layout_for17h6278fb3b75a6c281E	hashbrown::raw::TableLayout::calculate_layout_for
+_ZN9hashbrown3raw13RawTableInner17new_uninitialized17h891a3c1c5b00f081E	hashbrown::raw::RawTableInner::new_uninitialized
+_ZN9hashbrown3raw21RawTable$LT$T$C$A$GT$14reserve_rehash17h2a4f183bf4f169fcE	hashbrown::raw::RawTable<T,A>::reserve_rehash
+_ZN9hashbrown7control5group4neon5Group44convert_special_to_empty_and_full_to_deleted17hcd7bbc334554e0c9E	hashbrown::control::group::neon::Group::convert_special_to_empty_and_full_to_deleted
+_ZN2ns7versionEv	ns::version()
+_ZN4core3fmt5write17h0123456789abcdefE	core::fmt::write
+_RNvCs1234_7mycrate3foo	mycrate::foo
+_RC3foo	foo
+_ZN3foo3barEvx	foo::bar(void, long long)
