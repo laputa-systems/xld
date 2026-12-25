@@ -16,6 +16,7 @@ export pure position_independent(kind: request.OutputKind) -> Bool {
   match kind {
     request.Static => false
     request.Relocatable => false
+    request.Exec => false
     else => true
   }
 }

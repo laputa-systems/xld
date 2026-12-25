@@ -7,6 +7,8 @@ use src.reloc.arm64
 
 const R_X86_64_RELATIVE = 8
 const R_AARCH64_RELATIVE = 1027
+const R_X86_64_COPY = 5
+const R_AARCH64_COPY = 1024
 
 const R_X86_64_32 = 10
 const R_X86_64_32S = 11
@@ -53,6 +55,14 @@ export pure jump_slot(machine: request.Machine) -> Int {
   match machine {
     request.Amd64 => 7
     request.Arm64 => 1026
+  }
+}
+
+## The dynamic relocation that copies a data symbol from a shared library into the executable.
+export pure copy(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => R_X86_64_COPY
+    request.Arm64 => R_AARCH64_COPY
   }
 }
 

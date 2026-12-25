@@ -124,7 +124,14 @@ pure dynsym_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, 
     let thread_local = info % 16 == abi.STT_TLS or known.kind == abi.STT_TLS
     if thread_local and template == null { return Err(failure.malformed(LINKER, "a thread-local dynamic symbol in an output without thread-local data")) }
     let address = if thread_local and template != null { arrange.symbol_address(resolution, layout, site)? - thread.block_start(template) } else { arrange.symbol_address(resolution, layout, site)? }
-    let index = site_index(resolution, layout, site)?
+    var canonical = false
+    if resolution.objects[site.object].name == LINKER {
+      match known.place {
+        object.InSection(index) => if resolution.objects[site.object].sections[index].name == ".plt" { canonical = true }
+        else => ()
+      }
+    }
+    let index = if canonical { 0 } else { site_index(resolution, layout, site)? }
     let start = (entry.offset - 8) / 24 * 24 + 6
     if start < cursor or start + 10 > data.len() { return Err(failure.malformed(LINKER, ".dynsym entry lies outside the table")) }
     parts += [data.slice(cursor, length: start - cursor), pack.field(index, 2)?, pack.word(address)]

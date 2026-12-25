@@ -195,11 +195,12 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   if first_thread_local >= 0 { chunks[first_thread_local].align = template_align }
   let table = chunks |> where .name == ehframe.HEADER_NAME
   let has_property = chunks |> any { |chunk| chunk.name == property.SECTION }
-  let has_dynamic = pie and (chunks |> any { |chunk| chunk.name == ".dynamic" })
+  let has_dynamic = chunks |> any { |chunk| chunk.name == ".dynamic" }
   let has_interp = chunks |> any { |chunk| chunk.name == ".interp" }
   let has_openbsd = chunks |> any { |chunk| chunk.name == ".openbsd.randomdata" }
   let relro_enabled = pie and policy.relro and !policy.omagic and !policy.nmagic
   let has_relro = relro_enabled and (chunks |> any { |chunk| (rank(chunk.kind, chunk.flags) == 2 or rank(chunk.kind, chunk.flags) == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags) })
+  let phdr = pie or has_dynamic
   let header_flags = segs.header_flags(policy)
   var load_count = if policy.binary { 0 } else { 1 }
   if !policy.binary {
@@ -213,7 +214,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       }
     }
   }
-  let dynamic_segments = (if pie { 1 } else { 0 }) + (if has_interp { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 }) + (if has_openbsd { 1 } else { 0 })
+  let dynamic_segments = (if phdr { 1 } else { 0 }) + (if has_interp { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 }) + (if has_openbsd { 1 } else { 0 })
   let extra = (if table.is_empty() { 1 } else { 2 }) + (if first_thread_local >= 0 { 1 } else { 0 }) + dynamic_segments
   let segment_count = if policy.binary { 0 } else { load_count + extra + notes.segments(chunks, segs.note_flags(policy)).len() + (if has_property { 1 } else { 0 }) + policy.spare_program_headers }
   let headers = if policy.binary { 0 } else { HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count }
@@ -310,7 +311,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   }
   let dynamic = chunks |> where .name == ".dynamic"
   if !policy.binary {
-    if pie {
+    if phdr {
       let phdr_size = PROGRAM_HEADER_SIZE * segment_count
       segments = [plan.Segment(kind: abi.PT_PHDR, flags: abi.PF_R, offset: HEADER_SIZE, address: base + HEADER_SIZE, file_size: phdr_size, memory_size: phdr_size, align: 8)] + segments
     }
@@ -319,7 +320,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       let interp = plan.Segment(kind: abi.PT_INTERP, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: 1)
       segments = [segments[0], interp] + segments[1..]
     }
-    if !dynamic.is_empty() and pie {
+    if !dynamic.is_empty() {
       segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(dynamic[0], policy), offset: dynamic[0].offset, address: dynamic[0].address, file_size: dynamic[0].size, memory_size: dynamic[0].size, align: 8)]
     }
     if first_thread_local >= 0 { segments += [template_segment(chunks)] }

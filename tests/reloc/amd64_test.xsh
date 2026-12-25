@@ -36,3 +36,13 @@ test signed_32_error_names_value_and_range {
   let message = failure_message(11, bytes.from_ints([0, 0, 0, 0])?, 2147483648)
   assert message == "2147483648 does not fit: outside the signed range -2147483648..2147483647", message
 }
+
+test got_load_relaxation_rewrites_the_instruction_before_the_field {
+  assert amd64.relax_got_prefix(41, b"\x90\xff\x15")?.hex() == "40e8"
+  assert amd64.relax_got_prefix(41, b"\x90\xff\x25")?.hex() == "40e9"
+  assert amd64.relax_got_prefix(42, b"\x48\x8b\x05")?.hex() == "488d05"
+  assert amd64.relax_got_prefix(42, b"\x4c\x8b\x3d")?.hex() == "4c8d3d"
+  assert amd64.relax_got_prefix(42, b"\x48\x8b\x04") == null
+  assert amd64.relax_got_prefix_len(41) == 2
+  assert amd64.relax_got_prefix_len(42) == 3
+}
