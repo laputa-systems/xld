@@ -41,3 +41,5 @@ ladder/23-merge-strings	aarch64	native
 ladder/23-merge-strings	x86_64	emulated
 ladder/24-got	aarch64	native
 ladder/24-got	x86_64	emulated
+ladder/25-debug	aarch64	native
+ladder/25-debug	x86_64	emulated
