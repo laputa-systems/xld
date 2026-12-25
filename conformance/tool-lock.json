@@ -1,33 +1,15 @@
 {
   "schema": 1,
-  "status": "B0 partial: tool pins recorded for darwin-arm64 and linux-amd64 (Alpine); donor build, sysroots and upstream test manifest still pending, so no oracle evidence yet",
+  "status": "B0 active: darwin-arm64 and linux-amd64 (threadripper) pass make check and make controls; oracle capture/replay, donor build and sysroots pending",
   "hosts": {
     "darwin-arm64": {
       "pinned": [
-        {
-          "name": "xsht",
-          "version": "0.0.1",
-          "build_commit": "0701d5d272ffaedbedeb900d9094f2d869aa4d1f",
-          "sha256": "3311a4e0f7950ee780f476693a8efdad1e377cae4f98909640387b357e054bff"
-        },
-        {
-          "name": "xsh",
-          "source_commit": "375bafb2724aec366a0239b931fe727b291d627f",
-          "sha256": "42094ba402dd78063cf935ff50e3e2e02f613c70363d51d74a03c48f66e7840b"
-        },
         {
           "name": "mold",
           "version": "3.1.0",
           "build_commit": "546452484976e727f83d326bd576ef500108c30e",
           "sha256": "a9f5b11450dc11abbe408d8392b6ea9de78d5ec031cda66307b9521bf1bdeb10",
           "note": "fork build descended from the donor commit; not the donor revision"
-        },
-        {
-          "name": "xsht",
-          "version": "0.0.1",
-          "source_commit": "375bafb2724aec366a0239b931fe727b291d627f",
-          "sha256": "198f731943fb1d02f4f4a5db8242941b9cf61d6b21bff6f5c11817b6ce962e5e",
-          "note": "built from the xsh pin; pair with the xsh entry above"
         }
       ]
     },
@@ -87,10 +69,16 @@
     }
   },
   "pending": [
-    "Linux xsh/xsht pair built from the xsh pin (darwin pair is built; the earlier 0701d5d xsht is not the pin)",
-    "mold 3.1.0 donor build at 8293c8b8f50c0fddb35cfb02ec1af445732841c0",
+    "donor mold built at 8293c8b8f50c0fddb35cfb02ec1af445732841c0 (the installed mold is a fork build)",
+    "oracle capture and replay runner",
     "musl and crabc sysroot manifests",
     "arm64 Linux host",
-    "psABI references and upstream mold test manifest"
-  ]
+    "psABI references",
+    "triage of the unclassified cases in conformance/cases.tsv into gates"
+  ],
+  "xsh_pair": {
+    "revision": "be6de06694f173768f54a60d178e327a070ff3aa",
+    "source": "tools.toml",
+    "note": "released xsh/xsht pair verified by dev/setup.sh on darwin-arm64 and x86_64-linux-musl; supersedes the locally built pair"
+  }
 }

@@ -13,6 +13,8 @@ A deterministic native link editor implemented in XSH, with a path to a crabc-ho
 
 Initial scope: little-endian ELF64 amd64 and arm64, Linux musl first, then explicitly qualified crabc sysroots; macOS arm64 development and ELF cross-linking. Native Mach-O arm64 is a later independent track. Static PIE is the first fleet product, not the only eventual output. crabc retains the dynamic loader and CRT; xld is a build-time linker.
 
-Status: planning only; no implementation, compatibility, performance, or crabc support claimed. Do not install as the default linker.
+Status: B0 bootstrap in progress (tool pins, donor manifest, typed ID contracts); no linker implementation, compatibility, performance, or crabc support claimed. Do not install as the default linker.
 
 Linux host: `threadripper` (Alpine x86_64) is the host for all Linux progress; macOS arm64 is the local development host. Tool pins: [conformance/tool-lock.json](conformance/tool-lock.json).
+
+Setup: `make setup` fetches the digest-pinned xsh/xsht pair and the donor mold; `make check` runs xsht check, xsht test and the manifest check; `make controls` proves the manifest check rejects tampering.
