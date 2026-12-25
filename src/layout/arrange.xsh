@@ -74,10 +74,13 @@ pure order(kind: Int, flags: Int) -> Int {
 const SHT_HASH = 5
 const SHT_DYNSYM = 11
 const SHT_GNU_HASH = 1879047926
+const SHT_GNU_VERDEF = 1879048189
+const SHT_GNU_VERNEED = 1879048190
+const SHT_GNU_VERSYM = 1879048191
 
-# The tables the linker adds to a position-independent output: its dynamic relocations, symbol and string tables.
+# The tables the linker adds to a position-independent output: its dynamic relocations, symbol, string and version tables.
 pure linker_table(unit: object.Object, section: object.Section) -> Bool {
-  unit.name == "<linker>" and (section.kind in [abi.SHT_RELA, abi.SHT_DYNAMIC, SHT_HASH, SHT_DYNSYM, SHT_GNU_HASH] or section.name in [".dynstr", ".interp"])
+  unit.name == "<linker>" and (section.kind in [abi.SHT_RELA, abi.SHT_DYNAMIC, SHT_HASH, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM] or section.name in [".dynstr", ".interp"])
 }
 
 pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, failure.LinkError] {
@@ -104,9 +107,15 @@ pure in_region(chunk: plan.Chunk, bind_now: Bool) -> Bool {
 # Thread-local sections stay together at the start of the data either way.
 pure sort_key(chunk: plan.Chunk, pie: Bool, bind_now: Bool) -> Int {
   let section_rank = rank(chunk.kind, chunk.flags)
-  if !pie or section_rank == 1 or section_rank == 3 { return section_rank * 16 + order(chunk.kind, chunk.flags) % 4 }
+  if !pie or section_rank == 1 { return section_rank * 16 + order(chunk.kind, chunk.flags) % 4 }
   if section_rank == 0 { return relro.leading(chunk.name) }
-  if section_rank == 2 and !is_tls(chunk.flags) { return section_rank * 16 + 2 + relro.order_with_plt(chunk.name, bind_now) }
+  if !is_tls(chunk.flags) and (section_rank == 2 or section_rank == 3) {
+    if relro.covers_with_plt(chunk.name, bind_now) {
+      if section_rank == 2 { return 34 + relro.order_with_plt(chunk.name, bind_now) }
+      return 42
+    }
+    if section_rank == 2 { return 43 }
+  }
   section_rank * 16 + order(chunk.kind, chunk.flags) % 4
 }
 
@@ -124,7 +133,9 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, binary: Boo
       if key not in known {
         known[key] = chunks.len()
         let entry_size = if linker_table(unit, section) or merged { section.entry_size } else { 0 }
-        chunks += [plan.Chunk(name: name, kind: section.kind, flags: 0, align: 1, address: 0, offset: 0, size: 0, pieces: [], entry_size: entry_size)]
+        let link = if unit.name == "<linker>" { section.link } else { 0 }
+        let info = if unit.name == "<linker>" { section.info } else { 0 }
+        chunks += [plan.Chunk(name: name, kind: section.kind, flags: 0, align: 1, address: 0, offset: 0, size: 0, pieces: [], entry_size: entry_size, link: link, info: info)]
       }
       let at = known.get(key) ?? 0
       let offset = align_up(chunks[at].size, section.align)
@@ -185,7 +196,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let has_interp = chunks |> any { |chunk| chunk.name == ".interp" }
   let has_openbsd = chunks |> any { |chunk| chunk.name == ".openbsd.randomdata" }
   let relro_enabled = pie and policy.relro and !policy.omagic and !policy.nmagic
-  let has_relro = relro_enabled and (chunks |> any { |chunk| rank(chunk.kind, chunk.flags) == 2 and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags) })
+  let has_relro = relro_enabled and (chunks |> any { |chunk| (rank(chunk.kind, chunk.flags) == 2 or rank(chunk.kind, chunk.flags) == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags) })
   let header_flags = segs.header_flags(policy)
   var load_count = if policy.binary { 0 } else { 1 }
   if !policy.binary {
@@ -238,7 +249,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       previous_flags = chunk_flags
       new_segment = true
     }
-    let in_relro = relro_enabled and own_rank == 2 and in_region(chunk, bind_now)
+    let in_relro = relro_enabled and (own_rank == 2 or own_rank == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags)
     if relro_start != null and relro_end == null and !in_relro {
       # The first section after the region starts on a new page, so the pages of the region can be protected alone.
       let end = align_up(address, page)

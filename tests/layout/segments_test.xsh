@@ -431,3 +431,14 @@ test keep_text_section_prefix_splits_hot_unknown_and_unlikely {
   let kept = laid_out(sections, request.Amd64, segments.Options(keep_text_prefix: true))
   assert [found.name for found in kept.chunks] == [".text", ".text.hot", ".text.unknown", ".text.unlikely"]
 }
+
+test relro_zero_filled_sections_extend_the_segment_without_file_bytes {
+  let sections = [section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".copyrel.rel.ro", abi.SHT_NOBITS, DATA, 16, 128), section(".bss", abi.SHT_NOBITS, DATA, 8, 64)]
+  let layout = laid_out(sections, request.Amd64, segments.Options(), request.StaticPie)
+  let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+  let copyrel = chunk(layout, ".copyrel.rel.ro")
+  let bss = chunk(layout, ".bss")
+  assert copyrel.address >= relro.address and copyrel.address + copyrel.size <= relro.address + relro.memory_size
+  assert bss.address >= relro.address + relro.memory_size
+  assert relro.file_size < relro.memory_size
+}

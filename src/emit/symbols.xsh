@@ -207,7 +207,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         locals += [Entry(name: symbol.name + "$plt", info: abi.STB_LOCAL * 16 + abi.STT_FUNC, shndx: at.shndx, value: at.value, size: 0)]
         continue
       }
-      if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL {
+      if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL or symbol.name in resolution.localized {
         local_position[owner][index] = locals.len()
         locals += [entry(symbol, abi.STB_LOCAL, at)]
       } else {
