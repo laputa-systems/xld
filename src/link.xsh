@@ -7,6 +7,7 @@ use src.contracts.request
 use src.emit.digest
 use src.emit.image
 use src.emit.relocatable
+use src.emit.separate_debug
 use src.io.entropy
 use src.io.files
 use src.io.inputs
@@ -66,6 +67,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: dynamic and !relocated, option: kind_option(wanted.output_kind)),
     Refusal(asked: relocated and wanted.strip != request.KeepAll, option: "-r with --strip-debug or --strip-all"),
     Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
+    Refusal(asked: relocated and wanted.separate_debug_file != null, option: "-r with --separate-debug-file"),
     Refusal(asked: wanted.dynamic_linker != null, option: "--dynamic-linker"),
     Refusal(asked: wanted.soname != null, option: "--soname"),
     Refusal(asked: !wanted.rpaths.is_empty(), option: "--rpath"),
@@ -136,7 +138,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.gdb_index, option: "--gdb-index"),
     Refusal(asked: wanted.print_dependencies, option: "--print-dependencies"),
     Refusal(asked: wanted.dependency_file != null, option: "--dependency-file"),
-    Refusal(asked: wanted.separate_debug_file != null, option: "--separate-debug-file"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: wanted.z_execstack, option: "-z execstack"),
@@ -176,8 +177,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   Ok(())
 }
 
-# The output file's bytes, and the lines `--print-gc-sections` reports.
-type Built = {image: Bytes, removed: List[Str], map_lines: List[Str]}
+# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, and the reports' lines.
+type Built = {image: Bytes, removed: List[Str], debug: Bytes? = null, map_lines: List[Str]}
 
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
@@ -212,10 +213,16 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind)?
   let pie = effective.output_kind == request.StaticPie
-  let built = image.image(resolution, layout, machine, entry_address(effective, resolution, layout)?, effective.strip == request.StripAll, pie)?
+  let entry = entry_address(effective, resolution, layout)?
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
-  let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
+  let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll)? } else { [] }
+  if debug_path != null {
+    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "")?
+    return Ok(Built(image: split.main, removed: removed, debug: split.debug, map_lines: map_lines))
+  }
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie)?
+  let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, map_lines: map_lines))
 }
 
@@ -235,5 +242,10 @@ export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
     let target = wanted.map
     report.publish_text(target, built.map_lines.join("\n"))?
   }
-  files.publish(wanted.output, built.image, mode)
+  let debug_path = separate_debug.path_of(wanted.output, wanted.separate_debug_file)
+  if debug_path != null {
+    files.publish_pair(wanted.output, built.image, mode, debug_path ?? "", built.debug ?? b"", 0o644)
+  } else {
+    files.publish(wanted.output, built.image, mode)
+  }
 }
