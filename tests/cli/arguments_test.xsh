@@ -369,7 +369,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--relocatable-merge-sections"],
     ["--allow-shlib-undefined"],
     ["--error-rwx-segments"],
-    ["-E"],
     ["-shared", "-Bsymbolic"],
     ["--version-script=v"],
     ["--dynamic-list=d"],

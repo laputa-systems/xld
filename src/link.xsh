@@ -27,6 +27,7 @@ use src.linker.dynamicout
 use src.linker.ehframe
 use src.linker.got
 use src.linker.property
+use src.linker.provides
 use src.report.dependencies as report_dependencies
 use src.report.mapfile as report_map
 use src.report.trace as report_trace
@@ -88,7 +89,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
-    Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
     Refusal(asked: dynamic and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
     Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
     Refusal(asked: !wanted.dynamic_list.is_empty(), option: "--dynamic-list"),
@@ -210,6 +210,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
+  let chosen_provides = provides.choose(loaded.provides, objects, effective)
+  let provided = provides.part(chosen_provides)
   var warnings: List[Str] = []
   let repeated = symbols.duplicates(objects)
   if !repeated.is_empty() and !effective.allow_multiple_definition {
@@ -253,7 +255,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, provided)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
@@ -263,7 +265,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
-  let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
+  var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
   var settings = placement.settings_of(effective)
   if settings.shuffle is request.ShuffledRandomly {
@@ -276,6 +278,9 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     if segment % page != 0 { warnings += [f"-Ttext-segment is not a multiple of page size: {segment}"] }
   }
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, settings)?
+  let applied = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
+  resolution = {...resolution, objects: applied.objects}
+  warnings += applied.warnings
   var gdb_index_bytes: Bytes? = null
   if effective.gdb_index {
     let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)

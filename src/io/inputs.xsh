@@ -220,9 +220,8 @@ export proc load(wanted: request.Request) -> Result[List[selection.Source], fail
   Ok(loaded.sources)
 }
 
-## Refuses by name what a script carries besides files and no stage applies yet: PROVIDE commands and VERSION blocks.
+## Refuses by name what a script carries besides files and no stage applies yet: VERSION blocks.
 export pure refuse_unapplied(loaded: Loaded) -> Result[Unit, failure.LinkError] {
-  if !loaded.provides.is_empty() { return Err(failure.unsupported("PROVIDE in a linker script")) }
   if !loaded.versions.is_empty() { return Err(failure.unsupported("VERSION in a linker script")) }
   Ok(())
 }

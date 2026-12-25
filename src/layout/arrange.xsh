@@ -12,6 +12,7 @@ use src.layout.placement
 use src.layout.relro
 use src.layout.section_order
 use src.layout.section_start
+use src.layout.thunk_layout
 use src.linker.buildid
 use src.linker.ehframe
 use src.linker.property
@@ -203,6 +204,8 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     let started = section_start.layout(resolution, chunks, machine, limits, kind, base, prepared)?
     return Ok({...started, segments: placement.apply_physical(started.segments, prepared.physical_image_base, page)})
   }
+  let thunked = thunk_layout.place(chunks, resolution, machine)?
+  chunks = thunked.chunks
   var ranks: List[Int] = [0]
   var template_align = 0
   var first_thread_local = -1
@@ -316,7 +319,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   }
   segments += [plan.Segment(kind: abi.PT_GNU_STACK, flags: abi.PF_R + abi.PF_W, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 16)]
   let physical = placement.apply_physical(segments, prepared.physical_image_base, page)
-  Ok(plan.Layout(chunks: chunks, segments: physical, addresses: addresses, file_size: offset, positions: positions, ehdr_address: base, phdr_address: base + HEADER_SIZE, phdr_offset: HEADER_SIZE))
+  Ok(plan.Layout(chunks: chunks, segments: physical, addresses: addresses, file_size: offset, positions: positions, thunks: thunk_layout.finish(thunked, chunks)?, ehdr_address: base, phdr_address: base + HEADER_SIZE, phdr_offset: HEADER_SIZE))
 }
 
 type Edges = {start: Int, end: Int}

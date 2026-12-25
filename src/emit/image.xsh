@@ -10,6 +10,7 @@ use src.emit.pack
 use src.emit.relocs
 use src.emit.sections
 use src.emit.symbols
+use src.layout.thunk_layout
 use src.reloc.apply
 
 const HEADER_SIZE = 64
@@ -63,6 +64,16 @@ pure chunk_contents(resolution: plan.Resolution, layout: plan.Layout, chunk: pla
   }
   if chunk.size > cursor { parts += [pack.padding(chunk.size - cursor)?] }
   Ok(bytes.concat(parts))
+}
+
+pure gap(layout: plan.Layout, chunk: Int, base: Int, from: Int, to: Int) -> Result[Bytes, failure.LinkError] {
+  if to <= from { return Ok(b"") }
+  if from < base {
+    let leading = pack.padding(base - from)?
+    if to <= base { return Ok(leading) }
+    return Ok(bytes.concat([leading, thunk_layout.fill_gap(layout, chunk, 0, to - base)?]))
+  }
+  thunk_layout.fill_gap(layout, chunk, from - base, to - base)
 }
 
 ## The relocated bytes of the output section named name, before compression, or empty when there is none.
@@ -159,7 +170,7 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
   }
   var cursor = HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count
   var chunks: List[plan.Chunk] = []
-  for chunk in base_layout.chunks {
+  for chunk_index, chunk in base_layout.chunks {
     if chunk.kind == abi.SHT_NOBITS {
       chunks += [chunk]
       continue
@@ -196,7 +207,7 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
     for piece in chunk.pieces {
       let section = resolution.objects[piece.object].sections[piece.section]
       let start = base + piece.offset
-      if start > cursor { parts += [pack.padding(start - cursor)?] }
+      if start > cursor { parts += [gap(base_layout, chunk_index, base, cursor, start)?] }
       let computed = late.contents(resolution, base_layout, piece)?
       var contents = pack.padding(0)?
       if computed != null {
@@ -208,6 +219,11 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
       }
       parts += [contents]
       cursor = start + contents.len()
+    }
+    let chunk_end = base + chunk.size
+    if chunk_end > cursor {
+      parts += [gap(base_layout, chunk_index, base, cursor, chunk_end)?]
+      cursor = chunk_end
     }
   }
   let sized = {...base_layout, chunks: chunks}

@@ -6,6 +6,7 @@ use src.contracts.plan
 use src.contracts.relocation
 use src.contracts.request
 use src.layout.arrange
+use src.layout.thunk_layout
 use src.layout.tls as thread
 use src.linker.got
 use src.reloc.amd64
@@ -27,6 +28,29 @@ pure encoded(machine: request.Machine, kind: Int, before: Bytes, operands: reloc
   match machine {
     request.Amd64 => amd64.encode(kind, before, operands)
     request.Arm64 => arm64.encode(kind, before, operands)
+  }
+}
+
+# A branch whose direct destination is out of reach goes to the nearest thunk entry for the same destination.
+pure with_thunk(layout: plan.Layout, machine: request.Machine, kind: Int, before: Bytes, operands: relocation.Operands) -> Result[Bytes, relocation.EncodeError] {
+  match encoded(machine, kind, before, operands) {
+    Ok(field) => Ok(field)
+    Err(problem) => {
+      if machine is request.Arm64 and arm64.branch(kind) {
+        var out_of_range = false
+        match problem {
+          relocation.EncodeError.OutOfRange {..} => { out_of_range = true }
+          else => ()
+        }
+        if out_of_range {
+          let stub = thunk_layout.entry_for(layout, operands.place, operands.symbol + operands.addend)
+          if stub != null {
+            return encoded(machine, kind, before, relocation.Operands(symbol: stub ?? 0, addend: 0, place: operands.place))
+          }
+        }
+      }
+      Err(problem)
+    }
   }
 }
 
@@ -128,7 +152,9 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       }
     }
     let before = section.data.slice(entry.offset, length: width)
-    match encoded(unit.machine, entry.kind, before, relocation.Operands(symbol: target, addend: addend, place: base + entry.offset)) {
+    let operands = relocation.Operands(symbol: target, addend: addend, place: base + entry.offset)
+    let result = if loaded != null { with_thunk(layout, unit.machine, entry.kind, before, operands) } else { encoded(unit.machine, entry.kind, before, operands) }
+    match result {
       Ok(field) => { parts += [section.data.slice(cursor, length: entry.offset - cursor), field] }
       Err(problem) => {
         let name = unit.symbols[entry.symbol].name
