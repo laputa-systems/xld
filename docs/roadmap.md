@@ -73,7 +73,7 @@ Ten units have unfinished or unlanded work on `origin/hill/UNIT`. The branch is 
 | `relr` | `ec1c64f` | finished: its worker reported `make unit` and `make regress` green | review, land |
 | `demangle` | `4bf064f` | complete by its commits, 7 tests pass | worker never reported: check the brief's list against `tests/demangle/names.tsv`, review, land |
 | `version-assign` | `b7d4d78` | complete by its commits, tests pass | worker never reported: `make unit`, review, land |
-| `static-pie` | `e620089` | feature committed; main as of `2b45e90` merged, conflicts resolved, never run after that | does not type-check: `src/linker/assemble.xsh:52` has `##` on a function that is not exported, make it `#`. Then `make unit` |
+| `static-pie` | `e620089` | feature committed; main as of `8241be5` merged, conflicts resolved, never run after that | does not type-check: `src/linker/assemble.xsh:52` has `##` on a function that is not exported, make it `#`. Then `make unit` |
 | `tls-static` | `c02dbbf` | feature committed; the last commit is a half-done change to how rewrites are recognised | does not type-check: `src/reloc/apply.xsh:91` must call `rewrites(unit.machine, section.data, entry)`. `b3d9eaa` is the last commit before that change |
 | `defsym` | `7b56775` | `--defsym` and `-u` wired through selection, collection and the linker object; 26 tests pass | `make unit` for `ladder/28-defsym`, both processors |
 | `static-musl` | `7d49e72` | reads zlib-compressed sections, which the musl link needs first | one failing test in `tests/elf/inflate_test.xsh` (which of two messages a bad stream gets); then the rest of the brief |
