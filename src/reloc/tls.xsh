@@ -25,6 +25,9 @@ const AMD64_GOTPC32_TLSDESC = 34
 const AMD64_TLSDESC_CALL = 35
 const AMD64_GOTPCRELX = 41
 
+const ARM64_CALL26 = 283
+const ARM64_TLSGD_ADR_PAGE21 = 513
+const ARM64_TLSGD_ADD_LO12_NC = 514
 const ARM64_TLSDESC_ADR_PAGE21 = 562
 const ARM64_TLSDESC_LD64_LO12 = 563
 const ARM64_TLSDESC_ADD_LO12 = 564
@@ -53,6 +56,13 @@ const ADD_X_MASK = 4286578688
 const ADD_X = 2432696320
 const BLR_MASK = 4294966303
 const BLR = 3594452992
+const ADRP_X0_MASK = 2667577375
+const ADD_X0_MASK = 4290774015
+const ADD_X0 = 2432696320
+const BL_MASK = 4227858432
+const BL = 2483027968
+const MRS_X0_TPIDR_EL0 = 3577466944
+const ADD_X0_LSL12 = 2436890624
 
 pure raw(values: List[Int]) -> Bytes {
   bytes.from_ints(values) ?? b""
@@ -81,11 +91,21 @@ pure reject(what: Str) -> Rejected {
   Rejected.Sequence(message: f"illegal instruction sequence for {what}")
 }
 
-## Whether the relocation starts a rewritten sequence, which the ordinary field arithmetic does not handle.
-export pure rewrites(machine: request.Machine, kind: Int) -> Bool {
+## Whether the relocation is a load from the thread-pointer slot that cannot become an immediate move: the field stays a
+## RIP-relative operand, and the slot holds the offset. Only an amd64 GOTTPOFF that is not a mov into a register is one.
+export pure needs_slot(machine: request.Machine, data: Bytes, entry: object.Relocation) -> Bool {
   match machine {
-    request.Amd64 => kind in [AMD64_TLSGD, AMD64_TLSLD, AMD64_GOTTPOFF, AMD64_GOTPC32_TLSDESC, AMD64_TLSDESC_CALL]
-    request.Arm64 => kind in [ARM64_TLSDESC_ADR_PAGE21, ARM64_TLSDESC_LD64_LO12, ARM64_TLSDESC_ADD_LO12, ARM64_TLSDESC_CALL]
+    request.Amd64 => entry.kind == AMD64_GOTTPOFF and immediate_move(data, entry.offset - 3, MOV_LOAD) == null
+    request.Arm64 => false
+  }
+}
+
+## Whether the relocation starts a sequence that is rewritten, which the ordinary field arithmetic does not handle.
+## data is the section's contents.
+export pure rewrites(machine: request.Machine, data: Bytes, entry: object.Relocation) -> Bool {
+  match machine {
+    request.Amd64 => entry.kind in [AMD64_TLSGD, AMD64_TLSLD, AMD64_GOTTPOFF, AMD64_GOTPC32_TLSDESC, AMD64_TLSDESC_CALL] and !needs_slot(machine, data, entry)
+    request.Arm64 => entry.kind in [ARM64_TLSGD_ADR_PAGE21, ARM64_TLSDESC_ADR_PAGE21, ARM64_TLSDESC_LD64_LO12, ARM64_TLSDESC_ADD_LO12, ARM64_TLSDESC_CALL]
   }
 }
 
@@ -199,7 +219,29 @@ pure arm64_descriptor(data: Bytes, entry: object.Relocation, symbol: Int, frame:
   Ok(Patch(start: entry.offset, contents: arm64_instruction(MOVK_X0.word_or(offset.word_and(65535).word_shl(5))), absorbed: 0))
 }
 
-## The rewrite for entries[index], a relocation that rewrites(machine, kind) accepts. symbol is the symbol's address.
+pure arm64_word_at(data: Bytes, offset: Int) -> Int {
+  if offset < 0 or offset + 4 > data.len() { return -1 }
+  bytes.unpack_le(data.slice(offset, length: 4), width: 4) ?? -1
+}
+
+# adrp x0, foo; add x0, x0, :tlsgd_lo12:foo; bl __tls_get_addr become: mrs x0, tpidr_el0; add x0, x0, #hi12, lsl 12;
+# add x0, x0, #lo12. The donor keeps a pair of slots for __tls_get_addr; here it needs neither.
+pure arm64_general_dynamic(data: Bytes, entries: List[object.Relocation], index: Int, symbol: Int, frame: Frame) -> Result[Patch, Rejected] {
+  let entry = entries[index]
+  let name = "R_AARCH64_TLSGD"
+  if index + 2 >= entries.len() { return Err(reject(name)) }
+  let add = entries[index + 1]
+  let call = entries[index + 2]
+  if add.kind != ARM64_TLSGD_ADD_LO12_NC or add.offset != entry.offset + 4 or call.kind != ARM64_CALL26 or call.offset != entry.offset + 8 { return Err(reject(name)) }
+  if arm64_word_at(data, entry.offset).word_and(ADRP_X0_MASK) != ADRP or arm64_word_at(data, add.offset).word_and(ADD_X0_MASK) != ADD_X0 { return Err(reject(name)) }
+  if arm64_word_at(data, call.offset).word_and(BL_MASK) != BL { return Err(reject(name)) }
+  let offset = symbol + entry.addend - frame.thread_pointer
+  if offset < 0 or offset >= 16777216 { return Err(Rejected.OutOfRange(message: f"offset {offset} from the thread pointer is not in [0, 16777216)")) }
+  let words = [MRS_X0_TPIDR_EL0, ADD_X0_LSL12.word_or(offset.word_shr(12).word_and(4095).word_shl(10)), ADD_X0.word_or(offset.word_and(4095).word_shl(10))]
+  Ok(Patch(start: entry.offset, contents: bytes.concat([arm64_instruction(word) for word in words]), absorbed: 2))
+}
+
+## The rewrite for entries[index], a relocation that rewrites accepts. symbol is the symbol's address.
 ## entries are sorted by offset. data is the section's contents before any rewrite.
 export pure rewrite(machine: request.Machine, data: Bytes, entries: List[object.Relocation], index: Int, symbol: Int, frame: Frame) -> Result[Patch, Rejected] {
   let entry = entries[index]
@@ -211,7 +253,10 @@ export pure rewrite(machine: request.Machine, data: Bytes, entries: List[object.
       if entry.kind == AMD64_TLSGD { return amd64_general_dynamic(data, entries, index, symbol, frame) }
       amd64_local_dynamic(data, entries, index, frame)
     }
-    request.Arm64 => arm64_descriptor(data, entry, symbol, frame)
+    request.Arm64 => {
+      if entry.kind == ARM64_TLSGD_ADR_PAGE21 { return arm64_general_dynamic(data, entries, index, symbol, frame) }
+      arm64_descriptor(data, entry, symbol, frame)
+    }
   }
 }
 
