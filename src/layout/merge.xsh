@@ -35,7 +35,13 @@ type Entries = {
 # processor modules, which other units own.
 pure pc_bias(machine: request.Machine, kind: Int) -> Int {
   match machine {
-    request.Amd64 => if kind in [2, 4, 9, 41, 42] { 4 } else { 0 }
+    request.Amd64 => {
+      if kind in [2, 4, 9, 41, 42] { return 4 }
+      if kind == 13 { return 2 }
+      if kind == 15 { return 1 }
+      if kind == 24 { return 8 }
+      0
+    }
     request.Arm64 => 0
   }
 }
