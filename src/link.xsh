@@ -8,6 +8,7 @@ use src.elf.object
 use src.emit.image
 use src.io.files
 use src.layout.arrange
+use src.layout.merge
 use src.linker.assemble
 use src.resolve.symbols
 
@@ -39,8 +40,10 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
     objects += [parsed]
   }
   let machine = machine_for(wanted, objects)?
+  let merged = merge.merge(objects)?
+  objects = merged.objects
   let inputs = symbols.resolve(objects)?
-  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine)])?
+  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part)])?
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
   image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip_all)
 }
