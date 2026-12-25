@@ -54,7 +54,7 @@ The campaign is running. main holds the judge, the lab for both processors, a li
 
 ### Where it stands
 
-35 of 83 units have landed, none is accepted, 42 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively, at `72fec6f`:
+19 of 84 units are accepted, 22 are landed, 37 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively, at `bce968b`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
@@ -62,11 +62,11 @@ The campaign is running. main holds the judge, the lab for both processors, a li
 | Donor, static | 12 of 46 | 17 of 54 |
 | Donor, dynamic | 1 of 395 | 1 of 433 |
 
-The ladder rungs that need a dynamic output (50, 51 and 52) fail on both processors. `-pie`, `-shared` and `--dynamic-linker` stop most of the failing cases. No gate has been attempted. `static-gate` depends only on static packs: `conformance/packs.tsv` splits the archive cases into `pack-archives` (the two static `-pie -static` cases, needing only `inputs`) and `pack-archives-dynamic` (the eight dynamic-output archive cases, needing `dynamic-pie`); every case and denominator is unchanged.
+The ladder rungs that need a dynamic output (50, 51 and 52) fail on both processors. `-pie`, `-shared` and `--dynamic-linker` stop most of the failing cases. No gate has been attempted. `static-gate` depends only on static packs: `conformance/packs.tsv` splits the archive cases into `pack-archives` (the two static `-pie -static` cases, needing only `inputs`) and `pack-archives-dynamic` (the eight dynamic-output archive cases, needing `dynamic-pie`); every case and denominator is unchanged. The 19 case-backed units whose frozen ladder or pack cases passed natively on both processors are recorded as accepted; units whose checks are host unit tests remain landed until their cases exist.
 
 ### Resume here
 
-Ten units are claimed and in progress on `origin/hill/UNIT`: `dynamic-pie` (critical path), `map`, `symbol-table-options`, `gnu-property`, `compressed-debug`, `icf`, `symbol-options`, `gdb-index`, `emit-relocs` and `separate-debug`. `pack-static` landed at `72fec6f`, and `conformance/packs.tsv` narrowed it to its four static cases; the 14 dynamic-link cases it used to own now fall through to `pack-dynamic`.
+Claimed units on `origin/hill/UNIT`: `dynamic-pie` (critical path), `symbol-table-options`, `symbol-options`, `gdb-index` and `emit-relocs`. `conformance/packs.tsv` narrowed `pack-static` to its four static cases and split the archive cases into `pack-archives` and `pack-archives-dynamic`.
 
 Suggested order:
 
