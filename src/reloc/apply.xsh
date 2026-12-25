@@ -6,9 +6,11 @@ use src.contracts.plan
 use src.contracts.relocation
 use src.contracts.request
 use src.layout.arrange
+use src.layout.tls as thread
 use src.linker.got
 use src.reloc.amd64
 use src.reloc.arm64
+use src.reloc.tls as sequence
 use src.resolve.symbols
 
 pure field_width(machine: request.Machine, kind: Int) -> Int? {
@@ -25,15 +27,47 @@ pure encoded(machine: request.Machine, kind: Int, before: Bytes, operands: reloc
   }
 }
 
-# The operand S: the symbol's address, its slot's address, the table's, or the symbol's distance from the table.
+# The thread pointer and the block's start, from the output's PT_TLS segment.
+pure frame(resolution: plan.Resolution, layout: plan.Layout, object_index: Int) -> Result[sequence.Frame, failure.LinkError] {
+  let unit = resolution.objects[object_index]
+  let template = thread.segment(layout)
+  if template == null { return Err(failure.unsupported(f"{unit.name}: thread-local relocation in an output without thread-local data")) }
+  Ok(sequence.Frame(thread_pointer: thread.thread_pointer(unit.machine, template), block_start: thread.block_start(template)))
+}
+
+# The address of the symbol a thread-local relocation names. A weak symbol that nothing defines has no thread-local address.
+pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
+  let site = symbols.definition(resolution, object_index, entry.symbol)?
+  if site == null { return Err(failure.unsupported(f"{resolution.objects[object_index].name}: thread-local reference to undefined weak symbol {resolution.objects[object_index].symbols[entry.symbol].name}")) }
+  arrange.symbol_address(resolution, layout, site)
+}
+
+# The operand S: the symbol's address, its slot's address, the table's, the symbol's distance from the table, or its
+# distance from the thread pointer or the block's start.
 pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
   let meaning = got.reference(resolution.objects[object_index].machine, entry.kind)
   if meaning is relocation.GotBase { return got.base(resolution, layout) }
+  if meaning is relocation.TpOffset { return Ok(thread_local_target(resolution, layout, object_index, entry)? - frame(resolution, layout, object_index)?.thread_pointer) }
+  if meaning is relocation.DtpOffset { return Ok(thread_local_target(resolution, layout, object_index, entry)? - frame(resolution, layout, object_index)?.block_start) }
   let site = symbols.definition(resolution, object_index, entry.symbol)?
   if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
+  if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, entry.symbol) }
   let target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
   if meaning is relocation.GotOffset { return Ok(target - got.base(resolution, layout)?) }
   Ok(target)
+}
+
+# Rewrites the sequence that entries[index] starts, which the compiler wrote for a more general access than this output needs.
+pure rewritten(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int, entries: List[object.Relocation], index: Int) -> Result[sequence.Patch, failure.LinkError] {
+  let unit = resolution.objects[object_index]
+  let section = unit.sections[section_index]
+  let entry = entries[index]
+  let target = if sequence.uses_symbol(unit.machine, entry.kind) { thread_local_target(resolution, layout, object_index, entry)? } else { 0 }
+  match sequence.rewrite(unit.machine, section.data, entries, index, target, frame(resolution, layout, object_index)?) {
+    Ok(patch) => Ok(patch)
+    Err(sequence.Rejected.OutOfRange {..}) => Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: f"{unit.name}:({section.name}+{entry.offset}): relocation type {entry.kind}: offset from the thread pointer does not fit"))
+    Err(problem) => Err(failure.malformed(unit.name, f"({section.name}+{entry.offset}): relocation type {entry.kind}: {problem.message}"))
+  }
 }
 
 ## The final contents of a loaded input section that has file contents.
@@ -46,7 +80,20 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   if base == null { return Err(failure.malformed(unit.name, f"relocations for section {section.name}, which is not loaded")) }
   var parts: List[Bytes] = []
   var cursor = 0
-  for entry in entries |> sort-by .offset {
+  let ordered = entries |> sort-by .offset
+  var position = 0
+  while position < ordered.len() {
+    let entry = ordered[position]
+    if sequence.rewrites(unit.machine, entry.kind) {
+      let patch = rewritten(resolution, layout, object_index, section_index, ordered, position)?
+      if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
+      if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
+      parts += [section.data.slice(cursor, length: patch.start - cursor), patch.contents]
+      cursor = patch.start + patch.contents.len()
+      position += 1 + patch.absorbed
+      continue
+    }
+    position += 1
     let width = field_width(unit.machine, entry.kind)
     if width == null { return Err(failure.unsupported(f"{unit.name}: relocation type {entry.kind} in {section.name}")) }
     if width == 0 { continue }

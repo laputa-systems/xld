@@ -44,6 +44,24 @@ const R_AARCH64_LDST128_ABS_LO12_NC = 299
 const R_AARCH64_GOT_LD_PREL19 = 309
 const R_AARCH64_ADR_GOT_PAGE = 311
 const R_AARCH64_LD64_GOT_LO12_NC = 312
+const R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21 = 541
+const R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC = 542
+const R_AARCH64_TLSLE_MOVW_TPREL_G2 = 544
+const R_AARCH64_TLSLE_MOVW_TPREL_G1 = 545
+const R_AARCH64_TLSLE_MOVW_TPREL_G1_NC = 546
+const R_AARCH64_TLSLE_MOVW_TPREL_G0 = 547
+const R_AARCH64_TLSLE_MOVW_TPREL_G0_NC = 548
+const R_AARCH64_TLSLE_ADD_TPREL_HI12 = 549
+const R_AARCH64_TLSLE_ADD_TPREL_LO12 = 550
+const R_AARCH64_TLSLE_ADD_TPREL_LO12_NC = 551
+const R_AARCH64_TLSLE_LDST8_TPREL_LO12_NC = 553
+const R_AARCH64_TLSLE_LDST16_TPREL_LO12_NC = 555
+const R_AARCH64_TLSLE_LDST32_TPREL_LO12_NC = 557
+const R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC = 559
+const R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC = 571
+const R_AARCH64_TLS_DTPREL64 = 1029
+## The 64-bit offset from the thread pointer, which fills a thread-pointer slot.
+export const R_AARCH64_TLS_TPREL64 = 1030
 
 # Instruction bits that hold the immediate.
 const ADR_IMMEDIATE = 1627389920
@@ -71,20 +89,43 @@ const FOUR_BYTE_TYPES = [
   R_AARCH64_MOVW_PREL_G0, R_AARCH64_MOVW_PREL_G0_NC, R_AARCH64_MOVW_PREL_G1, R_AARCH64_MOVW_PREL_G1_NC,
   R_AARCH64_MOVW_PREL_G2, R_AARCH64_MOVW_PREL_G2_NC, R_AARCH64_MOVW_PREL_G3,
   R_AARCH64_GOT_LD_PREL19, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC,
+  R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21, R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC,
+  R_AARCH64_TLSLE_MOVW_TPREL_G2, R_AARCH64_TLSLE_MOVW_TPREL_G1, R_AARCH64_TLSLE_MOVW_TPREL_G1_NC,
+  R_AARCH64_TLSLE_MOVW_TPREL_G0, R_AARCH64_TLSLE_MOVW_TPREL_G0_NC,
+  R_AARCH64_TLSLE_ADD_TPREL_HI12, R_AARCH64_TLSLE_ADD_TPREL_LO12, R_AARCH64_TLSLE_ADD_TPREL_LO12_NC,
+  R_AARCH64_TLSLE_LDST8_TPREL_LO12_NC, R_AARCH64_TLSLE_LDST16_TPREL_LO12_NC, R_AARCH64_TLSLE_LDST32_TPREL_LO12_NC,
+  R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC, R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC,
+]
+const THREAD_POINTER_MOVES = [
+  R_AARCH64_TLSLE_MOVW_TPREL_G2, R_AARCH64_TLSLE_MOVW_TPREL_G1, R_AARCH64_TLSLE_MOVW_TPREL_G1_NC,
+  R_AARCH64_TLSLE_MOVW_TPREL_G0, R_AARCH64_TLSLE_MOVW_TPREL_G0_NC,
+]
+# Every relocation whose operand is a distance from the thread pointer or, for DTPREL64, from the block's start.
+const THREAD_OFFSETS = [
+  R_AARCH64_TLS_DTPREL64, R_AARCH64_TLS_TPREL64,
+  R_AARCH64_TLSLE_MOVW_TPREL_G2, R_AARCH64_TLSLE_MOVW_TPREL_G1, R_AARCH64_TLSLE_MOVW_TPREL_G1_NC,
+  R_AARCH64_TLSLE_MOVW_TPREL_G0, R_AARCH64_TLSLE_MOVW_TPREL_G0_NC,
+  R_AARCH64_TLSLE_ADD_TPREL_HI12, R_AARCH64_TLSLE_ADD_TPREL_LO12, R_AARCH64_TLSLE_ADD_TPREL_LO12_NC,
+  R_AARCH64_TLSLE_LDST8_TPREL_LO12_NC, R_AARCH64_TLSLE_LDST16_TPREL_LO12_NC, R_AARCH64_TLSLE_LDST32_TPREL_LO12_NC,
+  R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC, R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC,
 ]
 
 ## The size in bytes of the field a relocation patches, or null for a relocation that is not implemented.
 export pure width(kind: Int) -> Int? {
   if kind == R_AARCH64_NONE { return 0 }
-  if kind in [R_AARCH64_ABS64, R_AARCH64_PREL64] { return 8 }
+  if kind in [R_AARCH64_ABS64, R_AARCH64_PREL64, R_AARCH64_TLS_DTPREL64, R_AARCH64_TLS_TPREL64] { return 8 }
   if kind in [R_AARCH64_ABS16, R_AARCH64_PREL16] { return 2 }
   if kind in FOUR_BYTE_TYPES { return 4 }
   null
 }
 
-## What S means for a relocation: the slot, for the three that go through the global offset table.
+## What S means for a relocation: the slot, for the three that go through the global offset table; the thread-pointer
+## slot or offset for thread-local storage.
 export pure reference(kind: Int) -> relocation.Reference {
   if kind in [R_AARCH64_GOT_LD_PREL19, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC] { return relocation.Slot }
+  if kind in [R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21, R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC] { return relocation.TpSlot }
+  if kind == R_AARCH64_TLS_DTPREL64 { return relocation.DtpOffset }
+  if kind in THREAD_OFFSETS { return relocation.TpOffset }
   relocation.Address
 }
 
@@ -143,9 +184,45 @@ pure move_signed(before: Bytes, value: Int, shift: Int) -> Result[Bytes, relocat
 pure load_store_scale(kind: Int) -> Int {
   if kind == R_AARCH64_LDST16_ABS_LO12_NC { return 1 }
   if kind == R_AARCH64_LDST32_ABS_LO12_NC { return 2 }
-  if kind == R_AARCH64_LDST64_ABS_LO12_NC or kind == R_AARCH64_LD64_GOT_LO12_NC { return 3 }
+  if kind == R_AARCH64_LDST64_ABS_LO12_NC or kind == R_AARCH64_LD64_GOT_LO12_NC or kind == R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC { return 3 }
   if kind == R_AARCH64_LDST128_ABS_LO12_NC { return 4 }
   0
+}
+
+pure thread_access_scale(kind: Int) -> Int {
+  if kind == R_AARCH64_TLSLE_LDST16_TPREL_LO12_NC { return 1 }
+  if kind == R_AARCH64_TLSLE_LDST32_TPREL_LO12_NC { return 2 }
+  if kind == R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC { return 3 }
+  if kind == R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC { return 4 }
+  0
+}
+
+pure thread_move_shift(kind: Int) -> Int {
+  if kind in [R_AARCH64_TLSLE_MOVW_TPREL_G1, R_AARCH64_TLSLE_MOVW_TPREL_G1_NC] { return 16 }
+  if kind == R_AARCH64_TLSLE_MOVW_TPREL_G2 { return 32 }
+  0
+}
+
+# The offset from the thread pointer in a MOVZ, MOVN or MOVK. Without _NC the group is the last one and the offset must
+# fit through it; the instruction becomes MOVZ or MOVN by the sign.
+pure encode_thread_move(kind: Int, before: Bytes, offset: Int) -> Result[Bytes, relocation.EncodeError] {
+  let shift = thread_move_shift(kind)
+  if kind in [R_AARCH64_TLSLE_MOVW_TPREL_G0_NC, R_AARCH64_TLSLE_MOVW_TPREL_G1_NC] { return move_wide(before, offset, shift) }
+  let bound = 1.word_shl(shift + 15)
+  if !fits(offset, -bound, bound) { return Err(out_of_range(offset, -bound, bound)) }
+  move_signed(before, offset.word_sar(shift), 0)
+}
+
+# The local-exec forms that put an offset from the thread pointer into an immediate.
+pure encode_thread_offset(kind: Int, before: Bytes, offset: Int) -> Result[Bytes, relocation.EncodeError] {
+  if kind == R_AARCH64_TLS_TPREL64 or kind == R_AARCH64_TLS_DTPREL64 { return packed_64(offset) }
+  if kind in THREAD_POINTER_MOVES { return encode_thread_move(kind, before, offset) }
+  if kind == R_AARCH64_TLSLE_ADD_TPREL_HI12 {
+    if !fits(offset, 0, 16777216) { return Err(out_of_range(offset, 0, 16777216)) }
+    return instruction(before, IMMEDIATE_12, offset.word_shr(12).word_and(4095).word_shl(10))
+  }
+  if kind == R_AARCH64_TLSLE_ADD_TPREL_LO12 and !fits(offset, 0, 4096) { return Err(out_of_range(offset, 0, 4096)) }
+  instruction(before, IMMEDIATE_12, offset.word_and(4095).word_shr(thread_access_scale(kind)).word_shl(10))
 }
 
 pure move_shift(kind: Int) -> Int {
@@ -208,9 +285,10 @@ export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> R
   if kind in [R_AARCH64_MOVW_PREL_G0, R_AARCH64_MOVW_PREL_G0_NC, R_AARCH64_MOVW_PREL_G1, R_AARCH64_MOVW_PREL_G1_NC, R_AARCH64_MOVW_PREL_G2, R_AARCH64_MOVW_PREL_G2_NC, R_AARCH64_MOVW_PREL_G3] {
     return encode_relative_move(kind, before, distance)
   }
-  if kind in [R_AARCH64_ADR_PREL_PG_HI21, R_AARCH64_ADR_PREL_PG_HI21_NC, R_AARCH64_ADR_GOT_PAGE] {
+  if kind in THREAD_OFFSETS { return encode_thread_offset(kind, before, absolute) }
+  if kind in [R_AARCH64_ADR_PREL_PG_HI21, R_AARCH64_ADR_PREL_PG_HI21_NC, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21] {
     let pages = absolute.word_sar(12) - operands.place.word_sar(12)
-    if kind == R_AARCH64_ADR_PREL_PG_HI21 and !fits(pages, -1048576, 1048576) { return Err(out_of_range(pages, -1048576, 1048576)) }
+    if (kind == R_AARCH64_ADR_PREL_PG_HI21 or kind == R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21) and !fits(pages, -1048576, 1048576) { return Err(out_of_range(pages, -1048576, 1048576)) }
     return instruction(before, ADR_IMMEDIATE, pages.word_and(3).word_shl(29).word_or(pages.word_sar(2).word_and(524287).word_shl(5)))
   }
   if kind == R_AARCH64_ADR_PREL_LO21 {
@@ -218,7 +296,7 @@ export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> R
     return instruction(before, ADR_IMMEDIATE, distance.word_and(3).word_shl(29).word_or(distance.word_sar(2).word_and(524287).word_shl(5)))
   }
   if kind == R_AARCH64_ADD_ABS_LO12_NC or kind == R_AARCH64_LDST8_ABS_LO12_NC { return instruction(before, IMMEDIATE_12, absolute.word_and(4095).word_shl(10)) }
-  if kind in [R_AARCH64_LDST16_ABS_LO12_NC, R_AARCH64_LDST32_ABS_LO12_NC, R_AARCH64_LDST64_ABS_LO12_NC, R_AARCH64_LDST128_ABS_LO12_NC, R_AARCH64_LD64_GOT_LO12_NC] {
+  if kind in [R_AARCH64_LDST16_ABS_LO12_NC, R_AARCH64_LDST32_ABS_LO12_NC, R_AARCH64_LDST64_ABS_LO12_NC, R_AARCH64_LDST128_ABS_LO12_NC, R_AARCH64_LD64_GOT_LO12_NC, R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC] {
     let scale = load_store_scale(kind)
     if absolute.word_and(1.word_shl(scale) - 1) != 0 { return Err(misaligned(absolute, 1.word_shl(scale))) }
     return instruction(before, IMMEDIATE_12, absolute.word_and(4095).word_shr(scale).word_shl(10))

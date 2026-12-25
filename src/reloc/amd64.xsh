@@ -21,14 +21,19 @@ const R_X86_64_GOTPCREL64 = 28
 const R_X86_64_GOTPC64 = 29
 const R_X86_64_GOTPCRELX = 41
 const R_X86_64_REX_GOTPCRELX = 42
+const R_X86_64_DTPOFF64 = 17
+## The 64-bit offset from the thread pointer, which fills a thread-pointer slot.
+export const R_X86_64_TPOFF64 = 18
+const R_X86_64_DTPOFF32 = 21
+const R_X86_64_TPOFF32 = 23
 
 const SLOT_RELATIVE = [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX, R_X86_64_GOTPCREL64]
 
 ## The size in bytes of the field a relocation patches, or null for a relocation that is not implemented.
 export pure width(kind: Int) -> Int? {
   if kind == R_X86_64_NONE { return 0 }
-  if kind in [R_X86_64_64, R_X86_64_PC64, R_X86_64_GOTOFF64, R_X86_64_GOTPCREL64, R_X86_64_GOTPC64] { return 8 }
-  if kind in [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX, R_X86_64_GOTPC32] { return 4 }
+  if kind in [R_X86_64_64, R_X86_64_PC64, R_X86_64_GOTOFF64, R_X86_64_GOTPCREL64, R_X86_64_GOTPC64, R_X86_64_DTPOFF64, R_X86_64_TPOFF64] { return 8 }
+  if kind in [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX, R_X86_64_GOTPC32, R_X86_64_DTPOFF32, R_X86_64_TPOFF32] { return 4 }
   if kind == R_X86_64_16 or kind == R_X86_64_PC16 { return 2 }
   if kind == R_X86_64_8 or kind == R_X86_64_PC8 { return 1 }
   if kind == R_X86_64_PC32 or kind == R_X86_64_PLT32 or kind == R_X86_64_32 or kind == R_X86_64_32S { return 4 }
@@ -40,6 +45,8 @@ export pure reference(kind: Int) -> relocation.Reference {
   if kind in SLOT_RELATIVE { return relocation.Slot }
   if kind in [R_X86_64_GOTPC32, R_X86_64_GOTPC64] { return relocation.GotBase }
   if kind == R_X86_64_GOTOFF64 { return relocation.GotOffset }
+  if kind in [R_X86_64_TPOFF32, R_X86_64_TPOFF64] { return relocation.TpOffset }
+  if kind in [R_X86_64_DTPOFF32, R_X86_64_DTPOFF64] { return relocation.DtpOffset }
   relocation.Address
 }
 
@@ -61,7 +68,8 @@ pure signed(value: Int, size: Int) -> Result[Bytes, relocation.EncodeError] {
 export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> Result[Bytes, relocation.EncodeError] {
   let absolute = operands.symbol + operands.addend
   if kind == R_X86_64_NONE { return Ok(before) }
-  if kind == R_X86_64_64 or kind == R_X86_64_GOTOFF64 { return signed(absolute, 8) }
+  if kind in [R_X86_64_64, R_X86_64_GOTOFF64, R_X86_64_TPOFF64, R_X86_64_DTPOFF64] { return signed(absolute, 8) }
+  if kind == R_X86_64_TPOFF32 or kind == R_X86_64_DTPOFF32 { return signed(absolute, 4) }
   if kind == R_X86_64_32 { return unsigned(absolute, 4) }
   if kind == R_X86_64_32S { return signed(absolute, 4) }
   if kind == R_X86_64_16 { return unsigned(absolute, 2) }
