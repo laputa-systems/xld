@@ -141,14 +141,7 @@ export pure prepare(resolution: plan.Resolution, layout: plan.Layout, rules: sym
   let total = layout.chunks.len() + shell.len()
   var linked_shell: List[plan.Chunk] = []
   for chunk in shell { linked_shell += [{...chunk, link: total + 1}] }
-  let extended = plan.Layout(
-    chunks: layout.chunks + linked_shell,
-    segments: layout.segments,
-    addresses: layout.addresses,
-    file_size: offset,
-    positions: layout.positions,
-    thunks: layout.thunks,
-  )
+  let extended = {...layout, chunks: layout.chunks + linked_shell, file_size: offset}
   let emitted = symbols.build_emitted(resolution, extended, false, rules)?
   let spots = spots_of(resolution, extended)
   var chunks = layout.chunks

@@ -28,8 +28,8 @@ export type Piece = {object: Int, section: Int, offset: Int}
 ## section header's sh_link and sh_info: a relocation section names its symbol table and the section it relocates.
 export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int, offset: Int, size: Int, pieces: List[Piece], entry_size: Int = 0, contents: Bytes? = null, link: Int = 0, info: Int = 0}
 
-## One program header.
-export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}
+## One program header. physical is the load address when it differs from the run-time address.
+export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int, physical: Int? = null}
 
 ## A range extension thunk entry the linker owns inside an output chunk: its synthetic symbol, its chunk-relative
 ## offset, final address and destination, and its instruction bytes.
@@ -37,5 +37,21 @@ export type Thunk = {name: Str, chunk: Int, offset: Int, address: Int, target: I
 
 ## The complete layout. addresses[object][section] is null for a section that is not in memory. positions[object][section]
 ## is the offset inside its output section of a section that is in the file but not in memory, such as debug information,
-## and null for every other section.
-export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int, positions: List[List[Int?]] = [], thunks: List[Thunk] = []}
+## and null for every other section. ordered marks a layout where --section-order placed the headers and chunks;
+## ehdr_address and phdr_address are their run-time addresses, phdr_offset the file offset of the program header table,
+## and order_symbols the addresses --section-order symbols name. thunks lists the range extension thunks the linker owns.
+export type Layout = {
+  chunks: List[Chunk],
+  segments: List[Segment],
+  addresses: List[List[Int?]],
+  file_size: Int,
+  positions: List[List[Int?]] = [],
+  thunks: List[Thunk] = [],
+  ordered: Bool = false,
+  ehdr_address: Int = 0,
+  phdr_address: Int = 0,
+  phdr_offset: Int = 64,
+  ehdr_alloc: Bool = true,
+  phdr_alloc: Bool = true,
+  order_symbols: Map[Int] = {},
+}

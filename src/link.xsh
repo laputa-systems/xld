@@ -19,10 +19,12 @@ use src.io.report
 use src.io.scripts
 use src.io.version_files
 use src.layout.arrange
+use src.layout.placement
 use src.layout.discard
 use src.layout.merge
 use src.layout.segments as segs
 use src.linker.assemble
+use src.linker.boundaries
 use src.linker.defsym
 use src.linker.dynamicout
 use src.linker.ehframe
@@ -109,7 +111,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
@@ -124,16 +125,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
-    Refusal(asked: wanted.image_base != null, option: "--image-base"),
-    Refusal(asked: wanted.physical_image_base != null, option: "--physical-image-base"),
-    Refusal(asked: wanted.ttext_segment != null, option: "--Ttext-segment"),
-    Refusal(asked: !wanted.section_align.is_empty(), option: "--section-align"),
-    Refusal(asked: !wanted.section_order.is_empty(), option: "--section-order"),
-    Refusal(asked: !wanted.discard_sections.is_empty(), option: "--discard-section"),
-    Refusal(asked: wanted.filler != null, option: "--filler"),
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
-    Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
     Refusal(asked: wanted.directory != null, option: "-C"),
@@ -145,7 +138,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.z_interpose, option: "-z interpose"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: !wanted.z_dump, option: "-z nodump"),
-    Refusal(asked: wanted.z_keep_text_section_prefix, option: "-z keep-text-section-prefix"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
     Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
@@ -214,6 +206,10 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var objects = [version_names.normalize(unit) for unit in selected.objects]
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
+  let reducible = effective.gc_sections or effective.strip != request.KeepAll or !effective.discard_sections.is_empty() or effective.oformat_binary or effective.icf != request.IcfOff
+  if !reducible and arrange.over_output_limit(objects, placement.settings_of(effective), false)? {
+    return Err(failure.unsupported("too many output sections"))
+  }
   var trace_lines: List[Str] = []
   if effective.trace { trace_lines += report_trace.file_lines(sources)? }
   if !effective.trace_symbols.is_empty() {
@@ -232,7 +228,10 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let chosen_provides = provides.choose(loaded.provides, objects, effective)
   let provided = provides.part(chosen_provides)
   let execstack_needed = segs.needs_executable_stack(objects)
-  let shaping = segs.for_request(effective, execstack_needed)
+  var shaping = segs.for_request(effective, execstack_needed)
+  if !effective.section_order.is_empty() and shaping.separate_code == request.PagesOverlap {
+    shaping = {...shaping, separate_code: request.PagesSplitAll}
+  }
   var warnings: List[Str] = []
   var errors: List[Str] = []
   for message in segs.execstack_warnings(effective, objects) {
@@ -277,6 +276,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
+  placement.validate_sections(objects, machine, effective.discard_sections)?
+  objects = boundaries.overridden(objects, effective.physical_image_base != null)
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
   let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
@@ -303,7 +304,17 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
   var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized, relax: effective.relax}
   let bind_now = effective.z_now ?? false
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, effective.section_start)?
+  var settings = placement.settings_of(effective)
+  if settings.shuffle is request.ShuffledRandomly {
+    let drawn = entropy.secure(8)?
+    let seed = bytes.unpack_le(drawn, width: 8, offset: 0) ?? 0
+    settings = {...settings, shuffle: request.ShuffledSeed(seed)}
+  }
+  let policy = segs.policy(machine, shaping)?
+  if let segment = effective.ttext_segment {
+    if segment % policy.page != 0 { warnings += [f"-Ttext-segment is not a multiple of page size: {segment}"] }
+  }
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings)?
   if segs.has_rwx(layout.segments) {
     let warn_rwx = effective.warn_rwx_segments ?? true
     let message = f"{effective.output} has a LOAD segment with RWX permissions"
@@ -331,7 +342,9 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     )
     gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
   }
-  let pie = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.StaticPie
+  let pie_kind = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.StaticPie
+  # -Ttext-segment makes a PIE or static PIE a fixed-address ET_EXEC while keeping its PIE dynamic flags.
+  let pie = pie_kind and !(effective.ttext_segment != null and (effective.output_kind is request.Pie or effective.output_kind is request.StaticPie))
   let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
