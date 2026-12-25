@@ -23,7 +23,7 @@ The coordinator owns `dev/`, `conformance/`, the shared contracts, and main. Wor
 
 ## Scoring x86_64
 
-On a native amd64 host with Docker, in a checkout of origin/main: `make setup`, `make score`, `make record`, then commit `conformance/passing.tsv`. Only `make freeze` has been run on such a host so far. `XLD_JOBS` sets the number of cases run at once. Do it after each group of landings on the critical path.
+On a native amd64 host with Docker, in a checkout of origin/main: `make setup`, `make score`, `make record`, then commit `conformance/passing.tsv`. The suite takes about two minutes with `XLD_JOBS=12`. Use a fresh clone, and expect files that the lab's container wrote under `.work/` to belong to root. `XLD_JOBS` sets the number of cases run at once. Do it after each group of landings on the critical path.
 
 ## What to look for in a diff
 
