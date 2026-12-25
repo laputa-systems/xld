@@ -79,6 +79,27 @@ test out_of_range_message_names_the_value_and_the_range {
   assert message(259, [0, 0], 65536) == "65536 is not in [-32768, 65536)"
 }
 
+pure u32bytes(values: List[Int]) -> Bytes {
+  bytes.from_ints(values) ?? bytes.from_ints([])?
+}
+
+test got_load_pair_relaxes_to_adrp_and_add_into_one_register {
+  let adrp = u32bytes([8, 0, 0, 144])
+  let ldr = u32bytes([8, 1, 64, 249])
+  match arm64.relax_got_pair(adrp, ldr, PLACE + 4096 + 564, PLACE) {
+    Ok(patched) => assert (patched ?? b"").hex() == "080000b008d10891"
+    Err(_) => assert false, "relaxed"
+  }
+  match arm64.relax_got_pair(u32bytes([8, 0, 0, 144]), u32bytes([9, 1, 64, 249]), PLACE, PLACE) {
+    Ok(patched) => assert patched == null
+    Err(_) => assert false, "rejected"
+  }
+  match arm64.relax_got_pair(ldr, ldr, PLACE, PLACE) {
+    Ok(patched) => assert patched == null
+    Err(_) => assert false, "rejected"
+  }
+}
+
 test absolute_moves_check_only_without_nc {
   assert patched(263, MOVZ_X1, 65535, 0) == "e1ff9fd2"
   assert patched(263, MOVZ_X1, 65536, 0) == "out-of-range"

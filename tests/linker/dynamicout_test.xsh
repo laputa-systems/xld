@@ -1,4 +1,5 @@
 use src.contracts.abi
+use src.contracts.linker
 use src.contracts.object
 use src.contracts.request
 use src.elf.shared as elfshared
@@ -38,17 +39,37 @@ pure call_object(machine: request.Machine, kind: Int, symbol_name: Str = "puts",
   )
 }
 
-pure libc_like(machine: request.Machine, name: Str = "puts", kind: Int = 2) -> List[inputs.DynamicInput] {
-  let symbol = elfshared.Symbol(
-    name: name, version: "", default_version: false, hidden: false, value: 0, size: 0,
-    kind: kind, bind: 1, visibility: 0, undefined: false, align: 1, writable: false,
+pure dynamic_symbol(name: Str, kind: Int, value: Int = 0, size: Int = 0, align: Int = 1, visibility: Int = 0) -> elfshared.Symbol {
+  elfshared.Symbol(
+    name: name, version: "", default_version: false, hidden: false, value: value, size: size,
+    kind: kind, bind: 1, visibility: visibility, undefined: false, align: align, writable: true,
   )
-  let library = elfshared.Library(name: "libc.so", soname: "libc.so", needed: [], machine: machine, symbols: [symbol])
+}
+
+pure library_of(machine: request.Machine, symbols: List[elfshared.Symbol]) -> List[inputs.DynamicInput] {
+  let library = elfshared.Library(name: "libc.so", soname: "libc.so", needed: [], machine: machine, symbols: symbols)
   [inputs.DynamicInput(path: "libc.so", library: library)]
+}
+
+pure libc_like(machine: request.Machine, name: Str = "puts", kind: Int = 2) -> List[inputs.DynamicInput] {
+  library_of(machine, [dynamic_symbol(name, kind)])
 }
 
 pure pie_request() -> request.Request {
   request.Request(inputs: [], limits: request.Limits(), output_kind: request.Pie)
+}
+
+pure exec_request() -> request.Request {
+  request.Request(inputs: [], limits: request.Limits(), output_kind: request.Exec)
+}
+
+pure section_named(parts: List[linker.Part], name: Str) -> linker.Part? {
+  for part in parts {
+    for section in part.sections {
+      if section.name == name { return part }
+    }
+  }
+  null
 }
 
 test a_call_through_the_plt_is_accepted {
@@ -89,4 +110,47 @@ test a_marker_only_relocation_against_an_imported_tls_symbol_is_accepted {
   let object = call_object(machine, R_AARCH64_TLSDESC_CALL, "x", 6)
   let built = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), libc_like(machine, "x", 6), {})?
   assert built.len() > 0
+}
+
+test an_exec_copy_relocation_allocates_copyrel_and_aliases {
+  let machine = request.Amd64
+  let object = call_object(machine, R_X86_64_PC32, "value", 1)
+  let library = library_of(machine, [dynamic_symbol("value", 1, value: 16, size: 4, align: 8), dynamic_symbol("alias", 1, value: 16, size: 4, align: 8)])
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), library, {})?
+  let copies = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".copyrel"]
+  assert copies.len() == 1
+  let copy = copies[0]
+  assert copy.sections[0].kind == abi.SHT_NOBITS
+  assert copy.sections[0].align == 8
+  assert copy.sections[0].size == 4
+  assert [symbol.name for symbol in copy.symbols if symbol.bind != abi.STB_LOCAL] == ["value", "alias"]
+  assert section_named(built, ".rela.dyn") != null
+}
+
+test an_exec_copy_relocation_refuses_protected_symbols_and_nocopyreloc {
+  let machine = request.Amd64
+  let object = call_object(machine, R_X86_64_PC32, "value", 1)
+  let protected = library_of(machine, [dynamic_symbol("value", 1, size: 4, visibility: 3)])
+  match dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), protected, {}) {
+    Err(error) => assert "protected symbol" in error.message
+    Ok(_) => assert false, "accepted"
+  }
+  let refused = {...exec_request(), z_copyreloc: false}
+  match dynamicout.parts([object], base_object(machine), {}, machine, refused, libc_like(machine, "value", 1), {}) {
+    Err(error) => assert "recompile with -fPIC" in error.message
+    Ok(_) => assert false, "accepted"
+  }
+}
+
+test an_exec_address_of_an_imported_function_creates_a_plt_entry {
+  let machine = request.Amd64
+  let object = call_object(machine, R_X86_64_PC32, "fn", 2)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), libc_like(machine, "fn", 2), {})?
+  assert section_named(built, ".copyrel") == null
+  let plts = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".plt"]
+  assert plts.len() == 1
+  let plt = plts[0]
+  assert "fn$plt" in [symbol.name for symbol in plt.symbols]
+  assert "fn" in [symbol.name for symbol in plt.symbols]
+  assert section_named(built, ".dynsym") != null
 }
