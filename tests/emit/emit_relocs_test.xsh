@@ -9,6 +9,7 @@ use src.linker.assemble
 use src.linker.ehframe
 use src.linker.got
 use src.link
+use src.resolve.icf
 use src.resolve.symbols
 
 const R_64 = 1
@@ -65,15 +66,16 @@ pure rel(offset: Int, kind: Int, symbol: Int, addend: Int) -> object.Relocation 
   object.Relocation(offset: offset, kind: kind, symbol: symbol, addend: addend)
 }
 
-pure link_fixture(units: List[object.Object], machine: request.Machine, strip: Bool, emit: Bool) -> Result[Bytes, failure.LinkError] {
-  let merged = merge.merge(units)?
+pure link_fixture(units: List[object.Object], machine: request.Machine, strip: Bool, emit: Bool, discard_locals: Bool = true, icf_mode: request.Icf = request.IcfOff) -> Result[Bytes, failure.LinkError] {
+  let folded = icf.fold(units, request.Request(inputs: [], limits: request.Limits(), icf: icf_mode))?
+  let merged = merge.merge(folded.objects)?
   let framed = ehframe.construct(merged.objects, machine, true)?
   let inputs = framed.objects
   let linker = assemble.join([merged.part, framed.part], machine)
   let resolved = symbols.resolve(inputs + [linker])?
   let resolution = {...resolved, slots: got.slots(inputs, machine)}
   let layout = arrange.arrange(resolution, machine, request.Limits(), request.Static)?
-  image.image(resolution, layout, machine, 0, strip, false, compression: request.DebugPlain, emit_relocs: emit)
+  image.image(resolution, layout, machine, 0, strip, false, compression: request.DebugPlain, emit_relocs: emit, discard_locals: discard_locals)
 }
 
 pure u16(data: Bytes, at: Int) -> Int {
@@ -462,6 +464,130 @@ test strip_all_with_emit_relocs_is_refused {
 
 test the_request_with_emit_relocs_is_accepted {
   let wanted = request.Request(inputs: [], limits: request.Limits(), emit_relocs: true)
+  match link.refuse_unimplemented(wanted) {
+    Ok(_) => assert 1 == 1
+    Err(_) => assert false
+  }
+}
+
+test emit_relocs_keeps_local_dot_l_symbols_unless_discard_locals {
+  let object = object.Object(
+    name: "a.o",
+    machine: request.Amd64,
+    sections: [null_section(), section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(8)?)],
+    symbols: [
+      nothing(),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
+      symbol(".Ltmp", abi.STB_LOCAL, 0, 0, 0, shifted(1)),
+      symbol("main", abi.STB_GLOBAL, 0, 0, 8, shifted(1)),
+    ],
+    first_global: 3,
+    relocations: [[], [rel(0, R_PC32, 2, -4)]],
+  )
+  let kept = link_fixture([object], request.Amd64, false, true, discard_locals: false)?
+  let kept_rows = sections_of(kept)
+  let kept_symbols = symbols_of(kept, kept_rows)
+  let kept_relocs = relocs_of(kept, kept_rows[section_index(kept_rows, ".rela.text")])
+  assert symbol_index(kept_symbols, ".Ltmp") > 0
+  assert kept_relocs[0].symbol == symbol_index(kept_symbols, ".Ltmp")
+  assert kept_relocs[0].addend == -4
+  let dropped = link_fixture([object], request.Amd64, false, true)?
+  let dropped_rows = sections_of(dropped)
+  let dropped_symbols = symbols_of(dropped, dropped_rows)
+  let dropped_relocs = relocs_of(dropped, dropped_rows[section_index(dropped_rows, ".rela.text")])
+  assert symbol_index(dropped_symbols, ".Ltmp") < 0
+  assert dropped_relocs[0].symbol == 0
+  assert dropped_relocs[0].addend == 0
+}
+
+test a_global_reference_uses_its_definition_s_symbol_index {
+  let caller = object.Object(
+    name: "a.o",
+    machine: request.Amd64,
+    sections: [null_section(), section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(8)?)],
+    symbols: [
+      nothing(),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
+      symbol("main", abi.STB_GLOBAL, 0, 0, 8, shifted(1)),
+      symbol("shared", abi.STB_GLOBAL, 0, 0, 0, object.Undefined),
+    ],
+    first_global: 2,
+    relocations: [[], [rel(0, R_PC32, 3, -4)]],
+  )
+  let holder = object.Object(
+    name: "b.o",
+    machine: request.Amd64,
+    sections: [
+      null_section(),
+      section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(4)?),
+      section(".data", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 8, bytes.zero(8)?),
+    ],
+    symbols: [
+      nothing(),
+      symbol("shared", abi.STB_GLOBAL, 0, 4, 4, shifted(2)),
+    ],
+    first_global: 1,
+    relocations: [[], [], []],
+  )
+  let image = link_fixture([caller, holder], request.Amd64, false, true)?
+  let rows = sections_of(image)
+  let symbols = symbols_of(image, rows)
+  let data = rows[section_index(rows, ".data")]
+  let relocs = relocs_of(image, rows[section_index(rows, ".rela.text")])
+  assert relocs.len() == 1
+  assert relocs[0].symbol == symbol_index(symbols, "shared")
+  assert symbols[relocs[0].symbol].value == data.address + 4
+  assert relocs[0].addend == -4
+}
+
+test folded_section_symbols_refer_to_the_leader {
+  let first = object.Object(
+    name: "a.o",
+    machine: request.Amd64,
+    sections: [
+      null_section(),
+      section(".text.f1", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, bytes.from_ints([1, 2, 3, 4]) ?? b""),
+      section(".gcc_except_table.f1", SHT_PROGBITS, abi.SHF_ALLOC, 4, b"\x07\x08\x09\x0a"),
+    ],
+    symbols: [
+      nothing(),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
+      symbol("f1", abi.STB_GLOBAL, 0, 0, 4, shifted(1)),
+    ],
+    first_global: 3,
+    relocations: [[], [rel(0, R_PC32, 2, -4)], []],
+  )
+  let second = object.Object(
+    name: "b.o",
+    machine: request.Amd64,
+    sections: [
+      null_section(),
+      section(".text.f2", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, bytes.from_ints([5, 6, 7, 8]) ?? b""),
+      section(".gcc_except_table.f2", SHT_PROGBITS, abi.SHF_ALLOC, 4, b"\x07\x08\x09\x0a"),
+    ],
+    symbols: [
+      nothing(),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
+      symbol("f2", abi.STB_GLOBAL, 0, 0, 4, shifted(1)),
+    ],
+    first_global: 3,
+    relocations: [[], [rel(0, R_PC32, 2, -4)], []],
+  )
+  let image = link_fixture([first, second], request.Amd64, false, true, icf_mode: request.IcfAll)?
+  let rows = sections_of(image)
+  let table = rows[section_index(rows, ".gcc_except_table.f1")]
+  let relocs = relocs_of(image, rows[section_index(rows, ".rela.text")])
+  assert relocs.len() == 2
+  assert relocs[0].symbol == table.index
+  assert relocs[1].symbol == table.index
+  assert relocs[0].addend == -4
+  assert relocs[1].addend == -4
+}
+
+test a_relocatable_output_with_strip_all_is_accepted {
+  let wanted = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Relocatable, strip: request.StripDebug)
   match link.refuse_unimplemented(wanted) {
     Ok(_) => assert 1 == 1
     Err(_) => assert false

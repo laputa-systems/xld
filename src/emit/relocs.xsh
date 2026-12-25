@@ -123,7 +123,7 @@ pure encode_chunk(resolution: plan.Resolution, layout: plan.Layout, spots: List[
 
 ## Adds a `.rela` section for each output section that has relocations, sized and filled for the finished layout, and
 ## builds the symbol table with section symbols that those relocations name.
-export pure prepare(resolution: plan.Resolution, layout: plan.Layout) -> Result[Prepared, failure.LinkError] {
+export pure prepare(resolution: plan.Resolution, layout: plan.Layout, discard_locals: Bool = true) -> Result[Prepared, failure.LinkError] {
   var shell: List[plan.Chunk] = []
   var targets: List[Int] = []
   var offset = layout.file_size
@@ -148,7 +148,7 @@ export pure prepare(resolution: plan.Resolution, layout: plan.Layout) -> Result[
     file_size: offset,
     positions: layout.positions,
   )
-  let emitted = symbols.build_emitted(resolution, extended, false)?
+  let emitted = symbols.build_emitted(resolution, extended, false, discard_locals)?
   let spots = spots_of(resolution, extended)
   var chunks = layout.chunks
   for index, target in targets {

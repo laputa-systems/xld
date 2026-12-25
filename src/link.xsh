@@ -68,7 +68,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
     Refusal(asked: dynamic and !relocated, option: kind_option(wanted.output_kind)),
-    Refusal(asked: relocated and wanted.strip != request.KeepAll, option: "-r with --strip-debug or --strip-all"),
     Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
     Refusal(asked: relocated and wanted.separate_debug_file != null, option: "-r with --separate-debug-file"),
     Refusal(asked: wanted.dynamic_linker != null, option: "--dynamic-linker"),
@@ -79,7 +78,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.retain_symbols_file != null, option: "--retain-symbols-file"),
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
-    Refusal(asked: !wanted.discard_locals, option: "--discard-none"),
+    Refusal(asked: !wanted.discard_locals and !wanted.emit_relocs, option: "--discard-none"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: wanted.init != null, option: "--init"),
     Refusal(asked: wanted.fini != null, option: "--fini"),
@@ -194,7 +193,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   if effective.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], map_lines: []))
+    let kept = if effective.strip == request.KeepAll { objects } else { discard.strip_debug(objects) }
+    return Ok(Built(image: relocatable.combine(kept, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], map_lines: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
@@ -240,7 +240,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, emit_relocs: effective.emit_relocs)?
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, emit_relocs: effective.emit_relocs, discard_locals: effective.discard_locals)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, map_lines: map_lines))
 }

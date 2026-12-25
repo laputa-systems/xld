@@ -68,13 +68,14 @@ pure chunk_contents(resolution: plan.Resolution, layout: plan.Layout, chunk: pla
 ## Builds the whole output file. entry is the address of the first instruction. strip leaves out .symtab and .strtab.
 ## pie makes the file ET_DYN, as a static or dynamic PIE and a shared library are. debug_file leaves out the program
 ## headers and writes symbols whose sections are not loaded with their offset in the section. compression squeezes
-## .debug_* sections. emit_relocs adds the `.rela` sections and the section symbols they name.
-export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, emit_relocs: Bool = false) -> Result[Bytes, failure.LinkError] {
+## .debug_* sections. emit_relocs adds the `.rela` sections and the section symbols they name; discard_locals is as in
+## src/emit/symbols.xsh.
+export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, emit_relocs: Bool = false, discard_locals: Bool = true) -> Result[Bytes, failure.LinkError] {
   var base_layout = layout
   var prepared: sections.Tables? = null
   if emit_relocs {
     if strip { return Err(failure.unsupported("--strip-all may not be used with --emit-relocs")) }
-    let ready = relocs.prepare(resolution, layout)?
+    let ready = relocs.prepare(resolution, layout, discard_locals)?
     base_layout = ready.layout
     prepared = ready.tables
   }
@@ -135,7 +136,7 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
   }
   let sized = {...base_layout, chunks: chunks}
   var tables: sections.Tables? = prepared
-  if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file)? }
+  if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file, discard_locals)? }
   let tail = sections.tail(sized, tables, cursor)?
   Ok(bytes.concat([file_header(machine, entry, segment_count, tail, pie)?] + parts + [tail.data]))
 }

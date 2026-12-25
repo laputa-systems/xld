@@ -81,7 +81,22 @@ type Collected = {locals: List[Entry], globals: List[Entry], local_position: Lis
 ## symbol at index i, followed by the locals and then the globals.
 export type Emitted = {tables: sections.Tables, index: List[List[Int]], weak: Map[Int]}
 
-pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool) -> Result[Collected, failure.LinkError] {
+pure mergeable_place(resolution: plan.Resolution, owner: Int, symbol: object.Symbol) -> Bool {
+  match symbol.place {
+    object.InSection(section) => resolution.objects[owner].sections[section].flags.word_and(abi.SHF_MERGE) != 0
+    object.InObject(other, section) => resolution.objects[other].sections[section].flags.word_and(abi.SHF_MERGE) != 0
+    else => false
+  }
+}
+
+pure skipped_local(resolution: plan.Resolution, owner: Int, symbol: object.Symbol, discard_locals: Bool) -> Bool {
+  if symbol.kind == abi.STT_SECTION or symbol.place is object.Undefined { return true }
+  if !symbol.name.starts_with(".L") { return false }
+  if discard_locals { return true }
+  mergeable_place(resolution, owner, symbol)
+}
+
+pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool, discard_locals: Bool) -> Result[Collected, failure.LinkError] {
   let shndx = sections.indices(resolution, layout)
   var locals: List[Entry] = []
   var globals: List[Entry] = []
@@ -91,7 +106,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
   for owner, unit in resolution.objects {
     for index, symbol in unit.symbols {
       if index < unit.first_global {
-        if symbol.kind == abi.STT_SECTION or symbol.name.starts_with(".L") or symbol.place is object.Undefined { continue }
+        if skipped_local(resolution, owner, symbol, discard_locals) { continue }
         let at = placement(resolution, layout, shndx, plan.Site(object: owner, symbol: index), in_file)?
         if at != null {
           local_position[owner][index] = locals.len()
@@ -130,19 +145,20 @@ pure encode_table(entries: List[Entry], first_global: Int) -> Result[sections.Ta
   Ok(sections.Tables(symtab: bytes.concat(parts), strtab: strings.data, first_global: first_global))
 }
 
-## Builds .symtab and .strtab from a resolved and laid-out link. Left out: section symbols, .L names, symbols of sections
-## that are not in the output, and every undefined symbol except a weak one that nothing defines. Global symbols with hidden
-## or internal visibility are written local, as the donor does.
-export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false) -> Result[sections.Tables, failure.LinkError] {
-  let gathered = collect_entries(resolution, layout, in_file)?
+## Builds .symtab and .strtab from a resolved and laid-out link. Left out: section symbols, .L names unless discard_locals is
+## false (and a .L name in a mergeable section is left out either way), symbols of sections that are not in the output,
+## and every undefined symbol except a weak one that nothing defines. Global symbols with hidden or internal visibility
+## are written local, as the donor does.
+export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false, discard_locals: Bool = true) -> Result[sections.Tables, failure.LinkError] {
+  let gathered = collect_entries(resolution, layout, in_file, discard_locals)?
   encode_table(gathered.locals + gathered.globals, 1 + gathered.locals.len())
 }
 
 ## Builds the symbol table of an output with --emit-relocs. Every section header, including .symtab, .strtab and
 ## .shstrtab, has a section symbol at its own index, so a relocation can name a section by its index; index and weak map
-## each input symbol to its entry, with 0 for a symbol that has none.
-export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false) -> Result[Emitted, failure.LinkError] {
-  let gathered = collect_entries(resolution, layout, in_file)?
+## each input symbol to its entry, with 0 for a symbol that has none. discard_locals is as in build.
+export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false, discard_locals: Bool = true) -> Result[Emitted, failure.LinkError] {
+  let gathered = collect_entries(resolution, layout, in_file, discard_locals)?
   var sections_entries: List[Entry] = []
   for position, chunk in layout.chunks {
     sections_entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, shndx: position + 1, value: chunk.address, size: 0)]
