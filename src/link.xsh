@@ -197,7 +197,10 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
   let assigned = scripts.defsyms(loaded.assignments)
-  let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
+  var effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
+  if effective.output_kind == request.Exec and effective.dynamic_linker == null and loaded.libraries.is_empty() and !effective.export_dynamic and effective.dynamic_list.is_empty() and !effective.dynamic_list_data {
+    effective = {...effective, output_kind: request.Static}
+  }
   let defined_names = defsym.names(effective)
   let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.Exec
   let referenced = defsym.references(effective) + effective.require_defined
