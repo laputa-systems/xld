@@ -127,6 +127,7 @@ test a_default_versioned_definition_carries_its_version {
   let lib = parse(library().data)?
   let foo = lib.symbols[0]
   assert foo.version == "V1"
+  assert foo.version_index == 2
   assert foo.default_version
   assert !foo.hidden
   assert foo.value == 16
@@ -140,6 +141,7 @@ test a_hidden_versioned_definition_is_not_the_default {
   let lib = parse(library().data)?
   let bar = lib.symbols[1]
   assert bar.version == "V2"
+  assert bar.version_index == 3
   assert bar.hidden
   assert !bar.default_version
   assert bar.kind == 1
@@ -158,6 +160,7 @@ test an_undefined_symbol_takes_its_required_version {
   let und = lib.symbols[3]
   assert und.undefined
   assert und.version == "GLIBC_2.2"
+  assert und.version_index == 4
   assert !und.default_version
   assert und.align == 1
   assert !und.writable
