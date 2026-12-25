@@ -9,7 +9,7 @@ use src.emit.strtab
 const HEADER_SIZE = 64
 const SYMBOL_SIZE = 24
 # Section indices from SHN_LORESERVE up are reserved, and the count must stay below them.
-const MOST_SECTIONS = 65279
+const MOST_SECTIONS = abi.MOST_OUTPUT_SECTIONS
 
 ## The symbol table and its strings, ready to write. first_global is the index of the first non-local symbol.
 export type Tables = {symtab: Bytes, strtab: Bytes, first_global: Int}

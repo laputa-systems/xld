@@ -190,6 +190,9 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let pie = relro.position_independent(kind)
   let base = placement.base_address(prepared, kind, page)?
   var chunks = gather(resolution.objects, pie, bind_now, prepared, prepared.section_order.is_empty(), policy.binary)?
+  if chunks.len() + 4 > abi.MOST_OUTPUT_SECTIONS {
+    return Err(failure.unsupported(f"too many output sections: {chunks.len() + 4}"))
+  }
   segs.check(chunks, policy)?
   if !prepared.section_order.is_empty() {
     let ordered = section_order.layout(resolution, chunks, machine, limits, kind, base, prepared, policy)?
