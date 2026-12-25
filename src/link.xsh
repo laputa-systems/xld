@@ -37,7 +37,7 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   let inputs = symbols.resolve(objects)?
   let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine)])?
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
-  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?)
+  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip_all)
 }
 
 ## Links and publishes the output. On failure the output path is untouched.
