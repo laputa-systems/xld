@@ -1,0 +1,183 @@
+use src.contracts.abi
+use src.contracts.failure
+use src.contracts.object
+use src.contracts.request
+use src.elf.names
+use src.elf.object as reader
+use tests.elf.build
+
+pure limits() -> request.Limits {
+  request.Limits()
+}
+
+pure parse(built: build.Built) -> Result[object.Object, failure.LinkError] {
+  reader.parse("t.o", built.data, limits())
+}
+
+pure replaced(spec: build.Spec, index: Int, section: build.Section) -> build.Spec {
+  {...spec, sections: [if at == index { section } else { spec.sections[at] } for at in range(spec.sections.len())]}
+}
+
+# The text of the failure, or "" when the object was accepted.
+pure refusal(built: build.Built) -> Str {
+  match parse(built) {
+    Ok(_) => ""
+    Err(failure.LinkError.Malformed {message, ..}) => message
+    Err(failure.LinkError.Unsupported {message, ..}) => message
+    Err(failure.LinkError.Limit {message, ..}) => message
+    Err(_) => "other failure"
+  }
+}
+
+pure refuses(built: build.Built, part: Str) -> Bool {
+  part in refusal(built)
+}
+
+test reads_the_sample_object {
+  let unit = parse(build.file(build.sample_spec(false)))?
+  assert unit.sections.len() == 8
+  assert unit.sections[1].name == ".text"
+  assert unit.sections[7].name == ".shstrtab"
+  assert unit.symbols.len() == 4
+  assert unit.symbols[2].name == "main"
+  assert unit.symbols[3].place is object.Undefined
+  assert unit.first_global == 2
+  assert unit.relocations[1] == [object.Relocation(offset: 4, kind: 4, symbol: 3, addend: -4)]
+}
+
+test reads_a_comdat_group {
+  let unit = parse(build.file(build.sample_spec(false)))?
+  assert unit.groups == [object.Group(signature: "main", comdat: true, members: [1, 2])]
+}
+
+test a_group_that_is_not_comdat_says_so {
+  let spec = build.sample_spec(false)
+  let plain = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, entry_size: 4, link: 5, info: 2, data: build.words([0, 1]))
+  let unit = parse(build.file(replaced(spec, 3, plain)))?
+  assert unit.groups == [object.Group(signature: "main", comdat: false, members: [1])]
+}
+
+test a_group_named_by_a_section_symbol_takes_the_section_name {
+  let spec = build.sample_spec(false)
+  let section_named = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, entry_size: 4, link: 5, info: 1, data: build.words([1, 1]))
+  let unit = parse(build.file(replaced(spec, 3, section_named)))?
+  assert unit.groups[0].signature == ".data"
+}
+
+test refuses_group_defects {
+  let spec = build.sample_spec(false)
+  let flags = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, link: 5, info: 2, data: build.words([2, 1]))
+  assert refusal(build.file(replaced(spec, 3, flags))) == "unsupported: t.o: section group flags 2"
+  let member = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, link: 5, info: 2, data: build.words([1, 99]))
+  assert refuses(build.file(replaced(spec, 3, member)), "names section 99")
+  let zero = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, link: 5, info: 2, data: build.words([1, 0]))
+  assert refuses(build.file(replaced(spec, 3, zero)), "names section 0")
+  let itself = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, link: 5, info: 2, data: build.words([1, 4]))
+  assert refuses(build.file(replaced(spec, 3, itself)), "names section 4")
+  let odd = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, link: 5, info: 2, data: b"\x01\x00\x00\x00\x01")
+  assert refuses(build.file(replaced(spec, 3, odd)), "has size 5")
+  let empty = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, link: 5, info: 2, data: b"")
+  assert refuses(build.file(replaced(spec, 3, empty)), "has size 0")
+  let symbol = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, link: 5, info: 9, data: build.words([1, 1]))
+  assert refuses(build.file(replaced(spec, 3, symbol)), "names symbol 9")
+  let table = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, link: 6, info: 2, data: build.words([1, 1]))
+  assert refuses(build.file(replaced(spec, 3, table)), "missing symbol table")
+  let unnamed = build.Section(name: b".group", kind: abi.SHT_GROUP, align: 4, link: 5, info: 0, data: build.words([1, 1]))
+  assert refuses(build.file(replaced(spec, 3, unnamed)), "has no signature")
+}
+
+test reads_extended_section_numbering {
+  let unit = parse(build.file(build.sample_spec(true)))?
+  assert unit.sections.len() == 9
+  assert unit.sections[8].name == ".shstrtab"
+  assert unit.sections[0].size == 0
+  assert unit.symbols[1].place == object.InSection(3)
+}
+
+test extended_numbering_makes_the_count_come_from_section_zero {
+  let spec = {...build.sample_spec(false), extended: true}
+  let unit = parse(build.file(spec))?
+  assert unit.sections.len() == 8
+  assert unit.sections[7].name == ".shstrtab"
+}
+
+test an_extended_symbol_needs_its_table {
+  let spec = build.sample_spec(true)
+  let without = {...spec, sections: spec.sections[0..6]}
+  assert refuses(build.file(without), "no SHT_SYMTAB_SHNDX")
+}
+
+test an_extended_table_must_fit_its_symbol_table {
+  let spec = build.sample_spec(true)
+  let short = build.Section(name: b".symtab_shndx", kind: abi.SHT_SYMTAB_SHNDX, align: 4, entry_size: 4, link: 5, data: build.words([0, 3]))
+  assert refuses(build.file(replaced(spec, 6, short)), "does not match")
+  let other = build.Section(name: b".symtab_shndx", kind: abi.SHT_SYMTAB_SHNDX, align: 4, entry_size: 4, link: 6, data: build.words([0, 3, 0, 0]))
+  assert refuses(build.file(replaced(spec, 6, other)), "another symbol table")
+  let missing = build.Section(name: b".symtab_shndx", kind: abi.SHT_SYMTAB_SHNDX, align: 4, entry_size: 4, link: 5, data: build.words([0, 99, 0, 0]))
+  assert refuses(build.file(replaced(spec, 6, missing)), "names extended section 99")
+  let zero = build.Section(name: b".symtab_shndx", kind: abi.SHT_SYMTAB_SHNDX, align: 4, entry_size: 4, link: 5, data: build.words([0, 0, 0, 0]))
+  assert refuses(build.file(replaced(spec, 6, zero)), "names extended section 0")
+}
+
+test sections_beyond_the_ordinary_range_are_numbered_by_the_extension {
+  let filler = build.Section(name: b".filler", kind: abi.SHT_NOBITS, flags: 3, size: 4)
+  let base = build.sample_spec(true)
+  # The section name table lands beyond 0xff00 and is only found through section 0's link.
+  let unit = parse(build.file({...base, sections: base.sections + [filler for _ in range(65540)]}))?
+  assert unit.sections.len() == 65549
+  assert unit.sections[65548].name == ".shstrtab"
+  assert unit.sections[65547].name == ".filler"
+  assert unit.sections[65547].size == 4
+}
+
+test refuses_a_count_over_the_limit_before_reading_the_table {
+  let built = build.file(build.sample_spec(true))
+  match reader.parse("t.o", built.data, request.Limits(sections: 4)) {
+    Err(failure.LinkError.Limit {limit, ..}) => assert limit == "sections"
+    else => assert false, "the section limit did not apply"
+  }
+}
+
+test a_symbol_in_the_reserved_range_is_refused {
+  let spec = build.sample_spec(false)
+  let symbols = bytes.concat([build.symbol(0, 0, 0, 0, 0), build.symbol(0, 3, 65300, 0, 0)])
+  let bad = build.Section(name: b".symtab", kind: abi.SHT_SYMTAB, align: 8, entry_size: 24, link: 6, info: 1, data: symbols)
+  assert refuses(build.file(replaced(spec, 4, bad)), "names section 65300")
+}
+
+test a_name_that_is_not_utf8_is_read_and_stays_distinct {
+  let table = build.strings([b"a\xffb", b"a\xef\x9f\xbfb"])
+  let symbols = bytes.concat([build.symbol(0, 0, 0, 0, 0), build.symbol(table.offsets[0], 17, 1, 0, 0), build.symbol(table.offsets[1], 17, 1, 0, 0), build.symbol(0, 16, 0, 0, 0)])
+  let spec = build.sample_spec(false)
+  let renamed = replaced(replaced(spec, 4, build.Section(name: b".symtab", kind: abi.SHT_SYMTAB, align: 8, entry_size: 24, link: 6, info: 1, data: symbols)), 5, build.Section(name: b".strtab", kind: abi.SHT_STRTAB, data: table.data))
+  let unit = parse(build.file(renamed))?
+  assert unit.symbols[1].name != unit.symbols[2].name
+  assert names.encode(unit.symbols[1].name) == b"a\xffb"
+  assert names.encode(unit.symbols[2].name) == b"a\xef\x9f\xbfb"
+}
+
+test a_section_name_that_is_not_utf8_is_read {
+  let spec = build.sample_spec(false)
+  let odd = build.Section(name: b".te\x80xt", kind: abi.SHT_PROGBITS, flags: 6, align: 16, data: b"\x90\x90\x90\x90\x90\x90\x90\x90")
+  let unit = parse(build.file(replaced(spec, 0, odd)))?
+  assert names.encode(unit.sections[1].name) == b".te\x80xt"
+}
+
+test refuses_what_it_cannot_read_by_name {
+  let spec = build.sample_spec(false)
+  let rel = build.Section(name: b".rel.text", kind: abi.SHT_REL, align: 8, entry_size: 16, link: 5, info: 1)
+  assert refusal(build.file(replaced(spec, 1, rel))) == "unsupported: t.o: relocations without addends"
+  let packed = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: b"x")
+  assert refusal(build.file(replaced(spec, 2, packed))) == "unsupported: t.o: compressed section .debug"
+  assert refusal(build.file({...spec, machine: 3})) == "unsupported: t.o: machine 3"
+}
+
+test refuses_broken_headers {
+  let built = build.file(build.sample_spec(false))
+  assert refuses(build.Built(data: built.data[..63], hot: []), "not an ELF file")
+  assert refuses(build.Built(data: bytes.concat([b"\x00", built.data[1..]]), hot: []), "not an ELF file")
+  assert refuses(build.Built(data: built.data[..built.data.len() - 1], hot: []), "lies outside the file")
+  let spec = build.sample_spec(false)
+  let tables = build.Section(name: b".symtab", kind: abi.SHT_SYMTAB, align: 8, entry_size: 24, link: 4, info: 2, data: b"")
+  assert refuses(build.file(replaced(spec, 4, tables)), "symbol string table")
+}
