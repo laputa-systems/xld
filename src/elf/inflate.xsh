@@ -182,7 +182,8 @@ export pure zlib(name: Str, data: Bytes, size: Int) -> Result[Bytes, failure.Lin
         position = far.position
         let distance = DISTANCE_BASE[far.value] + take(data, position, DISTANCE_EXTRA[far.value])
         position += DISTANCE_EXTRA[far.value]
-        if distance > out.len() or out.len() + length > size { return Err(failure.malformed(name, "a compressed block copies from outside the section")) }
+        if distance > out.len() { return Err(failure.malformed(name, "a compressed block copies from outside the section")) }
+        if out.len() + length > size { return Err(failure.malformed(name, "a compressed section is longer than it says")) }
         for _ in range(length) { out += [out[out.len() - distance]] }
       }
     }

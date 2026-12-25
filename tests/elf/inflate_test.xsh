@@ -30,7 +30,8 @@ test inflates_a_dynamic_block {
 test refuses_streams_that_lie {
   assert "truncated or too long" in said(inflate.zlib("t", STORED, 11))
   assert "shorter than it says" in said(inflate.zlib("t", STORED, 13))
-  assert "copies from outside" in said(inflate.zlib("t", FIXED, 5))
+  # A fixed block whose first code copies three bytes from one byte back.
+  assert "copies from outside" in said(inflate.zlib("t", b"\x78\x01\x03\x02\x00\x00\x00\x00\x00", 3))
   assert "longer than it says" in said(inflate.zlib("t", FIXED, 3))
   assert "not a zlib stream" in said(inflate.zlib("t", b"\x00\x00\x00\x00\x00\x00\x00", 1))
   assert "fails its checksum" in said(inflate.zlib("t", bytes.concat([STORED[..19], b"\x00\x00\x00\x00"]), 12))
