@@ -62,7 +62,7 @@ The campaign is running. main holds the judge, the lab for both processors, a li
 | Donor, static | 12 of 46 | 17 of 54 |
 | Donor, dynamic | 1 of 395 | 1 of 433 |
 
-The ladder rungs that need a dynamic output (50, 51 and 52) fail on both processors. `-pie`, `-shared` and `--dynamic-linker` stop most of the failing cases. No gate has been attempted; `static-gate` waits on `pack-archives`, which waits on `dynamic-pie`.
+The ladder rungs that need a dynamic output (50, 51 and 52) fail on both processors. `-pie`, `-shared` and `--dynamic-linker` stop most of the failing cases. No gate has been attempted. `static-gate` depends only on static packs: `conformance/packs.tsv` splits the archive cases into `pack-archives` (the two static `-pie -static` cases, needing only `inputs`) and `pack-archives-dynamic` (the eight dynamic-output archive cases, needing `dynamic-pie`); every case and denominator is unchanged.
 
 ### Resume here
 
