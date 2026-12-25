@@ -7,6 +7,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.linker.boundaries
 use src.linker.commons
+use src.linker.got
 
 pure shifted(symbol: object.Symbol, base: Int) -> object.Symbol {
   match symbol.place {
@@ -46,9 +47,12 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
 }
 
 ## The linker's object, given the names the inputs define.
-export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine) -> object.Object {
+## merged goes first: src/layout/merge.xsh numbers its sections from FIRST_SECTION.
+export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part) -> object.Object {
   join([
+    merged,
     commons.part(objects, sites),
     boundaries.part(objects, sites),
+    got.part(objects, sites, machine),
   ], machine)
 }

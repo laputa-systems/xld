@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the named cases with xld on every machine this host can judge and fails unless all of them pass.
-# Usage: cases.sh ladder/13-archive donor/whole-archive @pack-gc ...   (@UNIT means the donor cases packs.tsv gives UNIT)
+# Usage: cases.sh ladder/13-archive donor/whole-archive @pack-gc ...   
+# @UNIT means the donor cases packs.tsv gives UNIT. The single argument "recorded" means every recorded pass.
 set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -8,13 +9,17 @@ cd "$ROOT"
 [ "$#" -gt 0 ] || { echo "usage: cases.sh CASE..." >&2; exit 2; }
 mkdir -p .work/tmp
 : >.work/tmp/wanted
+if [ "$*" = recorded ]; then
+    awk -F '\t' '!/^#/ && NF { print $1 "\t" $2 }' conformance/passing.tsv >.work/tmp/wanted
+    set --
+fi
 for name in "$@"; do
     case "$name" in
         @*) awk -v want="${name#@}" -f dev/packs.awk conformance/packs.tsv conformance/cases.tsv ;;
         *) echo "$name" ;;
     esac
 done >.work/tmp/names
-[ -s .work/tmp/names ] || { echo "cases: nothing matches $*" >&2; exit 2; }
+[ -s .work/tmp/names ] || [ "$#" -eq 0 ] || { echo "cases: nothing matches $*" >&2; exit 2; }
 while read -r id; do
     awk -F '\t' -v id="$id" '$1 == id { print $1 "\t" $2; found = 1 } END { exit !found }' conformance/cases.tsv >>.work/tmp/wanted ||
         { echo "cases: no such case: $id" >&2; exit 2; }

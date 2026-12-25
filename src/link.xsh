@@ -8,7 +8,11 @@ use src.elf.object
 use src.emit.image
 use src.io.files
 use src.layout.arrange
+use src.layout.discard
+use src.layout.merge
 use src.linker.assemble
+use src.linker.got
+use src.resolve.comdat
 use src.resolve.symbols
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
@@ -27,17 +31,162 @@ pure entry_address(wanted: request.Request, resolution: plan.Resolution, layout:
   }
 }
 
+# One option a stage cannot honor yet: whether the request asks for it, and how the command line spells it.
+type Refusal = {asked: Bool, option: Str}
+
+pure kind_option(kind: request.OutputKind) -> Str {
+  match kind {
+    request.Static => "-static"
+    request.StaticPie => "-static -pie"
+    request.Pie => "-pie"
+    request.Shared => "-shared"
+    request.Relocatable => "-r"
+  }
+}
+
+## Refuses, by name, an option the request carries that no stage honors yet. An accepted option that does nothing is a defect.
+## The unit that implements a field deletes its line.
+export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failure.LinkError] {
+  let elsewhere = wanted.output_kind != request.Static
+  let refusals = [
+    Refusal(asked: elsewhere, option: kind_option(wanted.output_kind)),
+    Refusal(asked: wanted.dynamic_linker != null, option: "--dynamic-linker"),
+    Refusal(asked: wanted.soname != null, option: "--soname"),
+    Refusal(asked: !wanted.rpaths.is_empty(), option: "--rpath"),
+    Refusal(asked: !wanted.enable_new_dtags, option: "--disable-new-dtags"),
+    Refusal(asked: wanted.build_id != request.NoId, option: "--build-id"),
+    Refusal(asked: wanted.discard_all, option: "--discard-all"),
+    Refusal(asked: wanted.retain_symbols_file != null, option: "--retain-symbols-file"),
+    Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
+    Refusal(asked: !wanted.discard_locals, option: "--discard-none"),
+    Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
+    Refusal(asked: wanted.gc_sections, option: "--gc-sections"),
+    Refusal(asked: wanted.print_gc_sections != null, option: "--print-gc-sections"),
+    Refusal(asked: wanted.icf != request.IcfOff, option: "--icf"),
+    Refusal(asked: wanted.print_icf_sections != null, option: "--print-icf-sections"),
+    Refusal(asked: wanted.ignore_data_address_equality, option: "--ignore-data-address-equality"),
+    Refusal(asked: wanted.init != null, option: "--init"),
+    Refusal(asked: wanted.fini != null, option: "--fini"),
+    Refusal(asked: !wanted.undefined.is_empty(), option: "--undefined"),
+    Refusal(asked: !wanted.undefined_globs.is_empty(), option: "--undefined-glob"),
+    Refusal(asked: !wanted.require_defined.is_empty(), option: "--require-defined"),
+    Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
+    Refusal(asked: !wanted.wrap.is_empty(), option: "--wrap"),
+    Refusal(asked: !wanted.trace_symbols.is_empty(), option: "--trace-symbol"),
+    Refusal(asked: wanted.trace, option: "--trace"),
+    Refusal(asked: !wanted.defsyms.is_empty(), option: "--defsym"),
+    Refusal(asked: wanted.allow_multiple_definition, option: "--allow-multiple-definition"),
+    Refusal(asked: wanted.report_undefined == false, option: "--unresolved-symbols=ignore-all"),
+    Refusal(asked: !wanted.error_unresolved, option: "--warn-unresolved-symbols"),
+    Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
+    Refusal(asked: wanted.noinhibit_exec, option: "--noinhibit-exec"),
+    Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
+    Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
+    Refusal(asked: wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
+    Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
+    Refusal(asked: !wanted.dynamic_list.is_empty(), option: "--dynamic-list"),
+    Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
+    Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
+    Refusal(asked: !wanted.filters.is_empty(), option: "--filter"),
+    Refusal(asked: !wanted.auxiliaries.is_empty(), option: "--auxiliary"),
+    Refusal(asked: !wanted.audit.is_empty(), option: "--audit"),
+    Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
+    Refusal(asked: wanted.default_symver, option: "--default-symver"),
+    Refusal(asked: elsewhere and wanted.hash_style != null, option: "--hash-style"),
+    Refusal(asked: elsewhere and wanted.eh_frame_hdr != null, option: "--eh-frame-hdr"),
+    Refusal(asked: elsewhere and wanted.z_now != null, option: "-z now"),
+    Refusal(asked: elsewhere and wanted.z_relro != null, option: "-z relro"),
+    Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
+    Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
+    Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
+    Refusal(asked: wanted.undefined_version, option: "--undefined-version"),
+    Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
+    Refusal(asked: wanted.image_base != null, option: "--image-base"),
+    Refusal(asked: wanted.physical_image_base != null, option: "--physical-image-base"),
+    Refusal(asked: wanted.ttext_segment != null, option: "--Ttext-segment"),
+    Refusal(asked: !wanted.section_start.is_empty(), option: "--section-start"),
+    Refusal(asked: !wanted.section_align.is_empty(), option: "--section-align"),
+    Refusal(asked: !wanted.section_order.is_empty(), option: "--section-order"),
+    Refusal(asked: !wanted.discard_sections.is_empty(), option: "--discard-section"),
+    Refusal(asked: wanted.filler != null, option: "--filler"),
+    Refusal(asked: wanted.spare_dynamic_tags != 5, option: "--spare-dynamic-tags"),
+    Refusal(asked: wanted.spare_program_headers != 0, option: "--spare-program-headers"),
+    Refusal(asked: wanted.omagic, option: "--omagic"),
+    Refusal(asked: wanted.nmagic, option: "--nmagic"),
+    Refusal(asked: wanted.oformat_binary, option: "--oformat=binary"),
+    Refusal(asked: !wanted.rosegment, option: "--no-rosegment"),
+    Refusal(asked: wanted.execute_only, option: "--execute-only"),
+    Refusal(asked: wanted.zero_to_bss, option: "--zero-to-bss"),
+    Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
+    Refusal(asked: wanted.compress_debug_sections != request.DebugPlain, option: "--compress-debug-sections"),
+    Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
+    Refusal(asked: wanted.repro, option: "--repro"),
+    Refusal(asked: wanted.start_stop, option: "--start-stop"),
+    Refusal(asked: wanted.gdb_index, option: "--gdb-index"),
+    Refusal(asked: wanted.print_dependencies, option: "--print-dependencies"),
+    Refusal(asked: wanted.dependency_file != null, option: "--dependency-file"),
+    Refusal(asked: wanted.map != null, option: "--Map"),
+    Refusal(asked: wanted.separate_debug_file != null, option: "--separate-debug-file"),
+    Refusal(asked: wanted.directory != null, option: "-C"),
+    Refusal(asked: wanted.chroot != null, option: "--chroot"),
+    Refusal(asked: wanted.z_execstack, option: "-z execstack"),
+    Refusal(asked: wanted.z_execstack_if_needed, option: "-z execstack-if-needed"),
+    Refusal(asked: wanted.z_text, option: "-z text"),
+    Refusal(asked: wanted.z_origin, option: "-z origin"),
+    Refusal(asked: wanted.z_nodefaultlib, option: "-z nodefaultlib"),
+    Refusal(asked: wanted.z_global, option: "-z global"),
+    Refusal(asked: wanted.z_initfirst, option: "-z initfirst"),
+    Refusal(asked: wanted.z_interpose, option: "-z interpose"),
+    Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
+    Refusal(asked: !wanted.z_dlopen, option: "-z nodlopen"),
+    Refusal(asked: !wanted.z_dump, option: "-z nodump"),
+    Refusal(asked: !wanted.z_copyreloc, option: "-z nocopyreloc"),
+    Refusal(asked: wanted.z_keep_text_section_prefix, option: "-z keep-text-section-prefix"),
+    Refusal(asked: wanted.z_max_page_size != null, option: "-z max-page-size"),
+    Refusal(asked: wanted.z_separate_code != request.PagesOverlap, option: "-z separate-code"),
+    Refusal(asked: wanted.z_stack_size != 0, option: "-z stack-size"),
+    Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
+    Refusal(asked: !wanted.z_sectionheader, option: "-z nosectionheader"),
+    Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
+    Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
+    Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
+    Refusal(asked: wanted.z_ibt, option: "-z ibt"),
+    Refusal(asked: wanted.z_shstk, option: "-z shstk"),
+    Refusal(asked: wanted.z_force_bti, option: "-z force-bti"),
+    Refusal(asked: wanted.z_pac_plt, option: "-z pac-plt"),
+    Refusal(asked: wanted.z_gcs != request.GcsImplicit, option: "-z gcs"),
+    Refusal(asked: wanted.z_cet_report != request.ReportNone, option: "-z cet-report"),
+    Refusal(asked: (wanted.z_bti_report ?? request.ReportNone) != request.ReportNone, option: "-z bti-report"),
+    Refusal(asked: (wanted.z_gcs_report ?? request.ReportNone) != request.ReportNone, option: "-z gcs-report"),
+    Refusal(asked: (wanted.z_gcs_report_dynamic ?? request.ReportNone) != request.ReportNone, option: "-z gcs-report-dynamic"),
+    Refusal(asked: wanted.z_x86_64_isa_level != 0, option: "-z x86-64-v"),
+  ]
+  for refusal in refusals {
+    if refusal.asked { return Err(failure.unsupported(refusal.option)) }
+  }
+  Ok(())
+}
+
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
 export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
+  refuse_unimplemented(wanted)?
   let loaded = files.load(wanted)?
   if loaded.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   var objects: List[contract.Object] = []
-  for input in loaded { objects += [object.parse(input.name, input.data, wanted.limits)?] }
+  for input in loaded {
+    let parsed = object.parse(input.name, input.data, wanted.limits)?
+    objects += [parsed]
+  }
   let machine = machine_for(wanted, objects)?
+  objects = comdat.deduplicate(objects)
+  if wanted.strip != request.KeepAll { objects = discard.strip_debug(objects) }
+  let merged = merge.merge(objects)?
+  objects = merged.objects
   let inputs = symbols.resolve(objects)?
-  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine)])?
+  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part)])?
+  let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
-  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?)
+  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)
 }
 
 ## Links and publishes the output. On failure the output path is untouched.

@@ -5,13 +5,18 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.request
 use src.elf.fields
+use src.elf.names
 
 type Header = {name: Int, kind: Int, flags: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
+
+# The section count and the section name table index, after extended numbering.
+type Numbering = {count: Int, names_index: Int}
 
 const HEADER_SIZE = 64
 const SECTION_HEADER_SIZE = 64
 const SYMBOL_SIZE = 24
 const RELA_SIZE = 24
+const GRP_COMDAT = 1
 
 pure slice_of(name: Str, data: Bytes, offset: Int, size: Int, what: Str) -> Result[Bytes, failure.LinkError] {
   if offset < 0 or size < 0 or offset > data.len() or size > data.len() - offset {
@@ -21,14 +26,11 @@ pure slice_of(name: Str, data: Bytes, offset: Int, size: Int, what: Str) -> Resu
 }
 
 pure text_at(name: Str, table: Bytes, offset: Int) -> Result[Str, failure.LinkError] {
-  if offset >= table.len() and offset != 0 { return Err(failure.malformed(name, "a name lies outside its string table")) }
   if offset == 0 { return Ok("") }
+  if offset < 0 or offset >= table.len() { return Err(failure.malformed(name, "a name lies outside its string table")) }
   let end = table.find(b"\0", start: offset)
   if end == null { return Err(failure.malformed(name, "a name is not terminated")) }
-  match table[offset..end].utf8() {
-    Ok(text) => Ok(text)
-    Err(_) => Err(failure.unsupported(f"{name}: a name that is not UTF-8"))
-  }
+  Ok(names.decode(table[offset..end]))
 }
 
 pure header_at(name: Str, data: Bytes, at: Int) -> Result[Header, failure.LinkError] {
@@ -55,23 +57,39 @@ pure machine_of(name: Str, data: Bytes) -> Result[request.Machine, failure.LinkE
   Err(failure.unsupported(f"{name}: machine {machine}"))
 }
 
-pure read_symbols(name: Str, table: Bytes, strings: Bytes, section_count: Int) -> Result[List[object.Symbol], failure.LinkError] {
+# When e_shnum is 0 the count is the size of section 0, and when e_shstrndx is SHN_XINDEX the index is its link.
+pure numbering(name: Str, data: Bytes, table_offset: Int, limits: request.Limits) -> Result[Numbering, failure.LinkError] {
+  let count = fields.u16(name, data, 60)?
+  let names_index = fields.u16(name, data, 62)?
+  if count != 0 and names_index != abi.SHN_XINDEX { return Ok(Numbering(count: count, names_index: names_index)) }
+  if table_offset == 0 { return Err(failure.malformed(name, "the file has no section header table")) }
+  let first = header_at(name, slice_of(name, data, table_offset, SECTION_HEADER_SIZE, "the section header table")?, 0)?
+  let total = if count == 0 { first.size } else { count }
+  if total <= 0 { return Err(failure.malformed(name, "the section count is zero")) }
+  Ok(Numbering(count: total, names_index: if names_index == abi.SHN_XINDEX { first.link } else { names_index }))
+}
+
+pure read_symbols(name: Str, table: Bytes, strings: Bytes, section_count: Int, extended: Bytes?) -> Result[List[object.Symbol], failure.LinkError] {
   if table.len() % SYMBOL_SIZE != 0 { return Err(failure.malformed(name, "symbol table size is not a multiple of 24")) }
   var symbols: List[object.Symbol] = []
   for index in range(table.len() / SYMBOL_SIZE) {
     let at = index * SYMBOL_SIZE
     let info = table.byte_at(at + 4) ?? 0
     let section = fields.u16(name, table, at + 6)?
-    if section == abi.SHN_XINDEX { return Err(failure.unsupported(f"{name}: extended section indices")) }
-    let place = if section == abi.SHN_UNDEF {
-      object.Undefined
+    var place = object.InSection(section)
+    if section == abi.SHN_UNDEF {
+      place = object.Undefined
     } else if section == abi.SHN_ABS {
-      object.Absolute
+      place = object.Absolute
     } else if section == abi.SHN_COMMON {
-      object.Common
-    } else {
-      if section >= section_count { return Err(failure.malformed(name, f"symbol {index} names section {section}")) }
-      object.InSection(section)
+      place = object.Common
+    } else if section == abi.SHN_XINDEX {
+      if extended == null { return Err(failure.malformed(name, f"symbol {index} has an extended section index and the object has no SHT_SYMTAB_SHNDX")) }
+      let real = fields.u32(name, extended, index * 4)?
+      if real == 0 or real >= section_count { return Err(failure.malformed(name, f"symbol {index} names extended section {real}")) }
+      place = object.InSection(real)
+    } else if section >= abi.SHN_LORESERVE or section >= section_count {
+      return Err(failure.malformed(name, f"symbol {index} names section {section}"))
     }
     symbols += [object.Symbol(
       name: text_at(name, strings, fields.u32(name, table, at)?)?,
@@ -104,6 +122,29 @@ pure read_relocations(name: Str, table: Bytes, symbol_count: Int, target_size: I
   Ok(entries)
 }
 
+# The signature is the name of symbol info; a section symbol stands for the name of its section.
+pure read_group(name: Str, index: Int, sections: List[object.Section], symbols: List[object.Symbol], symbol_table: Int?) -> Result[object.Group, failure.LinkError] {
+  let section = sections[index]
+  if section.link != symbol_table { return Err(failure.malformed(name, f"group section {index} names a missing symbol table")) }
+  if section.size < 4 or section.size % 4 != 0 { return Err(failure.malformed(name, f"group section {index} has size {section.size}")) }
+  if section.info >= symbols.len() { return Err(failure.malformed(name, f"group section {index} names symbol {section.info}")) }
+  let flags = fields.u32(name, section.data, 0)?
+  if flags != 0 and flags != GRP_COMDAT { return Err(failure.unsupported(f"{name}: section group flags {flags}")) }
+  var members: List[Int] = []
+  for at in range(1, section.size / 4) {
+    let member = fields.u32(name, section.data, at * 4)?
+    if member == 0 or member >= sections.len() or member == index { return Err(failure.malformed(name, f"group section {index} names section {member}")) }
+    members += [member]
+  }
+  let symbol = symbols[section.info]
+  let signature = match symbol.place {
+    object.InSection(target) => if symbol.kind == abi.STT_SECTION { sections[target].name } else { symbol.name }
+    else => symbol.name
+  }
+  if signature == "" { return Err(failure.malformed(name, f"group section {index} has no signature")) }
+  Ok(object.Group(signature: signature, comdat: flags == GRP_COMDAT, members: members))
+}
+
 pure power_of_two(value: Int) -> Bool {
   value > 0 and value.word_and(value - 1) == 0
 }
@@ -112,58 +153,83 @@ pure power_of_two(value: Int) -> Bool {
 export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[object.Object, failure.LinkError] {
   let machine = machine_of(name, data)?
   let table_offset = fields.u64(name, data, 40)?
-  let count = fields.u16(name, data, 60)?
-  let names_index = fields.u16(name, data, 62)?
   if fields.u16(name, data, 58)? != SECTION_HEADER_SIZE { return Err(failure.malformed(name, "section header size is not 64")) }
-  if count == 0 or names_index == abi.SHN_XINDEX { return Err(failure.unsupported(f"{name}: extended section numbering")) }
+  let numbered = numbering(name, data, table_offset, limits)?
+  let count = numbered.count
   if count > limits.sections { return Err(failure.LinkError.Limit(limit: "sections", message: f"{name}: {count} sections")) }
-  if names_index >= count { return Err(failure.malformed(name, "the section name table index is out of range")) }
+  if numbered.names_index >= count { return Err(failure.malformed(name, "the section name table index is out of range")) }
   let table = slice_of(name, data, table_offset, count * SECTION_HEADER_SIZE, "the section header table")?
   let headers = [header_at(name, table, index * SECTION_HEADER_SIZE)? for index in range(count)]
-  let section_names = slice_of(name, data, headers[names_index].offset, headers[names_index].size, "the section name table")?
+  if headers[0].kind != abi.SHT_NULL { return Err(failure.malformed(name, "section 0 is not the null section")) }
+  let names_header = headers[numbered.names_index]
+  if numbered.names_index != 0 and names_header.kind != abi.SHT_STRTAB { return Err(failure.malformed(name, "the section name table is not a string table")) }
+  let section_names = slice_of(name, data, names_header.offset, names_header.size, "the section name table")?
 
-  var sections: List[object.Section] = []
-  var symbols: List[object.Symbol] = []
-  var first_global = 0
   var symbol_table: Int? = null
+  var extended_table: Int? = null
   for index, header in headers {
-    if header.size < 0 { return Err(failure.malformed(name, f"section {index} has a negative size")) }
-    if header.align != 0 and !power_of_two(header.align) { return Err(failure.malformed(name, f"section {index} has alignment {header.align}")) }
-    let contents = if header.kind == abi.SHT_NOBITS or header.kind == abi.SHT_NULL { b"" } else { slice_of(name, data, header.offset, header.size, f"section {index}")? }
-    let section_name = text_at(name, section_names, header.name)?
-    if header.kind == abi.SHT_GROUP { return Err(failure.unsupported(f"{name}: section groups")) }
-    if header.kind == abi.SHT_REL { return Err(failure.unsupported(f"{name}: relocations without addends")) }
-    if header.flags.word_and(abi.SHF_COMPRESSED) != 0 { return Err(failure.unsupported(f"{name}: compressed section {section_name}")) }
     if header.kind == abi.SHT_SYMTAB {
       if symbol_table != null { return Err(failure.malformed(name, "two symbol tables")) }
       symbol_table = index
-      if header.link >= count { return Err(failure.malformed(name, "the symbol string table index is out of range")) }
-      if header.size / SYMBOL_SIZE > limits.symbols { return Err(failure.LinkError.Limit(limit: "symbols", message: f"{name}: too many symbols")) }
-      let strings = slice_of(name, data, headers[header.link].offset, headers[header.link].size, "the symbol string table")?
-      symbols = read_symbols(name, contents, strings, count)?
-      first_global = header.info
-      if first_global > symbols.len() { return Err(failure.malformed(name, "the first global symbol is out of range")) }
     }
+    if header.kind == abi.SHT_SYMTAB_SHNDX {
+      if extended_table != null { return Err(failure.malformed(name, "two extended section index tables")) }
+      extended_table = index
+    }
+  }
+
+  var sections: List[object.Section] = []
+  for index, header in headers {
+    if header.size < 0 { return Err(failure.malformed(name, f"section {index} has a negative size")) }
+    if header.align != 0 and !power_of_two(header.align) { return Err(failure.malformed(name, f"section {index} has alignment {header.align}")) }
+    let section_name = text_at(name, section_names, header.name)?
+    if header.kind == abi.SHT_REL { return Err(failure.unsupported(f"{name}: relocations without addends")) }
+    if header.flags.word_and(abi.SHF_COMPRESSED) != 0 { return Err(failure.unsupported(f"{name}: compressed section {section_name}")) }
+    if header.kind == abi.SHT_SYMTAB and header.size / SYMBOL_SIZE > limits.symbols { return Err(failure.LinkError.Limit(limit: "symbols", message: f"{name}: too many symbols")) }
+    # Section 0 carries the extended counts, and nothing else of it is used.
+    let null_section = index == 0
+    let contents = if null_section or header.kind == abi.SHT_NOBITS or header.kind == abi.SHT_NULL { b"" } else { slice_of(name, data, header.offset, header.size, f"section {index}")? }
     sections += [object.Section(
       name: section_name,
       kind: header.kind,
       flags: header.flags,
       align: if header.align == 0 { 1 } else { header.align },
       entry_size: header.entry_size,
-      size: header.size,
-      link: header.link,
-      info: header.info,
+      size: if null_section { 0 } else { header.size },
+      link: if null_section { 0 } else { header.link },
+      info: if null_section { 0 } else { header.info },
       data: contents,
     )]
   }
 
+  var symbols: List[object.Symbol] = []
+  var first_global = 0
+  if symbol_table != null {
+    let symtab = sections[symbol_table]
+    if symtab.link == 0 or symtab.link >= count { return Err(failure.malformed(name, "the symbol string table index is out of range")) }
+    if sections[symtab.link].kind != abi.SHT_STRTAB { return Err(failure.malformed(name, "the symbol string table is not a string table")) }
+    var extended: Bytes? = null
+    if extended_table != null {
+      if sections[extended_table].link != symbol_table { return Err(failure.malformed(name, "the extended section index table names another symbol table")) }
+      if sections[extended_table].size != symtab.size / SYMBOL_SIZE * 4 { return Err(failure.malformed(name, "the extended section index table does not match the symbol table")) }
+      extended = sections[extended_table].data
+    }
+    symbols = read_symbols(name, symtab.data, sections[symtab.link].data, count, extended)?
+    first_global = symtab.info
+    if first_global > symbols.len() { return Err(failure.malformed(name, "the first global symbol is out of range")) }
+  } else if extended_table != null {
+    return Err(failure.malformed(name, "extended section indices without a symbol table"))
+  }
+
   var relocations: List[List[object.Relocation]] = [[] for _ in range(count)]
-  for section in sections {
+  var groups: List[object.Group] = []
+  for index, section in sections {
+    if section.kind == abi.SHT_GROUP { groups += [read_group(name, index, sections, symbols, symbol_table)?] }
     if section.kind != abi.SHT_RELA { continue }
     if section.info >= count { return Err(failure.malformed(name, "a relocation section names a missing section")) }
     if section.link != symbol_table { return Err(failure.malformed(name, "a relocation section names a missing symbol table")) }
     if section.size / RELA_SIZE > limits.relocations { return Err(failure.LinkError.Limit(limit: "relocations", message: f"{name}: too many relocations")) }
     relocations[section.info] = relocations[section.info] + read_relocations(name, section.data, symbols.len(), sections[section.info].size)?
   }
-  Ok(object.Object(name: name, machine: machine, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations))
+  Ok(object.Object(name: name, machine: machine, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations, groups: groups))
 }
