@@ -2,7 +2,7 @@ TOOLS := $(CURDIR)/.work/tools
 XSH := $(TOOLS)/xsh
 XSHT := $(TOOLS)/xsht
 CASES := conformance/cases.tsv conformance/passing.tsv
-.PHONY: setup check unit command cases score ratchet record controls status next brief claim land freeze vectors
+.PHONY: setup check unit command cases regress score ratchet record controls status next brief claim land freeze vectors
 
 setup:
 	sh dev/setup.sh
@@ -18,6 +18,8 @@ command:
 	@command=$$(sh dev/ledger.sh field "$(UNIT)" check) && echo "unit $(UNIT): $$command" && PATH="$(TOOLS):$$PATH" sh -c "$$command" && echo "unit $(UNIT): passed"
 cases:
 	sh dev/cases.sh $(ONLY)
+regress:
+	sh dev/cases.sh recorded
 score:
 	sh dev/score.sh
 ratchet: score
