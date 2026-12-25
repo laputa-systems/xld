@@ -9,6 +9,7 @@ use src.layout.initfini
 use src.layout.notes
 use src.layout.relro
 use src.layout.segments as segs
+use src.layout.thunk_layout
 use src.linker.buildid
 use src.linker.ehframe
 use src.linker.property
@@ -160,6 +161,8 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let base = if pie { 0 } else { IMAGE_BASE }
   if base % page != 0 { return Err(failure.LinkError.Usage(message: "-image-base must be a multiple of -max-page-size")) }
   var chunks = gather(resolution.objects, pie, bind_now, policy.binary)?
+  let thunked = thunk_layout.place(chunks, resolution, machine)?
+  chunks = thunked.chunks
   segs.check(chunks, policy)?
   var template_align = 0
   var first_thread_local = -1
@@ -306,7 +309,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     segments += [segs.stack(policy)]
     segments += segs.spares(policy)
   }
-  Ok(plan.Layout(chunks: chunks, segments: segments, addresses: addresses, file_size: offset, positions: positions))
+  Ok(plan.Layout(chunks: chunks, segments: segments, addresses: addresses, file_size: offset, positions: positions, thunks: thunk_layout.finish(thunked, chunks)?))
 }
 
 type Edges = {start: Int, end: Int}
