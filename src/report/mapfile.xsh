@@ -112,18 +112,22 @@ pure shstrtab_size(layout: plan.Layout, stripped: Bool) -> Int {
 }
 
 ## The lines of a map file, without line endings. stripped leaves .symtab and .strtab out, as the image does. rules
-## shapes the symbol table it sizes and whether section headers are listed.
-export pure lines(resolution: plan.Resolution, layout: plan.Layout, stripped: Bool, rules: symbols.Rules = symbols.Rules()) -> Result[List[Str], failure.LinkError] {
+## shapes the symbol table it sizes and whether section headers are listed. binary is a raw --oformat=binary output
+## with no ELF headers, symbol table or section headers.
+export pure lines(resolution: plan.Resolution, layout: plan.Layout, stripped: Bool, rules: symbols.Rules = symbols.Rules(), binary: Bool = false) -> Result[List[Str], failure.LinkError] {
   var out = [HEADER]
-  let loads = layout.segments |> where .kind == abi.PT_LOAD
-  let base = if loads.is_empty() { 0 } else { loads[0].address }
-  let phdr_size = PROGRAM_HEADER_SIZE * layout.segments.len()
-  out += [f"{address(base)}{field(ELF_HEADER_SIZE, 11)}{field(8, 6)} EHDR"]
-  out += [f"{address(base + ELF_HEADER_SIZE)}{field(phdr_size, 11)}{field(8, 6)} PHDR"]
+  if !binary {
+    let loads = layout.segments |> where .kind == abi.PT_LOAD
+    let base = if loads.is_empty() { 0 } else { loads[0].address }
+    let phdr_size = PROGRAM_HEADER_SIZE * layout.segments.len()
+    out += [f"{address(base)}{field(ELF_HEADER_SIZE, 11)}{field(8, 6)} EHDR"]
+    out += [f"{address(base + ELF_HEADER_SIZE)}{field(phdr_size, 11)}{field(8, 6)} PHDR"]
+  }
   for chunk in layout.chunks {
     out += [f"{address(chunk.address)}{field(chunk.size, 11)}{field(chunk.align, 6)} {chunk.name}"]
     out += piece_lines(resolution, layout, chunk)?
   }
+  if binary { return Ok(out) }
   var tables: sections.Tables? = null
   if !stripped { tables = symbols.build(resolution, layout, false, rules)? }
   let tail = sections.tail(layout, tables, layout.file_size, rules.headers)?

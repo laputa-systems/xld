@@ -541,7 +541,7 @@ pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
     if r.strip == request.StripAll { r.strip = request.StripDebug }
   }
   if r.separate_debug_file == "" { r.separate_debug_file = r.output + ".dbg" }
-  r.static_link = is_static
+  if r.oformat_binary { r.strip = request.StripAll }
   Ok(r)
 }
 

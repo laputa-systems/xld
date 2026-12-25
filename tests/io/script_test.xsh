@@ -181,8 +181,8 @@ test a_library_found_by_minus_l_may_be_a_script_like_glibcs_libc_so {
     write(dir / "lib/libc.a", ARCHIVE)
     write_text(dir / "lib/libc.so", "/* GNU ld script */\nOUTPUT_FORMAT(elf64-x86-64)\nGROUP ( /lib/libc.so.6 /lib/libc_nonshared.a  AS_NEEDED ( /lib/ld-linux-x86-64.so.2 ) )\n")
     let wanted = {...with_paths([request.Library("c")], [f"{dir}/lib"]), sysroot: f"{dir}"}
-    # A static link refuses the script's shared object by name...
-    assert failure_of(dir, {...wanted, static_link: true}) == "usage /lib/libc.so.6: attempted static link of a dynamic object"
+    # The script's shared object stays refused by name outside a static link...
+    assert failure_of(dir, wanted) == "unsupported shared object as input"
     # ...and `-static` takes libc.a instead of the script, so no shared object is read.
     let fixed = {...wanted, inputs: [request.State(request.StaticLinking(true)), request.Library("c")]}
     assert read(dir, fixed) == ["/lib/libc.a"]
@@ -197,7 +197,7 @@ test a_shared_object_in_as_needed_is_refused_all_the_same {
     write(dir / "libB.so", SHARED)
     write_text(dir / "libscript.a", f"GROUP(AS_NEEDED({dir}/libB.so))")
     let wanted = with_paths([request.Library("script")], [f"{dir}"])
-    assert failure_of(dir, {...wanted, static_link: true}) == "usage /libB.so: attempted static link of a dynamic object"
+    assert failure_of(dir, wanted) == "unsupported shared object as input"
     let fixed = {...wanted, inputs: [request.State(request.StaticLinking(true)), request.Library("script")]}
     assert failure_of(dir, fixed) == "usage /libB.so: attempted static link of a dynamic object"
   }
@@ -264,7 +264,7 @@ test a_shared_object_on_the_command_line_is_refused_by_name_and_a_truncated_obje
   tempdir dir {
     write(dir / "x.so", SHARED)
     write(dir / "t.o", b"\x7fELF\x02")
-    assert failure_of(dir, {...ask([request.File(f"{dir}/x.so")]), static_link: true}) == "usage /x.so: attempted static link of a dynamic object"
+    assert failure_of(dir, ask([request.File(f"{dir}/x.so")])) == "unsupported shared object as input"
     assert read(dir, ask([request.File(f"{dir}/t.o")])) == ["/t.o"]
   }
 }
@@ -309,16 +309,15 @@ test assignments_provides_and_version_blocks_are_kept_as_typed_values {
 test what_no_unit_applies_yet_is_refused_by_name_when_linking {
   tempdir dir {
     write(dir / "a.o", OBJECT)
-    for {name, text, feature} in [
-      {name: "provide", text: "PROVIDE(x = 1);", feature: "PROVIDE in a linker script"},
-      {name: "version", text: "VERSION { v { global: f; }; }", feature: "VERSION in a linker script"},
-    ] {
-      write_text(dir / f"{name}.ld", f"INPUT(a.o)\n{text}")
-      match inputs.load(ask([request.File(f"{dir}/{name}.ld")])) {
-        Ok(_) => assert false, f"{name} was read"
-        Err(failure.LinkError.Unsupported {feature: found, ..}) => assert found == feature
-        Err(other) => assert false, other.message
-      }
+    write_text(dir / "provide.ld", "INPUT(a.o)\nPROVIDE(x = 1);")
+    match inputs.load(ask([request.File(f"{dir}/provide.ld")])) {
+      Ok(items) => assert items.len() == 1
+      Err(problem) => assert false, problem.message
+    }
+    write_text(dir / "version.ld", "INPUT(a.o)\nVERSION { v { global: f; }; }")
+    match inputs.load(ask([request.File(f"{dir}/version.ld")])) {
+      Ok(items) => assert items.len() == 1
+      Err(other) => assert false, other.message
     }
   }
 }

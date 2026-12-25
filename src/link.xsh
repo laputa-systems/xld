@@ -17,15 +17,19 @@ use src.io.files
 use src.io.inputs
 use src.io.report
 use src.io.scripts
+use src.io.version_files
 use src.layout.arrange
 use src.layout.discard
 use src.layout.merge
+use src.layout.segments as segs
 use src.linker.assemble
 use src.linker.defsym
 use src.linker.dynamicout
 use src.linker.ehframe
 use src.linker.got
 use src.linker.property
+use src.linker.versioning
+use src.linker.provides
 use src.report.dependencies as report_dependencies
 use src.report.mapfile as report_map
 use src.report.trace as report_trace
@@ -35,8 +39,6 @@ use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
 use src.resolve.unresolved
-use src.version.assign
-use src.version.versions
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
   let first = objects[0].machine
@@ -70,8 +72,11 @@ pure kind_option(kind: request.OutputKind) -> Str {
 ## Refuses, by name, an option the request carries that no stage honors yet. An accepted option that does nothing is a defect.
 ## The unit that implements a field deletes its line.
 export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failure.LinkError] {
+  let elsewhere = wanted.output_kind != request.Static
   let static_link = wanted.output_kind == request.Static
   let static_pie = wanted.output_kind == request.StaticPie
+  # What only a dynamic output has: a static PIE has no dynamic symbols, so no hash table either.
+  let dynamic = elsewhere and !static_pie
   let dynamic_output = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
   let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
@@ -80,21 +85,17 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.output_kind != request.Shared and wanted.soname != null, option: "--soname"),
     Refusal(asked: !dynamic_output and !wanted.rpaths.is_empty(), option: "--rpath"),
     Refusal(asked: !dynamic_output and !wanted.enable_new_dtags, option: "--disable-new-dtags"),
-    Refusal(asked: (wanted.static_link or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
+    Refusal(asked: (wanted.output_kind == request.Static or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
-    Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
-    Refusal(asked: relocated and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
-    Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
     Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: !wanted.filters.is_empty(), option: "--filter"),
     Refusal(asked: !wanted.auxiliaries.is_empty(), option: "--auxiliary"),
     Refusal(asked: !wanted.audit.is_empty(), option: "--audit"),
     Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
-    Refusal(asked: wanted.default_symver, option: "--default-symver"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
     Refusal(asked: dynamic_output and wanted.z_relro == false, option: "-z norelro"),
@@ -103,7 +104,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
     Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
-    Refusal(asked: wanted.undefined_version, option: "--undefined-version"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
     Refusal(asked: wanted.image_base != null, option: "--image-base"),
     Refusal(asked: wanted.physical_image_base != null, option: "--physical-image-base"),
@@ -114,19 +114,11 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.discard_sections.is_empty(), option: "--discard-section"),
     Refusal(asked: wanted.filler != null, option: "--filler"),
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
-    Refusal(asked: wanted.spare_program_headers != 0, option: "--spare-program-headers"),
-    Refusal(asked: wanted.omagic, option: "--omagic"),
-    Refusal(asked: wanted.nmagic, option: "--nmagic"),
-    Refusal(asked: wanted.oformat_binary, option: "--oformat=binary"),
-    Refusal(asked: !wanted.rosegment, option: "--no-rosegment"),
-    Refusal(asked: wanted.execute_only, option: "--execute-only"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
     Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
-    Refusal(asked: wanted.z_execstack, option: "-z execstack"),
-    Refusal(asked: wanted.z_execstack_if_needed, option: "-z execstack-if-needed"),
     Refusal(asked: wanted.z_origin, option: "-z origin"),
     Refusal(asked: wanted.z_nodefaultlib, option: "-z nodefaultlib"),
     Refusal(asked: wanted.z_global, option: "-z global"),
@@ -137,9 +129,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.z_dump, option: "-z nodump"),
     Refusal(asked: !wanted.z_copyreloc, option: "-z nocopyreloc"),
     Refusal(asked: wanted.z_keep_text_section_prefix, option: "-z keep-text-section-prefix"),
-    Refusal(asked: wanted.z_max_page_size != null, option: "-z max-page-size"),
-    Refusal(asked: wanted.z_separate_code != request.PagesOverlap, option: "-z separate-code"),
-    Refusal(asked: wanted.z_stack_size != 0, option: "-z stack-size"),
     Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
@@ -158,26 +147,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     if refusal.asked { return Err(failure.unsupported(refusal.option)) }
   }
   Ok(())
-}
-
-# Reads the dynamic lists of the request in command-line order.
-proc dynamic_lists(wanted: request.Request) -> Result[List[assign.Listing], failure.LinkError] {
-  var listings: List[assign.Listing] = []
-  for entry in wanted.dynamic_list {
-    match entry {
-      request.DynamicFile(path) => {
-        let data = match fp"{path}".read_bytes() {
-          Ok(read) => read
-          Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}")) }
-        }
-        listings += [assign.Listing(source: path, patterns: versions.parse_dynamic_list(path, data.decode_lossy())?)]
-      }
-      request.DynamicPattern(text) => {
-        listings += [assign.Listing(source: "--export-dynamic-symbol", patterns: [versions.Pattern(text: text, cpp: false, seq: 0)])]
-      }
-    }
-  }
-  Ok(listings)
 }
 
 # The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, the lines `--print-gc-sections` reports, the groups `--print-icf-sections` reports, the warning lines a successful link reports, and the report lines the other options ask for.
@@ -206,7 +175,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var retained: List[Str]? = null
   if let path = wanted.retain_symbols_file { retained = read_retained(path)? }
   let loaded = inputs.load_all(wanted)?
-  inputs.refuse_unapplied(loaded)?
+  let version_sources = version_files.read(wanted, loaded.versions)?
   let sources = loaded.sources
   if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
@@ -215,8 +184,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let defined_names = defsym.names(effective)
   let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
   let exports_requested = effective.export_dynamic or !effective.dynamic_list.is_empty() or effective.dynamic_list_data
-  let dynamic_tables = dynamic_output or (effective.output_kind is request.Static and (!loaded.libraries.is_empty() or effective.dynamic_linker != null or exports_requested))
-  let dynamic_got = dynamic_output or (effective.output_kind is request.Static and (!loaded.libraries.is_empty() or effective.dynamic_linker != null))
+  let dynamic_tables = dynamic_output or (effective.output_kind is request.Static and exports_requested)
   let referenced = defsym.references(effective) + effective.require_defined
   let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
   var objects = selected.objects
@@ -237,7 +205,15 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var imports: Map[Bool] = {}
   if dynamic_tables { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
+  let chosen_provides = provides.choose(loaded.provides, objects, effective)
+  let provided = provides.part(chosen_provides)
+  let execstack_needed = segs.needs_executable_stack(objects)
+  let shaping = segs.for_request(effective, execstack_needed)
   var warnings: List[Str] = []
+  var errors: List[Str] = []
+  for message in segs.execstack_warnings(effective, objects) {
+    if effective.no_warnings { } else if effective.fatal_warnings { errors += [message] } else { warnings += [message] }
+  }
   let repeated = symbols.duplicates(objects)
   if !repeated.is_empty() and !effective.allow_multiple_definition {
     if effective.noinhibit_exec { warnings += repeated } else { return Err(failure.LinkError.Report(lines: repeated)) }
@@ -267,7 +243,6 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
   let properties = property.construct(framed.objects, machine, effective)
   objects = properties.objects
-  var errors: List[Str] = []
   for diagnostic in properties.diagnostics {
     if diagnostic.warning {
       if !effective.no_warnings {
@@ -279,9 +254,19 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
-  let dynamic_slots = got.slots(objects, machine, dynamic_got)
-  let lists = dynamic_lists(effective)?
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, lists)?
+  objects = symbols.merge_visibility(objects)
+  let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
+  if !applied.warnings.is_empty() {
+    if effective.no_warnings {
+      ()
+    } else if effective.fatal_warnings {
+      return Err(failure.LinkError.Report(lines: applied.warnings))
+    } else {
+      warnings += applied.warnings
+    }
+  }
+  let dynamic_slots = got.slots(objects, machine, dynamic_output)
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, applied, provided)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
@@ -291,10 +276,24 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
-  let plts = dynamicout.plt_sites(linker_object, objects.len())
-  let resolution = {...resolved, slots: dynamic_slots, imports: imports, plts: plts, output_kind: effective.output_kind, allow_undefined: tolerate}
+  let plts = if dynamic_tables { dynamicout.plt_sites(linker_object, objects.len()) } else { {} }
+  var resolution = {...resolved, slots: dynamic_slots, imports: imports, plts: plts, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized}
   let bind_now = effective.z_now ?? false
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping)?
+  if segs.has_rwx(layout.segments) {
+    let warn_rwx = effective.warn_rwx_segments ?? true
+    let message = f"{effective.output} has a LOAD segment with RWX permissions"
+    if warn_rwx {
+      if effective.error_rwx_segments {
+        if effective.noinhibit_exec { warnings += [message] } else { return Err(failure.LinkError.Report(lines: [message])) }
+      } else if !effective.no_warnings {
+        if effective.fatal_warnings { return Err(failure.LinkError.Report(lines: [message])) } else { warnings += [message] }
+      }
+    }
+  }
+  let provided_result = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
+  resolution = {...resolution, objects: provided_result.objects}
+  warnings += provided_result.warnings
   var gdb_index_bytes: Bytes? = null
   if effective.gdb_index {
     let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
@@ -313,7 +312,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
-  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll, rules)? } else { [] }
+  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll or effective.oformat_binary, rules, effective.oformat_binary)? } else { [] }
   let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }
   let dependency_lines = if effective.print_dependencies { report_dependencies.lines(resolution) } else { [] }
   let dependency_file_lines = if effective.dependency_file != null { report_dependencies.dependency_file(effective.output, loaded.opened) } else { [] }
@@ -321,7 +320,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules, gdb_index_bytes)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs)?
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, binary: effective.oformat_binary)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
 }
