@@ -273,6 +273,32 @@ pure encode_relative_move(kind: Int, before: Bytes, distance: Int) -> Result[Byt
   move_wide(before, distance, shift)
 }
 
+pure adrp_word(word: Int) -> Bool {
+  word.word_shr(24).word_and(159) == 144
+}
+
+pure ldr_word(word: Int) -> Bool {
+  word.word_shr(20).word_and(4092) == 3988
+}
+
+## The ADRP and ADD instructions that replace an ADRP+LDR pair loading a link-time constant address, or null for another pair.
+export pure relax_got_pair(adrp: Bytes, ldr: Bytes, target: Int, place: Int) -> Result[Bytes?, relocation.EncodeError] {
+  if adrp.len() < 4 or ldr.len() < 4 { return Ok(null) }
+  let high_word = bytes.unpack_le(adrp, width: 4) ?? 0
+  let low_word = bytes.unpack_le(ldr, width: 4) ?? 0
+  if !adrp_word(high_word) or !ldr_word(low_word) { return Ok(null) }
+  let register = high_word.word_and(31)
+  let rn = low_word.word_shr(5).word_and(31)
+  let rt = low_word.word_and(31)
+  if register != rn or rn != rt { return Ok(null) }
+  let pages = target.word_sar(12) - place.word_sar(12)
+  if !fits(pages, -1048576, 1048576) { return Err(out_of_range(pages, -1048576, 1048576)) }
+  let high = instruction(adrp, ADR_IMMEDIATE, pages.word_and(3).word_shl(29).word_or(pages.word_sar(2).word_and(524287).word_shl(5)))?
+  let add = 2432696320.word_or(register.word_shl(5)).word_or(register).word_or(target.word_and(4095).word_shl(10))
+  let low = instruction_word(add)?
+  Ok(bytes.concat([high, low]))
+}
+
 ## Computes the patched field. before holds the field's width(kind) bytes from the input section.
 export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> Result[Bytes, relocation.EncodeError] {
   let absolute = operands.symbol + operands.addend

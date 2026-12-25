@@ -16,7 +16,7 @@ export type Site = {object: Int, symbol: Int}
 ## imports names the global symbols a shared library supplies, so a reference to one is not undefined.
 ## output_kind tells relocation which output it is patching, so dynamic TLS keeps its dynamic form.
 ## allow_undefined lets a reference that nothing defines link, as `--nodefaultlib`-style policies ask.
-export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}, imports: Map[Bool] = {}, output_kind: request.OutputKind = request.Static, allow_undefined: Bool = false}
+export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}, imports: Map[Bool] = {}, output_kind: request.OutputKind = request.Static, allow_undefined: Bool = false, relax: Bool = true}
 
 ## One input section at an offset inside its output section.
 export type Piece = {object: Int, section: Int, offset: Int}
