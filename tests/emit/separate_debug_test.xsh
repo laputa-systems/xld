@@ -40,6 +40,24 @@ pure debug_object() -> object.Object {
   )
 }
 
+pure boundary_object() -> object.Object {
+  object.Object(
+    name: "b.o",
+    machine: request.Amd64,
+    sections: [
+      section("", abi.SHT_NULL, 0, b""),
+      section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, b"\x90\x90\x90\x90"),
+    ],
+    symbols: [
+      symbol("", abi.STB_LOCAL, object.Undefined, 0),
+      symbol("__ehdr_start", abi.STB_GLOBAL, object.ImageStart, 0),
+      symbol("_end", abi.STB_GLOBAL, object.ImageEnd, 0),
+    ],
+    first_global: 1,
+    relocations: [[], []],
+  )
+}
+
 pure buildid_object() -> object.Object {
   let note = buildid.part(request.Sha1).sections[0]
   object.Object(
@@ -135,6 +153,8 @@ test debuglink_names_the_debug_file_with_padding_and_checksum {
   assert separate_debug.link_size("exe.dbg") == 12
   assert separate_debug.link_size("a") == 8
   assert separate_debug.link_contents("exe.dbg", 1919611808)? == b"exe.dbg\0\xa0\xf3\x6a\x72"
+  assert separate_debug.link_size("dex.dbg") == 12
+  assert separate_debug.link_contents("dex.dbg", 334776358)? == b"dex.dbg\0\x26\x48\xf4\x13"
   assert separate_debug.link_contents("abc", 16909060)? == b"abc\0\x04\x03\x02\x01"
   assert separate_debug.link_contents("a", 1)? == b"a\0\0\0\x01\0\0\0"
   assert separate_debug.link_contents("", 0)? == b"\0\0\0\0\0\0\0\0"
@@ -184,6 +204,23 @@ test split_moves_debug_sections_and_symbols_to_the_debug_file {
   assert marker.value == 0
   let main_sym = symbol_named(split.debug, "main") ?? Sym(name: "", shndx: -1, value: -1)
   assert main_sym.shndx == index_of(debug_rows, ".text")
+  assert u(split.debug, 32, 8) == 0
+  assert u(split.debug, 56, 2) == 0
+  assert u(split.main, 32, 8) == 64
+  assert u(split.main, 56, 2) > 0
+  assert u(split.main, 24, 8) == u(split.debug, 24, 8)
+}
+
+test boundary_symbols_keep_the_main_files_values_in_the_debug_file {
+  let resolution = symbols.resolve([boundary_object()])?
+  let layout = arrange.arrange(resolution, request.Amd64, request.Limits())?
+  let split = separate_debug.split(resolution, layout, request.Amd64, 0, request.NoId, b"", false, false, "exe.dbg")?
+  let ehdr = symbol_named(split.debug, "__ehdr_start") ?? Sym(name: "", shndx: -1, value: -1)
+  let end = symbol_named(split.debug, "_end") ?? Sym(name: "", shndx: -1, value: -1)
+  assert ehdr.value == arrange.symbol_address(resolution, layout, plan.Site(object: 0, symbol: 1))?
+  assert end.value == arrange.symbol_address(resolution, layout, plan.Site(object: 0, symbol: 2))?
+  assert ehdr.value != end.value
+  assert ehdr.shndx == abi.SHN_ABS
 }
 
 test debug_file_shares_the_build_id_and_is_deterministic {

@@ -111,7 +111,7 @@ pure place_nobits(chunks: List[plan.Chunk]) -> List[plan.Chunk] {
 }
 
 ## The layout of the debug file: loaded sections become SHT_NOBITS placeholders, notes and debug sections keep their
-## contents. The debug file has no program headers, since nothing loads it.
+## contents. The segments stay so that boundary symbols keep the main file's values; the image leaves them out.
 export pure debug_file_layout(layout: plan.Layout) -> plan.Layout {
   var chunks: List[plan.Chunk] = []
   for chunk in layout.chunks {
@@ -122,7 +122,7 @@ export pure debug_file_layout(layout: plan.Layout) -> plan.Layout {
     }
   }
   let packed = repack_tail(layout, chunks)
-  {...packed, chunks: place_nobits(packed.chunks), segments: []}
+  {...packed, chunks: place_nobits(packed.chunks)}
 }
 
 pure write_chunk(image: Bytes, layout: plan.Layout, name: Str, data: Bytes) -> Result[Bytes, failure.LinkError] {
@@ -156,7 +156,7 @@ export pure split(resolution: plan.Resolution, layout: plan.Layout, machine: req
   let main_layout = with_debuglink(without_debug(layout), name)?
   let main_zero = image.image(resolution, main_layout, machine, entry, true, pie)?
   let main_stamped = digest.stamp(id, resolution, main_layout, main_zero, random)?
-  let debug_plain = image.image(resolution, debug_file_layout(layout), machine, entry, strip_all, pie, true)?
+  let debug_plain = image.image(resolution, debug_file_layout(layout), machine, entry, strip_all, pie, debug_file: true)?
   let debug = share_build_id(main_stamped, main_layout, debug_plain)?
   let contents = link_contents(name, hash.crc32(debug))?
   let main = write_chunk(main_stamped, main_layout, LINK_NAME, contents)?
