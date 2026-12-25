@@ -1,6 +1,7 @@
 ##! Joins every feature's Part into the linker's own object, which later stages place, relocate and write like any input.
 
 use src.contracts.abi
+use src.contracts.failure
 use src.contracts.linker
 use src.contracts.object
 use src.contracts.plan
@@ -8,6 +9,7 @@ use src.contracts.request
 use src.linker.boundaries
 use src.linker.commons
 use src.linker.got
+use src.linker.staticpie
 
 pure shifted(symbol: object.Symbol, base: Int) -> object.Symbol {
   match symbol.place {
@@ -48,11 +50,16 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
 
 ## The linker's object, given the names the inputs define.
 ## merged goes first: src/layout/merge.xsh numbers its sections from FIRST_SECTION.
-export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part) -> object.Object {
-  join([
+## A static PIE gets its dynamic relocations and dynamic section, which depend on what the other parts hold.
+export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, wanted: request.Request) -> Result[object.Object, failure.LinkError] {
+  var parts = [
     merged,
     commons.part(objects, sites),
     boundaries.part(objects, sites),
     got.part(objects, sites, machine),
-  ], machine)
+  ]
+  if wanted.output_kind == request.StaticPie {
+    parts += staticpie.parts(objects, join(parts, machine), sites, machine, wanted)?
+  }
+  Ok(join(parts, machine))
 }

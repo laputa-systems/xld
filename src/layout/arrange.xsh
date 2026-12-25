@@ -6,6 +6,7 @@ use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
 use src.layout.initfini
+use src.layout.relro
 
 const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
@@ -28,6 +29,7 @@ export pure align_up(value: Int, align: Int) -> Int {
 pure output_name(name: Str, kind: Int) -> Str {
   let array = initfini.output_name(name, kind)
   if array != null { return array }
+  if name == ".data.rel.ro" or name.starts_with(".data.rel.ro.") { return ".data.rel.ro" }
   for base in MERGED_NAMES {
     if name == base or name.starts_with(base + ".") { return base }
   }
@@ -41,17 +43,31 @@ pure rank(kind: Int, flags: Int) -> Int {
   if kind == abi.SHT_NOBITS { 3 } else { 2 }
 }
 
+# The tables the linker adds to a position-independent output: dynamic relocations and the dynamic section.
+pure linker_table(unit: object.Object, section: object.Section) -> Bool {
+  unit.name == "<linker>" and (section.kind == abi.SHT_RELA or section.kind == abi.SHT_DYNAMIC)
+}
+
 pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, failure.LinkError] {
-  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>") or section.kind == abi.SHT_SYMTAB or section.kind == abi.SHT_STRTAB or section.kind == abi.SHT_RELA { return Ok(false) }
+  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>") or section.kind == abi.SHT_SYMTAB or section.kind == abi.SHT_STRTAB or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
   if section.flags.word_and(abi.SHF_EXCLUDE) != 0 or section.name in DROPPED_NAMES { return Ok(false) }
   if section.flags.word_and(abi.SHF_ALLOC) == 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} that is not loaded")) }
   if section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: thread-local section {section.name}")) }
   if section.flags.word_and(abi.SHF_WRITE) != 0 and section.flags.word_and(abi.SHF_EXECINSTR) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} that is writable and executable")) }
-  if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and initfini.output_name(section.name, section.kind) == null and section.name != ".eh_frame" { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind}")) }
+  if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and !linker_table(unit, section) and initfini.output_name(section.name, section.kind) == null and section.name != ".eh_frame" { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind}")) }
   Ok(true)
 }
 
-pure gather(objects: List[object.Object]) -> Result[List[plan.Chunk], failure.LinkError] {
+# Within a rank, a position-independent output puts the dynamic relocations first and the RELRO region before other data.
+pure sort_key(chunk: plan.Chunk, pie: Bool) -> Int {
+  let section_rank = rank(chunk.kind, chunk.flags)
+  if !pie { return section_rank * 16 }
+  if section_rank == 0 { return relro.leading(chunk.name) }
+  if section_rank == 2 { return section_rank * 16 + relro.order(chunk.name) }
+  section_rank * 16
+}
+
+pure gather(objects: List[object.Object], pie: Bool) -> Result[List[plan.Chunk], failure.LinkError] {
   var chunks: List[plan.Chunk] = []
   var known: Map[Int] = {}
   for object_index, unit in objects {
@@ -62,7 +78,8 @@ pure gather(objects: List[object.Object]) -> Result[List[plan.Chunk], failure.Li
       let key = f"{section_rank} {name}"
       if key not in known {
         known[key] = chunks.len()
-        chunks += [plan.Chunk(name: name, kind: section.kind, flags: 0, align: 1, address: 0, offset: 0, size: 0, pieces: [])]
+        let entry_size = if linker_table(unit, section) { section.entry_size } else { 0 }
+        chunks += [plan.Chunk(name: name, kind: section.kind, flags: 0, align: 1, address: 0, offset: 0, size: 0, pieces: [], entry_size: entry_size)]
       }
       let at = known.get(key) ?? 0
       let offset = align_up(chunks[at].size, section.align)
@@ -74,7 +91,7 @@ pure gather(objects: List[object.Object]) -> Result[List[plan.Chunk], failure.Li
     }
   }
   let ordered = [initfini.ordered(chunk, objects) for chunk in chunks]
-  Ok(ordered |> sort-by { |chunk| rank(chunk.kind, chunk.flags) })
+  Ok(ordered |> sort-by { |chunk| sort_key(chunk, pie) })
 }
 
 pure segment_flags(section_rank: Int) -> Int {
@@ -83,21 +100,30 @@ pure segment_flags(section_rank: Int) -> Int {
   abi.PF_R + abi.PF_W
 }
 
-## Lays out a static executable. Segments with different permissions never share a page.
-export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits) -> Result[plan.Layout, failure.LinkError] {
+## Lays out an output. Segments with different permissions never share a page. A position-independent output has base
+## address 0, and its RELRO region (see src/layout/relro.xsh) comes first among the writable sections and ends on a page boundary.
+export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind) -> Result[plan.Layout, failure.LinkError] {
   let page = page_size(machine)
-  var chunks = gather(resolution.objects)?
+  let pie = relro.position_independent(kind)
+  let base = if pie { 0 } else { IMAGE_BASE }
+  var chunks = gather(resolution.objects, pie)?
   var ranks: List[Int] = [0]
   for chunk in chunks {
     let group = if rank(chunk.kind, chunk.flags) == 3 { 2 } else { rank(chunk.kind, chunk.flags) }
     if group not in ranks { ranks += [group] }
   }
-  let headers = HEADER_SIZE + PROGRAM_HEADER_SIZE * (ranks.len() + 1)
-  var segments: List[plan.Segment] = [plan.Segment(kind: abi.PT_LOAD, flags: abi.PF_R, offset: 0, address: IMAGE_BASE, file_size: headers, memory_size: headers, align: page)]
+  let has_dynamic = pie and (chunks |> any { |chunk| chunk.name == ".dynamic" })
+  let has_relro = pie and (chunks |> any { |chunk| rank(chunk.kind, chunk.flags) == 2 and relro.covers(chunk.name) })
+  let extra = (if pie { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 })
+  let headers = HEADER_SIZE + PROGRAM_HEADER_SIZE * (ranks.len() + 1 + extra)
+  var segments: List[plan.Segment] = [plan.Segment(kind: abi.PT_LOAD, flags: abi.PF_R, offset: 0, address: base, file_size: headers, memory_size: headers, align: page)]
   var addresses: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
   var offset = headers
-  var address = IMAGE_BASE + headers
+  var address = base + headers
   var current = 0
+  var relro_start: Int? = null
+  var relro_offset = 0
+  var relro_end: Int? = null
   for index in range(chunks.len()) {
     let chunk = chunks[index]
     let own_rank = rank(chunk.kind, chunk.flags)
@@ -109,8 +135,20 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       address = align_up(address, page) + offset % page
       segments += [plan.Segment(kind: abi.PT_LOAD, flags: segment_flags(group), offset: offset, address: address, file_size: 0, memory_size: 0, align: page)]
     }
+    let in_relro = pie and own_rank == 2 and relro.covers(chunk.name)
+    if relro_start != null and relro_end == null and !in_relro {
+      # The first section after the region starts on a new page, so the pages of the region can be protected alone.
+      let end = align_up(address, page)
+      if own_rank != 3 { offset += end - address }
+      address = end
+      relro_end = end
+    }
     let start = align_up(address, chunk.align)
     if own_rank != 3 { offset += start - address }
+    if in_relro and relro_start == null {
+      relro_start = start
+      relro_offset = offset
+    }
     address = start + chunk.size
     chunks[index].address = start
     chunks[index].offset = offset
@@ -120,6 +158,25 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     let last = segments.len() - 1
     segments[last].file_size = offset - segments[last].offset
     segments[last].memory_size = address - segments[last].address
+  }
+  if relro_start != null and relro_end == null {
+    # Nothing follows the region, so the segment grows to the page boundary.
+    address = align_up(address, page)
+    relro_end = address
+    let last = segments.len() - 1
+    segments[last].memory_size = address - segments[last].address
+  }
+  let dynamic = chunks |> where .name == ".dynamic"
+  if pie {
+    let table = PROGRAM_HEADER_SIZE * (ranks.len() + 1 + extra)
+    segments = [plan.Segment(kind: abi.PT_PHDR, flags: abi.PF_R, offset: HEADER_SIZE, address: base + HEADER_SIZE, file_size: table, memory_size: table, align: 8)] + segments
+  }
+  if !dynamic.is_empty() and pie {
+    segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: abi.PF_R + abi.PF_W, offset: dynamic[0].offset, address: dynamic[0].address, file_size: dynamic[0].size, memory_size: dynamic[0].size, align: 8)]
+  }
+  if relro_start != null and relro_end != null {
+    let size = relro_end - relro_start
+    segments += [plan.Segment(kind: abi.PT_GNU_RELRO, flags: abi.PF_R, offset: relro_offset, address: relro_start, file_size: size, memory_size: size, align: 1)]
   }
   segments += [plan.Segment(kind: abi.PT_GNU_STACK, flags: abi.PF_R + abi.PF_W, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 16)]
   Ok(plan.Layout(chunks: chunks, segments: segments, addresses: addresses, file_size: offset))
@@ -134,9 +191,16 @@ pure edges(layout: plan.Layout, name: Str) -> Result[Edges, failure.LinkError] {
   Ok(Edges(start: named[0].address, end: last.address + last.size))
 }
 
+# The segment that holds the file header: the first loadable one.
+pure image_start(layout: plan.Layout) -> plan.Segment {
+  let loads = layout.segments |> where .kind == abi.PT_LOAD
+  loads[0]
+}
+
 # The end of the last chunk that has every flag in required and, when contents is set, file contents. With none, the end of the headers.
 pure image_edge(layout: plan.Layout, required: Int, contents: Bool) -> Int {
-  var edge = layout.segments[0].address + layout.segments[0].memory_size
+  let headers = image_start(layout)
+  var edge = headers.address + headers.memory_size
   for chunk in layout.chunks {
     if chunk.flags.word_and(required) != required or (contents and chunk.kind == abi.SHT_NOBITS) { continue }
     if chunk.address + chunk.size > edge { edge = chunk.address + chunk.size }
@@ -169,7 +233,11 @@ export pure symbol_address(resolution: plan.Resolution, layout: plan.Layout, sit
     object.Common => Err(failure.unsupported(f"{unit.name}: common symbol {symbol.name} used as a definition"))
     object.ChunkStart(name) => Ok(edges(layout, name)?.start)
     object.ChunkEnd(name) => Ok(edges(layout, name)?.end)
-    object.ImageStart => Ok(layout.segments[0].address)
+    object.ChunkSize(name) => {
+      let found = edges(layout, name)?
+      Ok(found.end - found.start)
+    }
+    object.ImageStart => Ok(image_start(layout).address)
     object.ImageEnd => Ok(image_edge(layout, 0, false))
     object.TextEnd => Ok(image_edge(layout, abi.SHF_EXECINSTR, false))
     object.DataEnd => Ok(image_edge(layout, 0, true))

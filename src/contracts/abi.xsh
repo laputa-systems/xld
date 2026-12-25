@@ -10,6 +10,8 @@ export const SHT_SYMTAB = 2
 export const SHT_STRTAB = 3
 ## Relocations with addends.
 export const SHT_RELA = 4
+## Dynamic linking information.
+export const SHT_DYNAMIC = 6
 ## Notes.
 export const SHT_NOTE = 7
 ## Occupies no file space.
@@ -74,10 +76,16 @@ export const STT_GNU_IFUNC = 10
 
 ## Loadable segment.
 export const PT_LOAD = 1
+## Dynamic linking information.
+export const PT_DYNAMIC = 2
+## The program header table itself.
+export const PT_PHDR = 6
 ## Thread-local storage template.
 export const PT_TLS = 7
 ## Stack permissions.
 export const PT_GNU_STACK = 1685382481
+## Pages that become read-only once the program is relocated.
+export const PT_GNU_RELRO = 1685382482
 ## Executable segment.
 export const PF_X = 1
 ## Writable segment.
