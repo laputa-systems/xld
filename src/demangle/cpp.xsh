@@ -103,11 +103,9 @@ pure plain(text: Str) -> Ty { Ty(l: text, r: "", shape: Plain, pack: []) }
 
 pure show(ty: Ty) -> Str {
   match ty.shape {
-    Plain => ty.l + ty.r
-    Declarator => ty.l + ty.r
-    Returning => ty.l + ty.r
-    Pack => ty.l + ty.r
-    else => ty.l + " " + ty.r
+    Function => ty.l + " " + ty.r
+    Array => ty.l + " " + ty.r
+    else => ty.l + ty.r
   }
 }
 

@@ -731,8 +731,6 @@ pure const_body(st: Rs, tag: Str, in_value: Bool) -> Result[RP, RustError] {
   Err(invalid())
 }
 
-pure const_value(st: Rs) -> Result[RP, RustError] { read_const(st, true) }
-
 pure const_field(st: Rs) -> Result[RP, RustError] {
   let dis = optional_62(st, "s")?
   let name = ident(dis.st)?
