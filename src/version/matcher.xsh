@@ -84,6 +84,12 @@ pure best(rules: List[Rule], name: Str, rank: Int, found: Binding?) -> Best {
 ## of the name, or null when the name is not a mangled one; patterns of `extern "C++"` then read the name itself.
 export pure lookup(matcher: Matcher, name: Str, demangled: Str?) -> Binding? {
   if name in matcher.exact { return matcher.exact[name] }
+  lookup_wild(matcher, name, demangled)
+}
+
+## Like lookup, but exact names do not count. The donor looks exact names up by the interned name, which a
+## `foo@VERSION` definition does not have; it still matches wildcards and `*` by `foo`.
+export pure lookup_wild(matcher: Matcher, name: Str, demangled: Str?) -> Binding? {
   let first = best(matcher.plain, name, -1, null)
   let second = best(matcher.demangled, demangled ?? name, first.rank, first.found)
   if second.found != null { second.found } else { matcher.fallback }
@@ -111,6 +117,11 @@ export pure build_list(entries: List[versions.Pattern]) -> Result[Listed, failur
 ## True when a dynamic list names the symbol, by exact name, by wildcard, or by `extern "C++"` pattern on demangled.
 export pure listed(list: Listed, name: Str, demangled: Str?) -> Bool {
   if name in list.exact { return true }
+  listed_wild(list, name, demangled)
+}
+
+## Like listed, but exact names do not count (see lookup_wild).
+export pure listed_wild(list: Listed, name: Str, demangled: Str?) -> Bool {
   for glob in list.plain {
     if pattern.matches(glob, name) { return true }
   }
