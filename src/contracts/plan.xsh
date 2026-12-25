@@ -6,7 +6,9 @@ use src.contracts.object
 export type Site = {object: Int, symbol: Int}
 
 ## The result of symbol resolution. sites maps each global name that is defined to its definition.
-export type Resolution = {objects: List[object.Object], sites: Map[Site]}
+## slots numbers the symbols that have a global offset table slot, in order of first reference. src/linker/got.xsh
+## builds the keys: "g:" and the name for a global, "l:", the object's index, ":" and the index for a local symbol.
+export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}}
 
 ## One input section at an offset inside its output section.
 export type Piece = {object: Int, section: Int, offset: Int}

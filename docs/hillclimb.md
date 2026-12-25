@@ -8,7 +8,7 @@ For a worker with one unit. Coordinators read `coordinating.md`.
 2. Read `docs/architecture.md`, then the files the brief names. The donor's source is `.work/src/mold`: read how it does the thing before you write.
 3. Make the smallest change that turns something green. Run it, commit, repeat.
 4. `make unit UNIT=name` runs the native checks and the unit's own check. Done means it exits 0.
-5. `make ratchet` shows that no recorded case was lost.
+5. `make regress` runs only the recorded passes and fails if one is lost.
 6. `git fetch origin && git merge origin/main`, solve conflicts by keeping both sides' behavior, repeat steps 4 and 5, `sh dev/scope.sh name`, and push your branch `hill/name`.
 
 ## Commands
@@ -20,7 +20,7 @@ For a worker with one unit. Coordinators read `coordinating.md`.
 | `make cases ONLY="ladder/13-archive donor/whole-archive @pack-gc"` | named cases, or all of a pack |
 | `sh dev/lab.sh sh dev/lab/try.sh xld x86_64 tests/ladder/13-archive.sh` | one ladder rung, showing all output; `donor` in place of `xld` shows the right answer |
 | `sh dev/lab.sh sh` | a shell in the lab, with clang, llvm tools, `/opt/donor/mold`, `/opt/donor/tests`, `/opt/sysroot`; the repository is `/xld` |
-| `make score` | the whole score and what blocks the most cases |
+| `make score` | slow, for the coordinator: the whole score and what blocks the most cases |
 
 After `make cases` or `make score`, each case's full output is under `.work/cases.tsv.d/` or `.work/score.tsv.d/`.
 
