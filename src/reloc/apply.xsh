@@ -81,7 +81,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   let section = unit.sections[section_index]
   let entries = unit.relocations[section_index]
   if entries.is_empty() { return Ok(section.data) }
-  let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared
+  let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.Exec
   let loaded = layout.addresses[object_index][section_index]
   # A section that is in the file but not in memory has its offset in its output section as P.
   var base = loaded

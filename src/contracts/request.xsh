@@ -30,8 +30,8 @@ export enum Input {
   State(InputState),
 }
 
-## What the output is. Without `-static`, `-pie`, `-shared` or `-r`, objects alone link as `Static`.
-export enum OutputKind { Static, StaticPie, Pie, Shared, Relocatable }
+## What the output is. Without `-static`, `-pie`, `-shared` or `-r`, objects alone link as `Exec`.
+export enum OutputKind { Static, StaticPie, Exec, Pie, Shared, Relocatable }
 
 ## The note of a build id: none, a digest of the output, random bytes or fixed bytes.
 export enum BuildId { NoId, Md5, Sha1, Sha256, Uuid, Hex(Bytes) }

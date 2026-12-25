@@ -59,7 +59,7 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
 export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, properties: linker.Part, wanted: request.Request, libraries: List[inputs.DynamicInput] = [], slots: Map[Int] = {}) -> Result[object.Object, failure.LinkError] {
   let edges = boundaries.part(objects + [defsym.target_references(wanted.defsyms, machine)], sites)
   let aliases = defsym.part(objects, sites, edges.symbols, wanted.defsyms)?
-  let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
+  let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared or wanted.output_kind is request.Exec
   let parts = [
     merged,
     frames,

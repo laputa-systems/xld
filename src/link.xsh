@@ -59,6 +59,7 @@ pure kind_option(kind: request.OutputKind) -> Str {
   match kind {
     request.Static => "-static"
     request.StaticPie => "-static -pie"
+    request.Exec => "-no-pie"
     request.Pie => "-pie"
     request.Shared => "-shared"
     request.Relocatable => "-r"
@@ -73,7 +74,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   let static_pie = wanted.output_kind == request.StaticPie
   # What only a dynamic output has: a static PIE has no dynamic symbols, so no hash table either.
   let dynamic = elsewhere and !static_pie
-  let dynamic_output = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
+  let dynamic_output = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared or wanted.output_kind is request.Exec
   let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
     Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
@@ -140,7 +141,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: !wanted.z_dlopen, option: "-z nodlopen"),
     Refusal(asked: !wanted.z_dump, option: "-z nodump"),
-    Refusal(asked: !wanted.z_copyreloc, option: "-z nocopyreloc"),
     Refusal(asked: wanted.z_keep_text_section_prefix, option: "-z keep-text-section-prefix"),
     Refusal(asked: wanted.z_max_page_size != null, option: "-z max-page-size"),
     Refusal(asked: wanted.z_separate_code != request.PagesOverlap, option: "-z separate-code"),
@@ -199,7 +199,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let assigned = scripts.defsyms(loaded.assignments)
   let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
   let defined_names = defsym.names(effective)
-  let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
+  let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.Exec
   let referenced = defsym.references(effective) + effective.require_defined
   let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
   var objects = selected.objects
@@ -289,7 +289,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     )
     gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
   }
-  let pie = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
+  let pie = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.StaticPie
   let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)

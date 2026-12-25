@@ -500,8 +500,10 @@ pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
     r.output_kind = request.StaticPie
   } else if progress.pie {
     r.output_kind = request.Pie
-  } else {
+  } else if progress.is_static {
     r.output_kind = request.Static
+  } else {
+    r.output_kind = request.Exec
   }
   if r.retain_symbols_file != null {
     if r.strip == request.StripAll {
