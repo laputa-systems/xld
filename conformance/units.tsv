@@ -6,7 +6,7 @@ inputs	strong	options,archive-reader	pending	+src/,+tests/	sh dev/cases.sh ladde
 archive-reader	cheap	skeleton	landed	src/archive/,tests/archive/	xsht test tests/archive
 reloc-amd64	cheap	skeleton	landed	src/reloc/amd64.xsh,tests/reloc/amd64_test.xsh	xsh dev/vectors.xsh -- x86_64
 reloc-arm64	strong	skeleton	landed	src/reloc/arm64.xsh,tests/reloc/arm64_test.xsh	xsh dev/vectors.xsh -- aarch64
-reader	strong	skeleton	pending	src/elf/,tests/elf/,+src/contracts/,+src/link.xsh	xsht test tests/elf
+reader	strong	skeleton	landed	src/elf/,tests/elf/,+src/contracts/,+src/link.xsh	xsht test tests/elf
 comdat	cheap	reader	pending	+src/,+tests/	sh dev/cases.sh ladder/17-comdat
 symtab	strong	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
 boundary-symbols	cheap	skeleton	landed	+src/linker/,+src/layout/,+tests/,+src/contracts/,+src/link.xsh	sh dev/cases.sh ladder/19-linker-symbols ladder/20-init-array
@@ -14,7 +14,7 @@ got	strong	reloc-amd64,reloc-arm64	pending	+src/,+tests/	sh dev/cases.sh ladder/
 static-musl	strong	inputs,got,boundary-symbols,comdat	pending	+src/,+tests/	sh dev/cases.sh ladder/40-musl-hello
 tls-static	strong	got,options	pending	+src/,+tests/	sh dev/cases.sh ladder/41-musl-tls
 static-pie	strong	static-musl,options	pending	+src/,+tests/	sh dev/cases.sh ladder/42-musl-static-pie
-merge-strings	cheap	skeleton	pending	+src/,+tests/	sh dev/cases.sh ladder/23-merge-strings
+merge-strings	cheap	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/23-merge-strings
 gc	cheap	options	pending	+src/,+tests/	sh dev/cases.sh ladder/22-gc-sections
 debug	cheap	symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/25-debug
 eh-frame	strong	symtab,reader,options	pending	+src/,+tests/	sh dev/cases.sh ladder/26-eh-frame
@@ -23,7 +23,7 @@ defsym	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh ladder/28-defsym
 response-files	cheap	options	pending	src/cli/response.xsh,+src/main.xsh,+src/cli/,+src/io/,+tests/cli/	sh dev/cases.sh ladder/29-response-file
 build-id	cheap	options,symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/30-build-id
 tables	cheap	skeleton	landed	src/dynamic/hash.xsh,tests/dynamic/	xsht test tests/dynamic
-script-parser	strong	skeleton	pending	src/script/,tests/script/	xsht test tests/script
+script-parser	strong	skeleton	landed	src/script/,tests/script/	xsht test tests/script
 version-script-parser	cheap	skeleton	pending	src/version/,tests/version/	xsht test tests/version
 demangle	cheap	skeleton	pending	src/demangle/,tests/demangle/	xsht test tests/demangle
 thunks-plan	cheap	reloc-arm64	pending	src/layout/thunks.xsh,tests/layout/thunks_test.xsh	xsht test tests/layout/thunks_test.xsh

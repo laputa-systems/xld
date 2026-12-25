@@ -30,3 +30,5 @@ ladder/20-init-array	aarch64	native
 ladder/20-init-array	x86_64	emulated
 ladder/21-start-stop	aarch64	native
 ladder/21-start-stop	x86_64	emulated
+ladder/23-merge-strings	aarch64	native
+ladder/23-merge-strings	x86_64	emulated
