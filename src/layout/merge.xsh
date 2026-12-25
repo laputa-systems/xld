@@ -1,0 +1,257 @@
+##! Merges equal entries of mergeable sections (SHF_MERGE, with or without SHF_STRINGS) into sections of the linker's object.
+
+use src.contracts.abi
+use src.contracts.failure
+use src.contracts.linker
+use src.contracts.object
+use src.contracts.request
+
+## The input objects with their merged sections discarded, and the sections that replace them. part.sections[k] is
+## section FIRST_SECTION + k of the linker's object, which is objects[objects.len()]: join the part first.
+export type Merged = {objects: List[object.Object], part: linker.Part}
+
+## Where the part's first section lands in the linker's object, after its null section.
+export const FIRST_SECTION = 1
+
+# One merged output section: input sections with equal name, flags, type and entry size.
+type Group = {name: Str, kind: Int, flags: Int, entry_size: Int, align: Int, size: Int}
+
+# One merged input section: its group, where each entry starts, and which entry each one is.
+type Split = {group: Int, starts: List[Int], entries: List[Int]}
+
+# The offset of every entry in its group's section, and the sections themselves.
+type Laid = {offsets: List[Int], sections: List[object.Section]}
+
+type Entries = {
+  groups: List[Group],
+  splits: Map[Split],
+  data: List[Bytes],
+  group_of: List[Int],
+  align: List[Int],
+}
+
+# The distance from a PC-relative field's address to the end of the instruction, which the compiler folds into the
+# addend. It is subtracted before an entry is picked and added back afterwards. Kept here so as not to touch the
+# processor modules, which other units own.
+pure pc_bias(machine: request.Machine, kind: Int) -> Int {
+  match machine {
+    request.Amd64 => if kind in [2, 4, 9, 41, 42] { 4 } else { 0 }
+    request.Arm64 => 0
+  }
+}
+
+# Names as the donor groups them: GCC puts the symbol name in .rodata.str1.1 sections.
+pure group_name(section: object.Section) -> Str {
+  if !section.name.starts_with(".rodata.") { return section.name }
+  if section.flags.word_and(abi.SHF_STRINGS) != 0 { return f".rodata.str{section.entry_size}.{section.align}" }
+  f".rodata.cst{section.entry_size}"
+}
+
+pure is_candidate(unit: object.Object, index: Int) -> Bool {
+  let section = unit.sections[index]
+  if section.flags.word_and(abi.SHF_MERGE) == 0 or section.flags.word_and(abi.SHF_ALLOC) == 0 { return false }
+  if section.flags.word_and(abi.SHF_TLS) != 0 or section.kind != abi.SHT_PROGBITS { return false }
+  if section.entry_size <= 0 or section.size == 0 or section.data.len() != section.size { return false }
+  section.size % section.entry_size == 0 and unit.relocations[index].is_empty()
+}
+
+pure is_zero(data: Bytes, at: Int, width: Int) -> Bool {
+  for offset in range(width) {
+    if (data.byte_at(at + offset) ?? 1) != 0 { return false }
+  }
+  true
+}
+
+# Where each string starts, or nothing when the last one has no terminator.
+pure string_starts(data: Bytes, width: Int) -> List[Int]? {
+  var starts: List[Int] = []
+  var at = 0
+  while at < data.len() {
+    starts += [at]
+    if width == 1 {
+      let end = data.find(b"\0", start: at)
+      if end == null { return null }
+      at = end + 1
+    } else {
+      var end = at
+      while end < data.len() and !is_zero(data, end, width) { end += width }
+      if end >= data.len() { return null }
+      at = end + width
+    }
+  }
+  starts
+}
+
+pure entry_starts(section: object.Section) -> List[Int]? {
+  if section.flags.word_and(abi.SHF_STRINGS) != 0 { return string_starts(section.data, section.entry_size) }
+  [index * section.entry_size for index in range(section.size / section.entry_size)]
+}
+
+pure aligned(value: Int, align: Int) -> Int {
+  (value + align - 1) / align * align
+}
+
+pure zeros(count: Int) -> Result[Bytes, failure.LinkError] {
+  match bytes.zero(count) {
+    Ok(padding) => Ok(padding)
+    Err(_) => Err(failure.LinkError.Limit(limit: "output_bytes", message: f"cannot allocate {count} bytes"))
+  }
+}
+
+# Splits every mergeable section into entries and numbers the distinct ones in order of first appearance.
+pure collect(objects: List[object.Object]) -> Entries {
+  var groups: List[Group] = []
+  var group_ids: Map[Int] = {}
+  var splits: Map[Split] = {}
+  var entry_ids: Map[Int] = {}
+  var data: List[Bytes] = []
+  var group_of: List[Int] = []
+  var align: List[Int] = []
+  for object_index, unit in objects {
+    for index, section in unit.sections {
+      if !is_candidate(unit, index) { continue }
+      let starts = entry_starts(section) ?? []
+      if starts.is_empty() { continue }
+      let key = f"{section.flags} {section.kind} {section.entry_size} {group_name(section)}"
+      var group = group_ids.get(key) ?? -1
+      if group < 0 {
+        group = groups.len()
+        group_ids[key] = group
+        groups += [Group(name: group_name(section), kind: section.kind, flags: section.flags, entry_size: section.entry_size, align: 1, size: 0)]
+      }
+      var entries: List[Int] = []
+      for position, start in starts {
+        let stop = if position + 1 < starts.len() { starts[position + 1] } else { section.size }
+        let content = section.data.slice(start, length: stop - start)
+        let entry_key = f"{group} {content.hex()}"
+        var entry = entry_ids.get(entry_key) ?? -1
+        if entry < 0 {
+          entry = data.len()
+          entry_ids[entry_key] = entry
+          data += [content]
+          group_of += [group]
+          align += [section.align]
+        } else if section.align > align[entry] {
+          align[entry] = section.align
+        }
+        entries += [entry]
+      }
+      splits[f"{object_index} {index}"] = Split(group: group, starts: starts, entries: entries)
+    }
+  }
+  Entries(groups: groups, splits: splits, data: data, group_of: group_of, align: align)
+}
+
+pure lay_out(found: Entries) -> Result[Laid, failure.LinkError] {
+  var groups = found.groups
+  var offsets: List[Int] = []
+  var pieces: List[List[Bytes]] = [[] for _ in groups]
+  for entry, content in found.data {
+    let group = found.group_of[entry]
+    let before = groups[group].size
+    let at = aligned(before, found.align[entry])
+    if at > before { pieces[group] += [zeros(at - before)?] }
+    pieces[group] += [content]
+    offsets += [at]
+    groups[group].size = at + content.len()
+    if found.align[entry] > groups[group].align { groups[group].align = found.align[entry] }
+  }
+  var sections: List[object.Section] = []
+  for index, group in groups {
+    sections += [object.Section(name: group.name, kind: group.kind, flags: group.flags, align: group.align, entry_size: group.entry_size, size: group.size, link: 0, info: 0, data: bytes.concat(pieces[index]))]
+  }
+  Ok(Laid(offsets: offsets, sections: sections))
+}
+
+# The entry of split that contains value, or -1.
+pure locate(split: Split, size: Int, value: Int) -> Int {
+  if value < 0 or value >= size { return -1 }
+  var low = 0
+  var high = split.starts.len()
+  while high - low > 1 {
+    let middle = (low + high) / 2
+    if split.starts[middle] <= value { low = middle } else { high = middle }
+  }
+  low
+}
+
+pure refusal(unit: object.Object, what: Str) -> failure.LinkError {
+  failure.malformed(unit.name, what)
+}
+
+# Rewrites one object. A symbol in a merged section moves to its entry. A relocation against a section symbol picks
+# its entry by symbol value, addend and PC bias, then refers to a new section symbol of the merged section.
+pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries, offsets: List[Int]) -> Result[object.Object, failure.LinkError] {
+  var merged: List[Int] = []
+  var order: List[Int] = []
+  var fresh: Map[Int] = {}
+  for index in range(unit.sections.len()) {
+    if let Ok(split) = found.splits.get(f"{object_index} {index}") {
+      merged += [index]
+      if split.group not in order { order += [split.group] }
+    }
+  }
+  if merged.is_empty() { return Ok(unit) }
+  for position, group in order { fresh[f"{group}"] = unit.first_global + position }
+  let shift = order.len()
+
+  var moved: List[object.Symbol] = []
+  for symbol in unit.symbols {
+    if let object.InSection(index) = symbol.place {
+      if let Ok(split) = found.splits.get(f"{object_index} {index}") {
+        let entry = locate(split, unit.sections[index].size, symbol.value)
+        if entry < 0 { return Err(refusal(unit, f"symbol {symbol.name} lies outside section {unit.sections[index].name}")) }
+        let value = offsets[split.entries[entry]] + symbol.value - split.starts[entry]
+        moved += [{...symbol, value: value, place: object.InObject(owner, FIRST_SECTION + split.group)}]
+        continue
+      }
+    }
+    moved += [symbol]
+  }
+  var sections_symbols: List[object.Symbol] = []
+  for group in order {
+    sections_symbols += [object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(owner, FIRST_SECTION + group))]
+  }
+  let symbols = moved[..unit.first_global] + sections_symbols + moved[unit.first_global..]
+
+  var relocations: List[List[object.Relocation]] = []
+  for index, entries in unit.relocations {
+    var rewritten: List[object.Relocation] = []
+    for entry in entries {
+      let old = unit.symbols[entry.symbol]
+      let symbol = if entry.symbol >= unit.first_global { entry.symbol + shift } else { entry.symbol }
+      if old.kind == abi.STT_SECTION {
+        if let object.InSection(target) = old.place {
+          if let Ok(split) = found.splits.get(f"{object_index} {target}") {
+            let bias = pc_bias(unit.machine, entry.kind)
+            let wanted = old.value + entry.addend + bias
+            let found_entry = locate(split, unit.sections[target].size, wanted)
+            if found_entry < 0 { return Err(refusal(unit, f"a relocation in {unit.sections[index].name} lies outside section {unit.sections[target].name}")) }
+            let start = offsets[split.entries[found_entry]]
+            rewritten += [{...entry, symbol: fresh[f"{split.group}"], addend: start + wanted - split.starts[found_entry] - bias}]
+            continue
+          }
+        }
+      }
+      rewritten += [{...entry, symbol: symbol}]
+    }
+    relocations += [rewritten]
+  }
+
+  var sections = unit.sections
+  for index in merged {
+    sections[index] = {...sections[index], kind: abi.SHT_NULL, size: 0, data: b""}
+  }
+  Ok(object.Object(name: unit.name, machine: unit.machine, sections: sections, symbols: symbols, first_global: unit.first_global + shift, relocations: relocations))
+}
+
+## Merges the equal entries of mergeable sections across all objects, keeping the first of each in input order.
+## A section is left alone when it has relocations, is not loaded, or does not split into whole entries.
+export pure merge(objects: List[object.Object]) -> Result[Merged, failure.LinkError] {
+  let found = collect(objects)
+  if found.groups.is_empty() { return Ok(Merged(objects: objects, part: linker.Part(sections: [], symbols: [], relocations: []))) }
+  let laid = lay_out(found)?
+  var rewritten: List[object.Object] = []
+  for index, unit in objects { rewritten += [rewrite(unit, index, objects.len(), found, laid.offsets)?] }
+  Ok(Merged(objects: rewritten, part: linker.Part(sections: laid.sections, symbols: [], relocations: [[] for _ in laid.sections])))
+}
