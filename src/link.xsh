@@ -35,6 +35,8 @@ use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
 use src.resolve.unresolved
+use src.version.assign
+use src.version.versions
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
   let first = objects[0].machine
@@ -89,10 +91,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
     Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
-    Refusal(asked: dynamic and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
+    Refusal(asked: relocated and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
     Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
-    Refusal(asked: !wanted.dynamic_list.is_empty(), option: "--dynamic-list"),
-    Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: !wanted.filters.is_empty(), option: "--filter"),
     Refusal(asked: !wanted.auxiliaries.is_empty(), option: "--auxiliary"),
@@ -162,6 +162,26 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     if refusal.asked { return Err(failure.unsupported(refusal.option)) }
   }
   Ok(())
+}
+
+# Reads the dynamic lists of the request in command-line order.
+proc dynamic_lists(wanted: request.Request) -> Result[List[assign.Listing], failure.LinkError] {
+  var listings: List[assign.Listing] = []
+  for entry in wanted.dynamic_list {
+    match entry {
+      request.DynamicFile(path) => {
+        let data = match fp"{path}".read_bytes() {
+          Ok(read) => read
+          Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}")) }
+        }
+        listings += [assign.Listing(source: path, patterns: versions.parse_dynamic_list(path, data.decode_lossy())?)]
+      }
+      request.DynamicPattern(text) => {
+        listings += [assign.Listing(source: "--export-dynamic-symbol", patterns: [versions.Pattern(text: text, cpp: false, seq: 0)])]
+      }
+    }
+  }
+  Ok(listings)
 }
 
 # The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, the lines `--print-gc-sections` reports, the groups `--print-icf-sections` reports, the warning lines a successful link reports, and the report lines the other options ask for.
@@ -261,7 +281,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots)?
+  let lists = dynamic_lists(effective)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, lists)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
@@ -271,7 +292,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
-  let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
+  let plts = dynamicout.plt_sites(linker_object, objects.len())
+  let resolution = {...resolved, slots: dynamic_slots, imports: imports, plts: plts, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
   var gdb_index_bytes: Bytes? = null

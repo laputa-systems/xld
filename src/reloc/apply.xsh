@@ -24,6 +24,13 @@ pure field_width(machine: request.Machine, kind: Int) -> Int? {
   }
 }
 
+pure call_through_plt(machine: request.Machine, kind: Int) -> Bool {
+  match machine {
+    request.Amd64 => amd64.call_through_plt(kind)
+    request.Arm64 => arm64.call_through_plt(kind)
+  }
+}
+
 pure encoded(machine: request.Machine, kind: Int, before: Bytes, operands: relocation.Operands) -> Result[Bytes, relocation.EncodeError] {
   match machine {
     request.Amd64 => amd64.encode(kind, before, operands)
@@ -72,12 +79,16 @@ pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, objec
 # The operand S: the symbol's address, its slot's address, the table's, the symbol's distance from the table, or its
 # distance from the thread pointer or the block's start.
 pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
-  let meaning = got.reference(resolution.objects[object_index].machine, entry.kind)
+  let unit = resolution.objects[object_index]
+  let meaning = got.reference(unit.machine, entry.kind)
   if meaning is relocation.GotBase { return got.base(resolution, layout) }
   if meaning is relocation.TpOffset { return Ok(thread_local_target(resolution, layout, object_index, entry)? - frame(resolution, layout, object_index)?.thread_pointer) }
   if meaning is relocation.DtpOffset { return Ok(thread_local_target(resolution, layout, object_index, entry)? - frame(resolution, layout, object_index)?.block_start) }
   if meaning is relocation.Descriptor { return got.descriptor_address(resolution, layout, object_index, entry.symbol) }
   if meaning is relocation.ModuleSlot { return got.module_slot_address(resolution, layout, object_index, entry.symbol) }
+  if entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() and call_through_plt(unit.machine, entry.kind) {
+    if let Ok(site) = resolution.plts.get(unit.symbols[entry.symbol].name) { return arrange.symbol_address(resolution, layout, site) }
+  }
   let site = symbols.definition(resolution, object_index, entry.symbol)?
   if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
   if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, entry.symbol) }

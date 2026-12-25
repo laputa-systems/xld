@@ -10,10 +10,11 @@ use src.linker.boundaries
 use src.linker.buildid
 use src.linker.commons
 use src.linker.defsym
+use src.io.inputs
 use src.linker.dynamicout
 use src.linker.got
 use src.linker.staticpie
-use src.io.inputs
+use src.version.assign
 
 pure shifted(symbol: object.Symbol, base: Int) -> object.Symbol {
   match symbol.place {
@@ -56,7 +57,7 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
 ## under their names. A static PIE also gets its dynamic relocations and dynamic section, which depend on what the other
 ## parts hold, so they are made from a first join of those.
 ## merged goes first: src/layout/merge.xsh numbers its sections from FIRST_SECTION.
-export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, properties: linker.Part, wanted: request.Request, libraries: List[inputs.DynamicInput] = [], slots: Map[Int] = {}) -> Result[object.Object, failure.LinkError] {
+export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, properties: linker.Part, wanted: request.Request, libraries: List[inputs.DynamicInput] = [], slots: Map[Int] = {}, lists: List[assign.Listing] = []) -> Result[object.Object, failure.LinkError] {
   let edges = boundaries.part(objects + [defsym.target_references(wanted.defsyms, machine)], sites, wanted.start_stop, wanted.z_start_stop_visibility_protected)
   let aliases = defsym.part(objects, sites, edges.symbols, wanted.defsyms)?
   let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
@@ -73,5 +74,5 @@ export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], m
   if wanted.output_kind == request.StaticPie { return Ok(join(parts + staticpie.parts(objects, join(parts, machine), sites, machine, wanted)?, machine)) }
   if !dynamic { return Ok(join(parts, machine)) }
   let base = join(parts, machine)
-  Ok(join(parts + dynamicout.parts(objects, base, sites, machine, wanted, libraries, slots)?, machine))
+  Ok(join(parts + dynamicout.parts(objects, base, sites, machine, wanted, libraries, slots, lists)?, machine))
 }

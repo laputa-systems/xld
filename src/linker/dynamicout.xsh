@@ -8,6 +8,7 @@ use src.contracts.object
 use src.contracts.plan
 use src.contracts.relocation
 use src.contracts.request
+use src.demangle.demangle
 use src.dynamic.hash as hashes
 use src.dynamic.plt as pltcode
 use src.elf.shared as elfshared
@@ -19,6 +20,9 @@ use src.linker.got
 use src.reloc.amd64
 use src.reloc.arm64
 use src.reloc.pie as relocpie
+use src.version.assign
+use src.version.matcher
+use src.version.versions
 
 const STV_INTERNAL = 1
 const STV_HIDDEN = 2
@@ -61,37 +65,157 @@ export pure external_names(objects: List[object.Object], libraries: List[inputs.
   names
 }
 
-pure preemptible(symbol: object.Symbol) -> Bool {
-  let globally_visible = symbol.visibility == 0 or symbol.visibility == STV_PROTECTED
-  (symbol.bind == abi.STB_GLOBAL or symbol.bind == abi.STB_WEAK) and globally_visible
+type Export = {name: Str, symbol: object.Symbol, visibility: Int}
+
+const STT_GNU_IFUNC = 10
+
+## Whether a symbol kind is a function for -Bsymbolic-functions and --dynamic-list-data.
+export pure is_func_kind(kind: Int) -> Bool {
+  kind == STT_FUNC or kind == STT_GNU_IFUNC
 }
 
-type Export = {name: Str, symbol: object.Symbol}
+pure canonical_visibility(vis: Int) -> Int {
+  if vis == STV_INTERNAL { STV_HIDDEN } else { vis }
+}
 
-pure exports_of(objects: List[object.Object], sites: Map[plan.Site], base: object.Object) -> List[Export] {
-  var result: List[Export] = []
+const STB_GNU_UNIQUE = 10
+
+pure is_global_bind(bind: Int) -> Bool {
+  bind == abi.STB_GLOBAL or bind == abi.STB_WEAK or bind == STB_GNU_UNIQUE
+}
+
+pure visibility_rank(vis: Int) -> Int {
+  if vis == STV_PROTECTED { 2 } else if vis == STV_HIDDEN { 1 } else { 3 }
+}
+
+pure merged_visibility(objects: List[object.Object], base: object.Object) -> Map[Int] {
+  var result: Map[Int] = {}
+  for unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      let vis = canonical_visibility(symbol.visibility)
+      let known = result.get(symbol.name) ?? -1
+      if known < 0 or visibility_rank(vis) < visibility_rank(canonical_visibility(known)) { result[symbol.name] = vis }
+    }
+  }
+  for index in range(base.first_global, base.symbols.len()) {
+    let symbol = base.symbols[index]
+    if symbol.name == "" { continue }
+    let vis = canonical_visibility(symbol.visibility)
+    let known = result.get(symbol.name) ?? -1
+    if known < 0 or visibility_rank(vis) < visibility_rank(canonical_visibility(known)) { result[symbol.name] = vis }
+  }
+  result
+}
+
+pure visibility_of(map: Map[Int], name: Str) -> Int {
+  map.get(name) ?? 0
+}
+
+pure referenced_by_shared(libraries: List[inputs.DynamicInput]) -> Map[Bool] {
+  var names: Map[Bool] = {}
+  for input in libraries {
+    for symbol in input.library.symbols {
+      if symbol.hidden { continue }
+      let vis = canonical_visibility(symbol.visibility)
+      if vis == STV_HIDDEN { continue }
+      names[symbol.name] = true
+    }
+  }
+  names
+}
+
+type Candidate = {name: Str, symbol: object.Symbol, file: Str, object: Int, referenced_by_shared: Bool}
+
+pure gather_candidates(objects: List[object.Object], sites: Map[plan.Site], base: object.Object, merged: Map[Int], referenced: Map[Bool]) -> List[Candidate] {
+  var result: List[Candidate] = []
   var seen: Map[Bool] = {}
   for object_index, unit in objects {
     for index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[index]
-      if !preemptible(symbol) { continue }
+      if !is_global_bind(symbol.bind) { continue }
       if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
       if let Ok(site) = sites.get(symbol.name) {
-        if site.object == object_index and site.symbol == index {
-          seen[symbol.name] = true
-          result += [Export(name: symbol.name, symbol: symbol)]
-        }
+        if site.object != object_index or site.symbol != index { continue }
+        let vis = visibility_of(merged, symbol.name)
+        if vis == STV_HIDDEN { continue }
+        seen[symbol.name] = true
+        result += [Candidate(name: symbol.name, symbol: symbol, file: unit.name, object: object_index, referenced_by_shared: symbol.name in referenced)]
       }
     }
   }
   for index in range(base.first_global, base.symbols.len()) {
     let symbol = base.symbols[index]
-    if symbol.name == "" or symbol.name in seen or !preemptible(symbol) { continue }
+    if symbol.name == "" or symbol.name in seen or !is_global_bind(symbol.bind) { continue }
     if symbol.place is object.Undefined or symbol.place is object.Common { continue }
+    let vis = visibility_of(merged, symbol.name)
+    if vis == STV_HIDDEN { continue }
     seen[symbol.name] = true
-    result += [Export(name: symbol.name, symbol: symbol)]
+    result += [Candidate(name: symbol.name, symbol: symbol, file: "<linker>", object: 0, referenced_by_shared: symbol.name in referenced)]
   }
   result
+}
+
+type ExportPlan = {exports: List[Export], preemptible: Map[Bool]}
+
+pure decide_exports(objects: List[object.Object], sites: Map[plan.Site], base: object.Object, libraries: List[inputs.DynamicInput], wanted: request.Request, lists: List[assign.Listing]) -> Result[ExportPlan, failure.LinkError] {
+  let merged = merged_visibility(objects, base)
+  let referenced = referenced_by_shared(libraries)
+  let candidates = gather_candidates(objects, sites, base, merged, referenced)
+  var listed_symbols: List[assign.Symbol] = []
+  for candidate in candidates {
+    listed_symbols += [assign.Symbol(
+      name: candidate.name,
+      demangled: demangle.demangle_cpp(candidate.name),
+      file: candidate.file,
+      object: candidate.object,
+      hidden: false,
+      is_func: is_func_kind(candidate.symbol.kind),
+      referenced_by_shared: candidate.referenced_by_shared,
+    )]
+  }
+  let options = assign.Options(shared: wanted.output_kind == request.Shared, export_dynamic: wanted.export_dynamic, dynamic_list_data: wanted.dynamic_list_data)
+  let assigned = assign.assign([], lists, listed_symbols, options)?
+  var exports: List[Export] = []
+  for index, candidate in candidates {
+    let placed = assigned.symbols[index]
+    let vis = visibility_of(merged, candidate.name)
+    let forced = wanted.z_start_stop_visibility_protected and (candidate.name.starts_with("__start_") or candidate.name.starts_with("__stop_"))
+    if placed.exported or forced {
+      exports += [Export(name: candidate.name, symbol: candidate.symbol, visibility: vis)]
+    }
+  }
+  var flattened: List[versions.Pattern] = []
+  for listing in lists { flattened += listing.patterns }
+  let listed = matcher.build_list(flattened)?
+  var preempt: Map[Bool] = {}
+  if wanted.output_kind == request.Shared {
+    for entry in exports {
+      let is_func = is_func_kind(entry.symbol.kind)
+      let bprotected = match wanted.bsymbolic {
+        request.BindAll => true
+        request.BindNone => false
+        request.BindFunctions => is_func
+        request.BindNonWeak => entry.symbol.bind != abi.STB_WEAK
+        request.BindNonWeakFunctions => entry.symbol.bind != abi.STB_WEAK and is_func
+      }
+      let protected = entry.visibility == STV_PROTECTED or bprotected
+      let matched = matcher.listed(listed, entry.name, demangle.demangle_cpp(entry.name))
+      if matched or !protected { preempt[entry.name] = true }
+    }
+  }
+  Ok(ExportPlan(exports: exports, preemptible: preempt))
+}
+
+pure defined_in_base(base: object.Object) -> Map[Bool] {
+  var names: Map[Bool] = {}
+  for index in range(base.first_global, base.symbols.len()) {
+    let symbol = base.symbols[index]
+    if symbol.name == "" { continue }
+    if symbol.place is object.Undefined or symbol.place is object.Common { continue }
+    names[symbol.name] = true
+  }
+  names
 }
 
 pure call_through_plt(machine: request.Machine, kind: Int) -> Bool {
@@ -108,7 +232,7 @@ pure field_width(machine: request.Machine, kind: Int) -> Int? {
   }
 }
 
-pure plt_names(objects: List[object.Object], sites: Map[plan.Site], import_set: Map[Bool], machine: request.Machine) -> List[Str] {
+pure plt_names(objects: List[object.Object], sites: Map[plan.Site], import_set: Map[Bool], preemptible_names: Map[Bool], machine: request.Machine) -> List[Str] {
   var seen: Map[Bool] = {}
   var names: List[Str] = []
   for unit in objects {
@@ -118,8 +242,8 @@ pure plt_names(objects: List[object.Object], sites: Map[plan.Site], import_set: 
         if !call_through_plt(machine, entry.kind) { continue }
         if entry.symbol < unit.first_global { continue }
         let name = unit.symbols[entry.symbol].name
-        if name in sites { continue }
-        if !(name in import_set) { continue }
+        let available = if name in preemptible_names { true } else if name in sites { false } else { name in import_set }
+        if !available { continue }
         if name not in seen {
           seen[name] = true
           names += [name]
@@ -162,10 +286,9 @@ pure global_reference(name: Str) -> object.Symbol {
 
 enum TargetDecision { Relative, Named, Absent }
 
-pure decide(name: Str, kind: request.OutputKind, sites: Map[plan.Site], objects: List[object.Object], import_set: Map[Bool]) -> TargetDecision {
-  if let Ok(site) = sites.get(name) {
-    let symbol = objects[site.object].symbols[site.symbol]
-    if kind == request.Shared and preemptible(symbol) { return Named }
+pure decide(name: Str, kind: request.OutputKind, defined: Bool, import_set: Map[Bool], preemptible_names: Map[Bool]) -> TargetDecision {
+  if defined {
+    if kind == request.Shared and name in preemptible_names { return Named }
     return Relative
   }
   if name in import_set { return Named }
@@ -247,7 +370,7 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
     entries += [DynEntry(name: name, info: info.bind * 16 + info.kind, other: info.visibility, size: 0, defined: false)]
   }
   for entry in exports_ordered {
-    entries += [DynEntry(name: entry.name, info: entry.symbol.bind * 16 + entry.symbol.kind, other: entry.symbol.visibility, size: entry.symbol.size, defined: true)]
+    entries += [DynEntry(name: entry.name, info: entry.symbol.bind * 16 + entry.symbol.kind, other: entry.visibility, size: entry.symbol.size, defined: true)]
   }
   var strings: List[Str] = []
   for entry in entries { strings += [entry.name] }
@@ -323,7 +446,7 @@ type Scan = {
   imports: List[Str],
 }
 
-pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], objects: List[object.Object], import_set: Map[Bool], objects_len: Int) -> Scan {
+pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.Machine, kind: request.OutputKind, defined: Map[Bool], import_set: Map[Bool], preemptible_names: Map[Bool], pic: Bool, objects_len: Int) -> Scan {
   if got_index < 0 { return scan }
   var result = scan
   let absolute = relocpie.absolute_64(machine)
@@ -332,15 +455,17 @@ pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.
     let target = base.symbols[entry.symbol]
     if entry.symbol < base.first_global {
       let local = local_target(target)
-      if local != null {
+      if local != null and pic {
         result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: entry.offset, target: local ?? target, addend: entry.addend)]
       }
       continue
     }
     let name = target.name
-    match decide(name, kind, sites, objects, import_set) {
+    match decide(name, kind, name in defined, import_set, preemptible_names) {
       Relative => {
-        result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
+        if pic {
+          result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
+        }
       }
       Named => {
         result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: entry.offset, kind: relocpie.glob_dat(machine), name: name, addend: 0)]
@@ -352,7 +477,7 @@ pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.
   result
 }
 
-pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], import_set: Map[Bool], slots: Map[Int], got_index: Int, objects_len: Int) -> Result[Scan, failure.LinkError] {
+pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, machine: request.Machine, kind: request.OutputKind, defined: Map[Bool], import_set: Map[Bool], preemptible_names: Map[Bool], pic: Bool, slots: Map[Int], got_index: Int, objects_len: Int) -> Result[Scan, failure.LinkError] {
   let unit = objects[object_index]
   let absolute = relocpie.absolute_64(machine)
   var result = scan
@@ -375,15 +500,15 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
         let target = unit.symbols[entry.symbol]
         if entry.symbol < unit.first_global {
           let local = input_local_target(object_index, target)
-          if local != null and writable {
+          if local != null and writable and pic {
             result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: local ?? target, addend: entry.addend)]
           }
           continue
         }
         let name = target.name
-        match decide(name, kind, sites, objects, import_set) {
+        match decide(name, kind, name in defined, import_set, preemptible_names) {
           Relative => {
-            if writable {
+            if writable and pic {
               result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
             }
           }
@@ -400,7 +525,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
         let target = unit.symbols[entry.symbol]
         let width = field_width(machine, entry.kind)
         let marker_only = width != null and width == 0
-        if !marker_only and !(target.place is object.Absolute) and target.name not in sites and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) {
+        if !marker_only and !(target.place is object.Absolute) and !(target.name in defined) and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) {
           return Err(failure.unsupported(f"{unit.name}:({section.name}): relocation type {entry.kind} against undefined symbol {target.name} needs a copy relocation or -fPIC"))
         }
       }
@@ -418,7 +543,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
           if descriptor {
             var named = false
             if entry.symbol >= unit.first_global {
-              match decide(symbol.name, kind, sites, objects, import_set) {
+              match decide(symbol.name, kind, symbol.name in defined, import_set, preemptible_names) {
                 Named => {
                   result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, name: symbol.name, addend: entry.addend)]
                   result.imports = add_unique(result.imports, symbol.name)
@@ -431,7 +556,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
               var target: object.Symbol? = null
               if entry.symbol < unit.first_global {
                 target = input_local_target(object_index, symbol)
-              } else if symbol.name in sites {
+              } else if symbol.name in defined {
                 target = global_reference(symbol.name)
               } else if symbol.place is object.Absolute {
                 target = null
@@ -510,12 +635,33 @@ pure build_relocations(machine: request.Machine, specs: Scan, objects_len: Int, 
   ))
 }
 
+## The name of the linker's local symbol for the PLT entry of a symbol.
+export pure plt_symbol_name(name: Str) -> Str {
+  ".Lplt." + name
+}
+
+## The PLT entry of each symbol name in the final linker object, for the relocation pass.
+export pure plt_sites(linker: object.Object, object_index: Int) -> Map[plan.Site] {
+  var found: Map[plan.Site] = {}
+  for section_index, section in linker.sections {
+    if section.name != ".plt" { continue }
+    for index, symbol in linker.symbols {
+      if index >= linker.first_global or !symbol.name.starts_with(".Lplt.") { continue }
+      match symbol.place {
+        object.InSection(at) => if at == section_index { found[symbol.name.byte_slice(6)] = plan.Site(object: object_index, symbol: index) }
+        else => ()
+      }
+    }
+  }
+  found
+}
+
 pure build_plt(names: List[Str], machine: request.Machine) -> linker.Part {
   if names.is_empty() { return linker.Part(sections: [], symbols: [], relocations: []) }
   let size = pltcode.HEADER_SIZE + names.len() * pltcode.ENTRY_SIZE
   var symbols: List[object.Symbol] = []
   for index, name in names {
-    symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
+    symbols += [object.Symbol(name: plt_symbol_name(name), value: pltcode.entry_offset(index), size: 0, bind: abi.STB_LOCAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
   }
   linker.Part(
     sections: [object.Section(name: ".plt", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_EXECINSTR, align: 16, entry_size: 0, size: size, link: 0, info: 0, data: bytes.concat([pack.padding(size)?]))],
@@ -565,26 +711,36 @@ pure build_rela_plt(machine: request.Machine, names: List[Str], gotplt_index: In
   ))
 }
 
-## The parts to add after the base linker object for a dynamic PIE or shared library. objects.len() is the final linker
-## object's index, and the base object's section indices stay the same in the joined object.
-export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int]) -> Result[List[linker.Part], failure.LinkError] {
+## The parts to add after the base linker object for a dynamic PIE, shared library or exporting executable.
+## objects.len() is the final linker object's index, and the base object's section indices stay the same in the joined
+## object.
+export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], lists: List[assign.Listing] = []) -> Result[List[linker.Part], failure.LinkError] {
   let kind = wanted.output_kind
+  let pic = kind is request.Pie or kind is request.Shared
   let objects_len = objects.len()
   let import_set = external_names(objects, libraries, kind)
   let got_index = got_section(base)
-  let names = plt_names(objects, sites, import_set, machine)
-  var scan = scan_got(Scan(relative: [], named: [], fixed: [], imports: []), base, got_index, machine, kind, sites, objects, import_set, objects_len)
+  let decided = decide_exports(objects, sites, base, libraries, wanted, lists)?
+  let exports = decided.exports
+  let preemptible_names = decided.preemptible
+  var export_names: Map[Bool] = {}
+  for entry in exports { export_names[entry.name] = true }
+  let names = plt_names(objects, sites, import_set, preemptible_names, machine)
+  var defined = defined_in_base(base)
+  for {key: name} in sites { defined[name] = true }
+  var scan = scan_got(Scan(relative: [], named: [], fixed: [], imports: []), base, got_index, machine, kind, defined, import_set, preemptible_names, pic, objects_len)
   var object_index = 0
   while object_index < objects_len {
-    scan = scan_objects(scan, objects, object_index, machine, kind, sites, import_set, slots, got_index, objects_len)?
+    scan = scan_objects(scan, objects, object_index, machine, kind, defined, import_set, preemptible_names, pic, slots, got_index, objects_len)?
     object_index += 1
   }
-  var imports: List[Str] = names
-  for name in scan.imports {
-    if name not in sites and name not in imports { imports += [name] }
+  var imports: List[Str] = []
+  for name in names {
+    if name not in export_names and name not in imports { imports += [name] }
   }
-  var exports: List[Export] = []
-  if kind == request.Shared { exports = exports_of(objects, sites, base) }
+  for name in scan.imports {
+    if name not in export_names and name not in imports { imports += [name] }
+  }
   let needed = sonames(libraries)
   var tail_strings: List[Str] = []
   for name in needed { tail_strings += [name] }
