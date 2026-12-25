@@ -41,6 +41,7 @@ donor/defsym-missing-symbol	aarch64	native
 donor/defsym-missing-symbol	x86_64	native
 donor/defsym-overflow	aarch64	native
 donor/defsym-overflow	x86_64	native
+donor/defsym2	aarch64	native
 donor/dependency-file	aarch64	native
 donor/dependency-file	x86_64	native
 donor/dependency-file-response-file	aarch64	native
@@ -132,10 +133,13 @@ donor/link-order2	aarch64	native
 donor/link-order2	x86_64	native
 donor/linker-script	aarch64	native
 donor/linker-script	x86_64	native
+donor/linker-script-defsym	aarch64	native
 donor/linker-script-error	aarch64	native
 donor/linker-script-error	x86_64	native
 donor/linker-script-group-as-needed	aarch64	native
 donor/linker-script-group-as-needed	x86_64	native
+donor/linker-script-provide	aarch64	native
+donor/linker-script-provide-error	aarch64	native
 donor/linker-script-relocatable	aarch64	native
 donor/linker-script-relocatable	x86_64	native
 donor/linker-script-whitespace	aarch64	native

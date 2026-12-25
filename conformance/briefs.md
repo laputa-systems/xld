@@ -659,6 +659,10 @@ List them: `awk -v want=pack-version-scripts -f dev/packs.awk conformance/packs.
 
 If a few cases remain that need a feature far from this pack, commit what passes, and report those cases with the reason. The coordinator then narrows the pack.
 
+## pack-non-utf8
+
+Outcome: the donor's cases for non-UTF-8 file paths and symbol names pass. They need argv and linker-script tokens that are not valid UTF-8; XSH presents process arguments as `Str` and rejects them (`xsh: argument N is not valid UTF-8`), so these wait on an upstream XSH byte-path argument channel. `src/script/tokens.xsh` also refuses a non-UTF-8 token.
+
 ## pack-dynamic
 
 Outcome: the donor's cases for the remaining donor cases pass.
