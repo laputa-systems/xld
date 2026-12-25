@@ -66,10 +66,27 @@ pure kind_option(kind: request.OutputKind) -> Str {
   match kind {
     request.Static => "-static"
     request.StaticPie => "-static -pie"
+    request.Exec => "-no-pie"
     request.Pie => "-pie"
     request.Shared => "-shared"
     request.Relocatable => "-r"
   }
+}
+
+# Whether the request asks for dynamic output: PIE and shared always, and a non-PIE executable when it names a shared
+# library, a linker script, the interpreter or a dynamic export. Everything else links statically.
+pure dynamic_output_kind(wanted: request.Request) -> Bool {
+  if wanted.output_kind is request.Pie or wanted.output_kind is request.Shared { return true }
+  if wanted.output_kind != request.Exec { return false }
+  if wanted.dynamic_linker != null or wanted.export_dynamic or !wanted.dynamic_list.is_empty() or wanted.dynamic_list_data { return true }
+  for input in wanted.inputs {
+    match input {
+      request.Library(_) => { return true }
+      request.Script(_) => { return true }
+      else => ()
+    }
+  }
+  false
 }
 
 ## Refuses, by name, an option the request carries that no stage honors yet. An accepted option that does nothing is a defect.
@@ -80,7 +97,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   let static_pie = wanted.output_kind == request.StaticPie
   # What only a dynamic output has: a static PIE has no dynamic symbols, so no hash table either.
   let dynamic = elsewhere and !static_pie
-  let dynamic_output = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
+  let dynamic_output = dynamic_output_kind(wanted)
   let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
     Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
@@ -128,7 +145,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.z_interpose, option: "-z interpose"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: !wanted.z_dump, option: "-z nodump"),
-    Refusal(asked: !wanted.z_copyreloc, option: "-z nocopyreloc"),
     Refusal(asked: wanted.z_keep_text_section_prefix, option: "-z keep-text-section-prefix"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
     Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
@@ -182,9 +198,12 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
   let assigned = scripts.defsyms(loaded.assignments)
-  let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
+  var effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
+  if effective.output_kind == request.Exec and effective.dynamic_linker == null and loaded.libraries.is_empty() and !effective.export_dynamic and effective.dynamic_list.is_empty() and !effective.dynamic_list_data {
+    effective = {...effective, output_kind: request.Static}
+  }
   let defined_names = defsym.names(effective)
-  let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
+  let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.Exec
   var referenced = defsym.references(effective) + effective.require_defined
   if dynamic_output {
     for name in versioning.library_references(loaded.libraries) {
@@ -282,7 +301,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
-  var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized}
+  var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized, relax: effective.relax}
   let bind_now = effective.z_now ?? false
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, effective.section_start)?
   if segs.has_rwx(layout.segments) {
@@ -312,7 +331,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     )
     gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
   }
-  let pie = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
+  let pie = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.StaticPie
   let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)

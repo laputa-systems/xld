@@ -89,7 +89,7 @@ test table_address_alone_reserves_a_slot_and_defines_the_table_symbol {
   assert part.relocations == [[]]
   assert part.symbols.len() == 1
   assert part.symbols[0].name == "_GLOBAL_OFFSET_TABLE_"
-  assert part.symbols[0].place is object.InSection(_)
+  assert part.symbols[0].place is object.ChunkStart(".got")
   let named = unit("a.o", [null_symbol(), symbol("_GLOBAL_OFFSET_TABLE_", abi.STB_GLOBAL, object.Undefined)], 1, [reloc(0, GOTPC32, 1)])
   assert got.part([named], {}, request.Amd64).symbols.len() == 1
 }
