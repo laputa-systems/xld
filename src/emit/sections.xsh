@@ -40,6 +40,17 @@ pure aligned(value: Int, align: Int) -> Int {
   (value + align - 1) / align * align
 }
 
+# The section header index of the output section named name, or 0 when there is none.
+pure index_of(layout: plan.Layout, name: Str) -> Int {
+  for position, chunk in layout.chunks {
+    if chunk.name == name { return position + 1 }
+  }
+  0
+}
+
+const SHF_INFO_LINK = 64
+const STT_FUNC_DYNAMIC_INFO = 1
+
 ## Builds the tables and the section header table for a file whose contents end at content_end. A null symbols leaves
 ## .symtab and .strtab out. Header order: null, one per chunk in layout order, then .symtab, .strtab, .shstrtab.
 export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int) -> Result[Tail, failure.LinkError] {
@@ -51,7 +62,22 @@ export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int) -> Res
   let strings = strtab.build(names)
   var headers = [Header(name: 0, kind: abi.SHT_NULL, flags: 0, address: 0, offset: 0, size: 0, link: 0, info: 0, align: 0, entry_size: 0)]
   for chunk in layout.chunks {
-    headers += [Header(name: strtab.offset(strings, chunk.name), kind: chunk.kind, flags: chunk.flags, address: chunk.address, offset: chunk.offset, size: chunk.size, link: 0, info: 0, align: chunk.align, entry_size: chunk.entry_size)]
+    var link = 0
+    var info = 0
+    var flags = chunk.flags
+    if chunk.name == ".dynsym" {
+      link = index_of(layout, ".dynstr")
+      info = STT_FUNC_DYNAMIC_INFO
+    } else if chunk.name == ".hash" or chunk.name == ".gnu.hash" or chunk.name == ".rela.dyn" {
+      link = index_of(layout, ".dynsym")
+    } else if chunk.name == ".rela.plt" {
+      link = index_of(layout, ".dynsym")
+      info = index_of(layout, ".got.plt")
+      flags = flags.word_or(SHF_INFO_LINK)
+    } else if chunk.name == ".dynamic" {
+      link = index_of(layout, ".dynstr")
+    }
+    headers += [Header(name: strtab.offset(strings, chunk.name), kind: chunk.kind, flags: flags, address: chunk.address, offset: chunk.offset, size: chunk.size, link: link, info: info, align: chunk.align, entry_size: chunk.entry_size)]
   }
   var parts: List[Bytes] = []
   var cursor = content_end

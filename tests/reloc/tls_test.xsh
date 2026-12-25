@@ -181,7 +181,7 @@ test processors_say_what_s_stands_for_in_thread_local_relocations {
   assert arm64.reference(1029) is relocation.DtpOffset
   assert arm64.reference(541) is relocation.TpSlot
   assert arm64.reference(542) is relocation.TpSlot
-  assert arm64.reference(562) is relocation.Address
+  assert arm64.reference(562) is relocation.Descriptor
 }
 
 pure arm_field(kind: Int, before: List[Int], symbol: Int, addend: Int, place: Int) -> Str {

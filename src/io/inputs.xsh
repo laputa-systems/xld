@@ -5,11 +5,15 @@ use src.archive.reader
 use src.contracts.failure
 use src.contracts.request
 use src.elf.fields
+use src.elf.shared as elfshared
 use src.io.scripts
 use src.resolve.select as selection
 
+## One shared library read as an input, with the command line's path to it.
+export type DynamicInput = {path: Str, library: elfshared.Library}
+
 # The reader state that `--whole-archive`, `-Bstatic` and `--push-state` change.
-# `--as-needed` is not kept: it matters only to shared objects, which xld refuses.
+# `--as-needed` is not kept: every shared library the command line names is recorded as needed.
 type State = {whole: Bool, is_static: Bool}
 
 type Walk = {
@@ -18,16 +22,18 @@ type Walk = {
   in_lib: Bool,
   total: Int,
   sources: List[selection.Source],
+  libraries: List[DynamicInput],
   scripts: Int,
   found: scripts.Contents,
 }
 
-## What a read of the inputs gives: the files, and what linker scripts among them carry besides files.
+## What a read of the inputs gives: the files, the shared libraries, and what linker scripts among them carry besides files.
 export type Loaded = {
   sources: List[selection.Source],
   provides: List[scripts.Provision],
   assignments: List[scripts.Assignment],
   versions: List[scripts.VersionBlock],
+  libraries: List[DynamicInput] = [],
 }
 
 # Scripts may name scripts. The donor does not bound that; a script that names itself would never end.
@@ -109,8 +115,16 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int) -> Res
   next.total += data.len()
   match kind_of(path, data) {
     SharedObject => {
-      if next.state.is_static { return Err(failure.LinkError.Usage(message: f"{path}: attempted static link of a dynamic object")) }
-      return Err(failure.LinkError.Unsupported(feature: "shared object as input", message: f"{path}: unsupported: shared object as input"))
+      let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
+      if next.state.is_static {
+        return Err(failure.LinkError.Usage(message: f"{path}: attempted static link of a dynamic object"))
+      }
+      if !dynamic {
+        return Err(failure.LinkError.Unsupported(feature: "shared object as input", message: f"{path}: unsupported: shared object as input"))
+      }
+      let library = elfshared.parse(path, data, wanted.limits)?
+      next.libraries += [DynamicInput(path: path, library: library)]
+      return Ok(next)
     }
     Bitcode => { return Err(failure.LinkError.Unsupported(feature: "LTO object", message: f"{path}: unsupported: LTO object")) }
     Unknown => { return Err(failure.malformed(path, "unknown file type")) }
@@ -177,7 +191,7 @@ pure change(walk: Walk, state: request.InputState) -> Walk {
 ## nothing: selection does not depend on order.
 export proc load_all(wanted: request.Request) -> Result[Loaded, failure.LinkError] {
   var walk = Walk(
-    state: State(whole: false, is_static: false), saved: [], in_lib: false, total: 0, sources: [], scripts: 0,
+    state: State(whole: false, is_static: false), saved: [], in_lib: false, total: 0, sources: [], libraries: [], scripts: 0,
     found: scripts.Contents(files: [], provides: [], assignments: [], versions: []),
   )
   for input in wanted.inputs {
@@ -190,7 +204,7 @@ export proc load_all(wanted: request.Request) -> Result[Loaded, failure.LinkErro
       request.State(state) => walk = change(walk, state)
     }
   }
-  Ok(Loaded(sources: walk.sources, provides: walk.found.provides, assignments: walk.found.assignments, versions: walk.found.versions))
+  Ok(Loaded(sources: walk.sources, provides: walk.found.provides, assignments: walk.found.assignments, versions: walk.found.versions, libraries: walk.libraries))
 }
 
 ## Reads every input in order, as `select.select` takes them. What no stage applies yet is refused by name.
