@@ -52,6 +52,9 @@ donor/disable-new-dtags	aarch64	native
 donor/disable-new-dtags	x86_64	native
 donor/discard	aarch64	native
 donor/discard	x86_64	native
+donor/dso-undef	aarch64	native
+donor/dso-undef-archive-version	aarch64	native
+donor/dt-needed	aarch64	native
 donor/duplicate-error	aarch64	native
 donor/duplicate-error	x86_64	native
 donor/duplicate-error-archive	aarch64	native
@@ -72,6 +75,7 @@ donor/emit-relocs-cpp	aarch64	native
 donor/emit-relocs-cpp	x86_64	native
 donor/emit-relocs-strip-all	aarch64	native
 donor/emit-relocs-strip-all	x86_64	native
+donor/empty-default-symver	aarch64	native
 donor/empty-file	aarch64	native
 donor/empty-input	aarch64	native
 donor/empty-input	x86_64	native
@@ -82,6 +86,9 @@ donor/entry	x86_64	native
 donor/error-execstack	aarch64	native
 donor/error-execstack	x86_64	native
 donor/exception-multiple-ehframe	aarch64	native
+donor/exclude-libs	aarch64	native
+donor/exclude-libs2	aarch64	native
+donor/exclude-libs3	aarch64	native
 donor/execstack	aarch64	native
 donor/execute-only	aarch64	native
 donor/export-from-exe	aarch64	native
@@ -257,12 +264,16 @@ donor/strip-debug	x86_64	native
 donor/symbol-rank	aarch64	native
 donor/symbol-rank	x86_64	native
 donor/symbol-version	aarch64	native
+donor/symbol-version-as-needed	aarch64	native
 donor/symbol-version-multi	aarch64	native
+donor/symbol-version-order	aarch64	native
 donor/symbol-version2	aarch64	native
 donor/symbol-version3	aarch64	native
 donor/symbol-version4	aarch64	native
 donor/symtab-section-symbols	aarch64	native
 donor/symtab-section-symbols	x86_64	native
+donor/symver-dup	aarch64	native
+donor/symver-executable	aarch64	native
 donor/sysroot	aarch64	native
 donor/sysroot	x86_64	native
 donor/sysroot-linker-script	aarch64	native
@@ -337,6 +348,7 @@ donor/version-script6	aarch64	native
 donor/version-script7	aarch64	native
 donor/version-script8	aarch64	native
 donor/version-script9	aarch64	native
+donor/versym-local-def	aarch64	native
 donor/visibility	aarch64	native
 donor/visibility	x86_64	native
 donor/warn-once	aarch64	native
@@ -346,6 +358,7 @@ donor/warn-unresolved-symbols	aarch64	native
 donor/warn-unresolved-symbols	x86_64	native
 donor/weak-export-dso	aarch64	native
 donor/weak-export-dso	x86_64	native
+donor/weak-export-dso2	aarch64	native
 donor/weak-export-exe	aarch64	native
 donor/weak-export-exe	x86_64	native
 donor/weak-undef-dso	aarch64	native
