@@ -170,6 +170,29 @@ pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[o
   names
 }
 
+# Calls to exported functions a shared output also defines, for which the donor keeps a PLT entry.
+pure exported_plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], machine: request.Machine, wanted: request.Request, applied: versioning.Applied?) -> List[Str] {
+  var names: List[Str] = []
+  for unit in objects {
+    for section_index, section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.size == 0 or section.flags.word_and(SHF_ALLOC) == 0 { continue }
+      for entry in unit.relocations[section_index] {
+        if !call_through_plt(machine, entry.kind) { continue }
+        if entry.symbol < unit.first_global { continue }
+        let name = unit.symbols[entry.symbol].name
+        if name in names or name in extra { continue }
+        guard let site = sites.get(name) else { continue }
+        let symbol = objects[site.object].symbols[site.symbol]
+        if symbol.kind != STT_FUNC and symbol.kind != STT_GNU_IFUNC { continue }
+        if symbol.visibility == STV_PROTECTED { continue }
+        if !preemptible(symbol, wanted, applied, name) { continue }
+        names += [name]
+      }
+    }
+  }
+  names
+}
+
 ## Warning lines for absolute addresses in read-only sections of a dynamic output.
 export pure textrel_warnings(objects: List[object.Object], machine: request.Machine, kind: request.OutputKind) -> List[Str] {
   if kind != request.Pie and kind != request.Shared { return [] }
@@ -261,6 +284,10 @@ type ImportPlan = {
   align: Int,
   aliases: List[Str],
   alias_of: Map[Str],
+  relro_symbols: List[object.Symbol] = [],
+  relro_copies: List[CopyAlloc] = [],
+  relro_size: Int = 0,
+  relro_align: Int = 1,
 }
 
 pure library_symbol(name: Str, libraries: List[inputs.DynamicInput]) -> LibrarySymbol? {
@@ -321,13 +348,18 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
     }
   }
   var symbols: List[object.Symbol] = []
+  var relro_symbols: List[object.Symbol] = []
   var exports: List[Export] = []
   var promoted: Map[Bool] = {}
   var canonical: List[Str] = []
   var copies: List[CopyAlloc] = []
+  var relro_copies: List[CopyAlloc] = []
   var handled: Map[Bool] = {}
   var size = 0
   var widest = 1
+  var relro_size = 0
+  var relro_widest = 1
+  let relro_enabled = (wanted.z_relro ?? true) and !wanted.nmagic and !wanted.omagic
   let absolute = relocpie.absolute_64(machine)
   for unit in objects {
     for section_index, section in unit.sections {
@@ -373,14 +405,24 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
             return Err(failure.LinkError.Usage(message: f"-z nocopyreloc: {input.path}: cannot create a copy relocation for symbol '{source.name}'; recompile with -fPIC"))
           }
           let alignment = if source.align > 0 { source.align } else { 1 }
-          let offset = (size + alignment - 1) / alignment * alignment
-          size = offset + source.size
-          if alignment > widest { widest = alignment }
-          copies += [CopyAlloc(name: key, offset: offset)]
+          let relro = relro_enabled and source.readonly
+          var offset = 0
+          if relro {
+            offset = (relro_size + alignment - 1) / alignment * alignment
+            relro_size = offset + source.size
+            if alignment > relro_widest { relro_widest = alignment }
+            relro_copies += [CopyAlloc(name: key, offset: offset)]
+          } else {
+            offset = (size + alignment - 1) / alignment * alignment
+            size = offset + source.size
+            if alignment > widest { widest = alignment }
+            copies += [CopyAlloc(name: key, offset: offset)]
+          }
           for item in names_for_key {
             handled[item] = true
             promoted[item] = true
-            symbols += [object.Symbol(name: item, value: offset, size: source.size, bind: source.bind, kind: source.kind, visibility: 0, place: object.InSection(0))]
+            let placed = object.Symbol(name: item, value: offset, size: source.size, bind: source.bind, kind: source.kind, visibility: 0, place: object.InSection(0))
+            if relro { relro_symbols += [placed] } else { symbols += [placed] }
           }
           exports += [Export(name: key, symbol: object.Symbol(name: key, value: 0, size: source.size, bind: source.bind, kind: source.kind, visibility: 0, place: object.Undefined), binding: resolved.binding)]
           for alias in alias_cluster(input, source) {
@@ -388,14 +430,15 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
             if alias.name in handled { continue }
             handled[alias.name] = true
             promoted[alias.name] = true
-            symbols += [object.Symbol(name: alias.name, value: offset, size: alias.size, bind: alias.bind, kind: alias.kind, visibility: 0, place: object.InSection(0))]
+            let placed = object.Symbol(name: alias.name, value: offset, size: alias.size, bind: alias.bind, kind: alias.kind, visibility: 0, place: object.InSection(0))
+            if relro { relro_symbols += [placed] } else { symbols += [placed] }
             exports += [Export(name: alias.name, symbol: object.Symbol(name: alias.name, value: 0, size: alias.size, bind: alias.bind, kind: alias.kind, visibility: 0, place: object.Undefined), binding: library_binding(input, alias))]
           }
         }
       }
     }
   }
-  Ok(ImportPlan(symbols: symbols, exports: exports, promoted: promoted, canonical: canonical, copies: copies, size: size, align: widest, aliases: aliases, alias_of: alias_of))
+  Ok(ImportPlan(symbols: symbols, exports: exports, promoted: promoted, canonical: canonical, copies: copies, size: size, align: widest, aliases: aliases, alias_of: alias_of, relro_symbols: relro_symbols, relro_copies: relro_copies, relro_size: relro_size, relro_align: relro_widest))
 }
 
 enum TargetDecision { Relative, Named, Absent }
@@ -989,13 +1032,15 @@ pure android_relocs(machine: request.Machine, relative: List[RelativeSpec], name
   Ok(out)
 }
 
-pure build_plt(names: List[Str], machine: request.Machine, bti: Bool, pac: Bool) -> linker.Part {
+pure build_plt(names: List[Str], machine: request.Machine, bti: Bool, pac: Bool, local_only: List[Str] = []) -> linker.Part {
   let stride = pltcode.entry_size(machine, bti, pac)
   let size = pltcode.HEADER_SIZE + names.len() * stride
   var symbols: List[object.Symbol] = []
   for index, name in names {
     symbols += [object.Symbol(name: f"{symnames.base(name)}$plt", value: pltcode.entry_offset(index, stride), size: 0, bind: abi.STB_LOCAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
-    symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index, stride), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
+    if name not in local_only {
+      symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index, stride), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
+    }
   }
   linker.Part(
     sections: [object.Section(name: ".plt", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_EXECINSTR, align: 16, entry_size: stride, size: size, link: 0, info: 0, data: bytes.concat([pack.padding(size)?]))],
@@ -1061,6 +1106,10 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     if name not in names { names += [name] }
   }
   for name in plan.canonical {
+    if name not in names { names += [name] }
+  }
+  let shared_calls = if kind == request.Shared { exported_plt_names(objects, sites, extra_map, machine, wanted, applied) } else { [] }
+  for name in shared_calls {
     if name not in names { names += [name] }
   }
   var scan = scan_got(Scan(relative: [], named: [], fixed: [], imports: []), base, got_index, machine, kind, sites, objects, import_set, plan.promoted, extra_map, objects_len, wanted, applied)
@@ -1140,8 +1189,21 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
       scan.named += [NamedSpec(place_owner: objects_len, place_section: copy_section, place_offset: copy.offset, kind: relocpie.copy(machine), name: copy.name, addend: 0)]
     }
   }
+  if !plan.relro_symbols.is_empty() {
+    let copy_part = linker.Part(
+      sections: [object.Section(name: ".copyrel.rel.ro", kind: abi.SHT_NOBITS, flags: SHF_ALLOC + SHF_WRITE, align: plan.relro_align, entry_size: 0, size: plan.relro_size, link: 0, info: 0, data: b"")],
+      symbols: plan.relro_symbols,
+      relocations: [[]],
+    )
+    let relro_section = next_section
+    extras += [copy_part]
+    next_section += 1
+    for copy in plan.relro_copies {
+      scan.named += [NamedSpec(place_owner: objects_len, place_section: relro_section, place_offset: copy.offset, kind: relocpie.copy(machine), name: copy.name, addend: 0)]
+    }
+  }
   let plt_stride = pltcode.entry_size(machine, plt_bti, plt_pac)
-  let plt_part = build_plt(names, machine, plt_bti, plt_pac)
+  let plt_part = build_plt(names, machine, plt_bti, plt_pac, shared_calls)
   var plt_aliases: List[object.Symbol] = []
   var name_at: Map[Int] = {}
   for index, name in names { name_at[name] = index }

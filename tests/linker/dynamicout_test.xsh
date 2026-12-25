@@ -42,10 +42,10 @@ pure call_object(machine: request.Machine, kind: Int, symbol_name: Str = "puts",
   )
 }
 
-pure dynamic_symbol(name: Str, kind: Int, value: Int = 0, size: Int = 0, align: Int = 1, visibility: Int = 0) -> elfshared.Symbol {
+pure dynamic_symbol(name: Str, kind: Int, value: Int = 0, size: Int = 0, align: Int = 1, visibility: Int = 0, readonly: Bool = false) -> elfshared.Symbol {
   elfshared.Symbol(
     name: name, version: "", default_version: false, hidden: false, value: value, size: size,
-    kind: kind, bind: 1, visibility: visibility, undefined: false, align: align, writable: true,
+    kind: kind, bind: 1, visibility: visibility, undefined: false, align: align, writable: true, readonly: readonly,
   )
 }
 
@@ -356,4 +356,19 @@ test android_with_relr_splits_relative_relocations_into_relr {
   assert section_named(built, ".rela.dyn").kind == SHT_ANDROID_RELA
   assert section_named(built, ".relr.dyn").size == 16
   assert section_named(built, ".relr.dyn").kind == 19
+}
+
+test an_exec_copyrel_in_a_read_only_library_section_goes_to_relro {
+  let machine = request.Amd64
+  let object = call_object(machine, R_X86_64_PC32, "value", 1)
+  let readonly = dynamic_symbol("value", 1, value: 16, size: 4, align: 8, readonly: true)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), library_of(machine, [readonly]), {})?
+  assert part_holding(built, ".copyrel.rel.ro") != null
+  assert part_holding(built, ".copyrel") == null
+  let plain = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), library_of(machine, [dynamic_symbol("value", 1, value: 16, size: 4, align: 8)]), {})?
+  assert part_holding(plain, ".copyrel") != null
+  assert part_holding(plain, ".copyrel.rel.ro") == null
+  let no_relro = dynamicout.parts([object], base_object(machine), {}, machine, {...exec_request(), z_relro: false}, library_of(machine, [readonly]), {})?
+  assert part_holding(no_relro, ".copyrel") != null
+  assert part_holding(no_relro, ".copyrel.rel.ro") == null
 }

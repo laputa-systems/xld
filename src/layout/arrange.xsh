@@ -177,9 +177,10 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let policy = segs.policy(machine, options)?
   let page = policy.page
   let pie = relro.position_independent(kind)
+  let ordered = pie or kind == request.Exec
   let base = if pie { 0 } else { IMAGE_BASE }
   if base % page != 0 { return Err(failure.LinkError.Usage(message: "-image-base must be a multiple of -max-page-size")) }
-  var chunks = gather(resolution.objects, pie, bind_now, policy.binary, policy.keep_text_prefix)?
+  var chunks = gather(resolution.objects, ordered, bind_now, policy.binary, policy.keep_text_prefix)?
   let thunked = thunk_layout.place(chunks, resolution, machine)?
   chunks = thunked.chunks
   segs.check(chunks, policy)?
@@ -198,7 +199,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let has_dynamic = chunks |> any { |chunk| chunk.name == ".dynamic" }
   let has_interp = chunks |> any { |chunk| chunk.name == ".interp" }
   let has_openbsd = chunks |> any { |chunk| chunk.name == ".openbsd.randomdata" }
-  let relro_enabled = pie and policy.relro and !policy.omagic and !policy.nmagic
+  let relro_enabled = ordered and policy.relro and !policy.omagic and !policy.nmagic
   let has_relro = relro_enabled and (chunks |> any { |chunk| (rank(chunk.kind, chunk.flags) == 2 or rank(chunk.kind, chunk.flags) == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags) })
   let phdr = pie or has_dynamic
   let header_flags = segs.header_flags(policy)
