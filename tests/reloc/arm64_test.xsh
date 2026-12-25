@@ -75,8 +75,8 @@ test branch_ranges_end_one_instruction_short {
 }
 
 test out_of_range_message_names_the_value_and_the_range {
-  assert message(279, [1, 0, 0, 54], PLACE + 32768) == "32768 is not in [-32768, 32768)"
-  assert message(259, [0, 0], 65536) == "65536 is not in [-32768, 65536)"
+  assert message(279, [1, 0, 0, 54], PLACE + 32768) == "32768 does not fit: outside the range [-32768, 32768)"
+  assert message(259, [0, 0], 65536) == "65536 does not fit: outside the range [-32768, 65536)"
 }
 
 pure u32bytes(values: List[Int]) -> Bytes {

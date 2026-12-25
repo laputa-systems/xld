@@ -155,7 +155,7 @@ pure fits(value: Int, low: Int, high: Int) -> Bool {
 }
 
 pure out_of_range(value: Int, low: Int, high: Int) -> relocation.EncodeError {
-  relocation.EncodeError.OutOfRange(message: f"{value} is not in [{low}, {high})")
+  relocation.EncodeError.OutOfRange(message: f"{value} does not fit: outside the range [{low}, {high})")
 }
 
 pure misaligned(value: Int, alignment: Int) -> relocation.EncodeError {
