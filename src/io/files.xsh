@@ -18,3 +18,28 @@ export proc publish(output: Str, image: Bytes, mode: Int = 0o755) -> Result[Unit
     Err(error) => Err(failure.LinkError.Io(path: output, message: f"cannot write {output}: {error.message}"))
   }
 }
+
+## Publishes two files together: both staged files are complete before either target is replaced, so a failure while
+## staging leaves both targets as they were.
+export proc publish_pair(first: Str, first_image: Bytes, first_mode: Int, second: Str, second_image: Bytes, second_mode: Int) -> Result[Unit, failure.LinkError] {
+  let first_target = fp"{first}"
+  let second_target = fp"{second}"
+  let first_staged = fs.temp_sibling(first_target)
+  let second_staged = fs.temp_sibling(second_target)
+  let written = try {
+    defer {
+      let _ = first_staged.remove()
+      let _ = second_staged.remove()
+    }
+    first_staged.write_new(first_image)?
+    first_staged.chmod(first_mode)?
+    second_staged.write_new(second_image)?
+    second_staged.chmod(second_mode)?
+    first_staged.rename(to: first_target, overwrite: true)?
+    second_staged.rename(to: second_target, overwrite: true)?
+  }
+  match written {
+    Ok(_) => Ok(())
+    Err(error) => Err(failure.LinkError.Io(path: first, message: f"cannot write {first} and {second}: {error.message}"))
+  }
+}

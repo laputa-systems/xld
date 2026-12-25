@@ -40,7 +40,7 @@ section-placement	strong	skeleton	pending	+src/,+tests/	xsht test tests/layout/p
 segment-options	strong	skeleton	pending	+src/,+tests/	xsht test tests/layout/segments_test.xsh
 thunks	strong	thunks-plan	pending	+src/,+tests/	xsht test tests/layout/thunk_layout_test.xsh
 compressed-debug	strong	debug	pending	+src/,+tests/	xsht test tests/codec
-separate-debug	cheap	debug,build-id	pending	+src/,+tests/	xsht test tests/emit/separate_debug_test.xsh
+separate-debug	cheap	debug,build-id	landed	+src/,+tests/	xsht test tests/emit/separate_debug_test.xsh
 emit-relocs	strong	symtab,eh-frame,merge-strings	pending	+src/,+tests/	xsht test tests/emit/emit_relocs_test.xsh
 gdb-index	strong	debug	pending	+src/,+tests/	xsht test tests/debug
 symbol-options	strong	inputs	pending	+src/,+tests/	xsht test tests/resolve/symbol_options_test.xsh

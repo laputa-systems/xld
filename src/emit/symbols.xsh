@@ -38,9 +38,11 @@ pure edge_of_image(resolution: plan.Resolution, layout: plan.Layout, site: plan.
   Ok(Placement(shndx: found, value: address))
 }
 
-pure in_section(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site, owner: Int, section: Int) -> Result[Placement?, failure.LinkError] {
-  if layout.addresses[owner][section] == null { return Ok(null) }
-  let address = arrange.symbol_address(resolution, layout, site)?
+pure in_section(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site, owner: Int, section: Int, in_file: Bool) -> Result[Placement?, failure.LinkError] {
+  var base = layout.addresses[owner][section]
+  if base == null and in_file { base = layout.positions[owner][section] }
+  if base == null { return Ok(null) }
+  let address = if in_file { arrange.symbol_in_file(resolution, layout, site)? } else { arrange.symbol_address(resolution, layout, site)? }
   # A thread-local symbol's value is its offset in the template, not an address.
   let template = thread.segment(layout)
   let thread_local = resolution.objects[site.object].symbols[site.symbol].kind == abi.STT_TLS
@@ -48,14 +50,14 @@ pure in_section(resolution: plan.Resolution, layout: plan.Layout, shndx: List[Li
 }
 
 # Where a defined symbol is in the output, or null when it has no place there: its section was discarded or never loaded.
-pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site) -> Result[Placement?, failure.LinkError] {
+pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site, in_file: Bool) -> Result[Placement?, failure.LinkError] {
   let symbol = resolution.objects[site.object].symbols[site.symbol]
   match symbol.place {
     object.Absolute => Ok(Placement(shndx: abi.SHN_ABS, value: symbol.value))
     object.Undefined => Ok(Placement(shndx: abi.SHN_UNDEF, value: 0))
     object.Common => Ok(null)
-    object.InSection(section) => in_section(resolution, layout, shndx, site, site.object, section)
-    object.InObject(owner, section) => in_section(resolution, layout, shndx, site, owner, section)
+    object.InSection(section) => in_section(resolution, layout, shndx, site, site.object, section, in_file)
+    object.InObject(owner, section) => in_section(resolution, layout, shndx, site, owner, section, in_file)
     object.ChunkStart(name) => Ok(Placement(shndx: edge_index(layout, name, false), value: arrange.symbol_address(resolution, layout, site)?))
     object.ChunkEnd(name) => Ok(Placement(shndx: edge_index(layout, name, true), value: arrange.symbol_address(resolution, layout, site)?))
     else => edge_of_image(resolution, layout, site)
@@ -76,7 +78,7 @@ pure encode(item: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkErr
 ## Builds .symtab and .strtab from a resolved and laid-out link. Left out: section symbols, .L names, symbols of sections
 ## that are not in the output, and every undefined symbol except a weak one that nothing defines. Global symbols with hidden
 ## or internal visibility are written local, as the donor does.
-export pure build(resolution: plan.Resolution, layout: plan.Layout) -> Result[sections.Tables, failure.LinkError] {
+export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false) -> Result[sections.Tables, failure.LinkError] {
   let shndx = sections.indices(resolution, layout)
   var locals: List[Entry] = []
   var globals: List[Entry] = []
@@ -85,7 +87,7 @@ export pure build(resolution: plan.Resolution, layout: plan.Layout) -> Result[se
     for index, symbol in unit.symbols {
       if index < unit.first_global {
         if symbol.kind == abi.STT_SECTION or symbol.name.starts_with(".L") or symbol.place is object.Undefined { continue }
-        let at = placement(resolution, layout, shndx, plan.Site(object: owner, symbol: index))?
+        let at = placement(resolution, layout, shndx, plan.Site(object: owner, symbol: index), in_file)?
         if at != null { locals += [entry(symbol, abi.STB_LOCAL, at)] }
         continue
       }
@@ -99,7 +101,7 @@ export pure build(resolution: plan.Resolution, layout: plan.Layout) -> Result[se
       let defining = resolution.sites.get(symbol.name)
       guard let site = defining else { continue }
       if site.object != owner or site.symbol != index { continue }
-      let at = placement(resolution, layout, shndx, site)?
+      let at = placement(resolution, layout, shndx, site, in_file)?
       if at == null { continue }
       if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL {
         locals += [entry(symbol, abi.STB_LOCAL, at)]
