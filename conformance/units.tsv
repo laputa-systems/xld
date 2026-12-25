@@ -39,12 +39,12 @@ icf	strong	gc,eh-frame	landed	+src/,+tests/	xsht test tests/resolve/icf_test.xsh
 section-placement	strong	skeleton	pending	+src/,+tests/	xsht test tests/layout/placement_test.xsh
 segment-options	strong	skeleton	pending	+src/,+tests/	xsht test tests/layout/segments_test.xsh
 thunks	strong	thunks-plan	pending	+src/,+tests/	xsht test tests/layout/thunk_layout_test.xsh
-compressed-debug	strong	debug	pending	+src/,+tests/	xsht test tests/codec
+compressed-debug	strong	debug	landed	+src/,+tests/	xsht test tests/codec
 separate-debug	cheap	debug,build-id	landed	+src/,+tests/	xsht test tests/emit/separate_debug_test.xsh
 emit-relocs	strong	symtab,eh-frame,merge-strings	pending	+src/,+tests/	xsht test tests/emit/emit_relocs_test.xsh
 gdb-index	strong	debug	pending	+src/,+tests/	xsht test tests/debug
 symbol-options	strong	inputs	pending	+src/,+tests/	xsht test tests/resolve/symbol_options_test.xsh
-gnu-property	cheap	build-id	pending	+src/,+tests/	xsht test tests/linker/property_test.xsh
+gnu-property	cheap	build-id	landed	+src/,+tests/	xsht test tests/linker/property_test.xsh
 dynamic-pie	strong	static-pie,dynamic-read,tables,tls-static,plt-code	pending	+src/,+tests/	sh dev/cases.sh ladder/50-dynamic-pie
 shared-library	strong	dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh ladder/51-shared-library ladder/52-dlopen
 pack-static	strong	static-pie,tls-static	landed	+src/,+tests/	sh dev/cases.sh @pack-static

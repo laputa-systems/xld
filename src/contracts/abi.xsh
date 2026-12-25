@@ -90,6 +90,8 @@ export const PT_GNU_EH_FRAME = 1685382480
 export const PT_GNU_STACK = 1685382481
 ## Pages that become read-only once the program is relocated.
 export const PT_GNU_RELRO = 1685382482
+## The `.note.gnu.property` section.
+export const PT_GNU_PROPERTY = 1685382483
 ## Executable segment.
 export const PF_X = 1
 ## Writable segment.

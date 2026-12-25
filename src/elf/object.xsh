@@ -5,7 +5,7 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.request
 use src.elf.fields
-use src.elf.inflate
+use src.codec.inflate
 use src.elf.names
 
 type Header = {name: Int, kind: Int, flags: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
