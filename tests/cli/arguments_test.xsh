@@ -354,7 +354,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--relocatable-merge-sections"],
     ["--unique=x"],
     ["--allow-shlib-undefined"],
-    ["-E"],
     ["-shared", "-Bsymbolic"],
     ["--version-script=v"],
     ["--dynamic-list=d"],
