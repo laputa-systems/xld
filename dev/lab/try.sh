@@ -4,6 +4,7 @@
 set -eu
 
 XLD_LINKER=$1 MACHINE=$2 rung=$3
+case $rung in /*) ;; *) rung=$PWD/$rung ;; esac
 directory=$(mktemp -d /tmp/try.XXXXXX)
 ln -s /xld/dev/lab/ld.sh "$directory/ld"
 ln -s /xld/dev/lab/ld.sh "$directory/mold"
