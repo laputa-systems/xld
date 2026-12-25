@@ -16,7 +16,7 @@ tls-static	strong	got,options	pending	+src/,+tests/	sh dev/cases.sh ladder/41-mu
 static-pie	strong	got,options	pending	+src/,+tests/	sh dev/cases.sh ladder/42-musl-static-pie
 merge-strings	cheap	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/23-merge-strings
 gc	cheap	skeleton	pending	+src/,+tests/	sh dev/cases.sh ladder/22-gc-sections
-debug	cheap	symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/25-debug
+debug	cheap	symtab	landed	+src/,+tests/	sh dev/cases.sh ladder/25-debug
 eh-frame	strong	symtab,reader	pending	+src/,+tests/	sh dev/cases.sh ladder/26-eh-frame
 relocatable	strong	reader,symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/27-relocatable
 defsym	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh ladder/28-defsym
