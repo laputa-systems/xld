@@ -24,7 +24,7 @@ response-files	cheap	options	pending	src/cli/response.xsh,+src/main.xsh,+src/cli
 build-id	cheap	options,symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/30-build-id
 tables	cheap	skeleton	landed	src/dynamic/hash.xsh,tests/dynamic/	xsht test tests/dynamic
 script-parser	strong	skeleton	landed	src/script/,tests/script/	xsht test tests/script
-version-script-parser	cheap	skeleton	pending	src/version/,tests/version/	xsht test tests/version
+version-script-parser	cheap	skeleton	landed	src/version/,tests/version/	xsht test tests/version
 demangle	cheap	skeleton	pending	src/demangle/,tests/demangle/	xsht test tests/demangle
 thunks-plan	cheap	reloc-arm64	pending	src/layout/thunks.xsh,tests/layout/thunks_test.xsh	xsht test tests/layout/thunks_test.xsh
 dynamic-read	strong	reader	pending	src/elf/shared.xsh,tests/elf/shared_test.xsh	xsht test tests/elf/shared_test.xsh
