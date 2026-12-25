@@ -180,8 +180,8 @@ test a_library_found_by_minus_l_may_be_a_script_like_glibcs_libc_so {
     write(dir / "lib/libc_nonshared.a", ARCHIVE)
     write(dir / "lib/libc.a", ARCHIVE)
     write_text(dir / "lib/libc.so", "/* GNU ld script */\nOUTPUT_FORMAT(elf64-x86-64)\nGROUP ( /lib/libc.so.6 /lib/libc_nonshared.a  AS_NEEDED ( /lib/ld-linux-x86-64.so.2 ) )\n")
-    let wanted = {...with_paths([request.Library("c")], [f"{dir}/lib"]), sysroot: f"{dir}"}
-    # The script's shared object stays refused by name outside a static link...
+    let wanted = {...with_paths([request.Library("c")], [f"{dir}/lib"]), sysroot: f"{dir}", output_kind: request.Relocatable}
+    # The script's shared object stays refused by name when the output cannot link one...
     assert failure_of(dir, wanted) == "unsupported shared object as input"
     # ...and `-static` takes libc.a instead of the script, so no shared object is read.
     let fixed = {...wanted, inputs: [request.State(request.StaticLinking(true)), request.Library("c")]}
@@ -196,7 +196,7 @@ test a_shared_object_in_as_needed_is_refused_all_the_same {
   tempdir dir {
     write(dir / "libB.so", SHARED)
     write_text(dir / "libscript.a", f"GROUP(AS_NEEDED({dir}/libB.so))")
-    let wanted = with_paths([request.Library("script")], [f"{dir}"])
+    let wanted = {...with_paths([request.Library("script")], [f"{dir}"]), output_kind: request.Relocatable}
     assert failure_of(dir, wanted) == "unsupported shared object as input"
     let fixed = {...wanted, inputs: [request.State(request.StaticLinking(true)), request.Library("script")]}
     assert failure_of(dir, fixed) == "usage /libB.so: attempted static link of a dynamic object"
@@ -260,11 +260,12 @@ test llvm_bitcode_is_refused_by_name {
   }
 }
 
-test a_shared_object_on_the_command_line_is_refused_by_name_and_a_truncated_object_is_left_to_the_reader {
+test a_shared_object_is_refused_by_name_where_the_output_cannot_link_one_and_a_truncated_object_is_left_to_the_reader {
   tempdir dir {
     write(dir / "x.so", SHARED)
     write(dir / "t.o", b"\x7fELF\x02")
-    assert failure_of(dir, ask([request.File(f"{dir}/x.so")])) == "unsupported shared object as input"
+    assert failure_of(dir, {...ask([request.File(f"{dir}/x.so")]), output_kind: request.Relocatable}) == "unsupported shared object as input"
+    assert failure_of(dir, {...ask([request.File(f"{dir}/x.so")]), output_kind: request.StaticPie}) == "unsupported shared object as input"
     assert read(dir, ask([request.File(f"{dir}/t.o")])) == ["/t.o"]
   }
 }

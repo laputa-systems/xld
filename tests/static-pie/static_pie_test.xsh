@@ -266,3 +266,48 @@ test a_static_executable_keeps_its_base_and_has_no_relro {
     Err(_) => assert false
   }
 }
+
+pure link_facts() -> dynamic.LinkFacts {
+  dynamic.LinkFacts(
+    needed: [], soname: null, runpath_tag: null, runpath: null, auxiliary: [], filter: [], audit: null, depaudit: null,
+    rela_count: 0, relative_count: 0, plt_count: 0, hash: false, gnu_hash: false, got_plt: false,
+    init: false, fini: false, init_name: "_init", fini_name: "_fini",
+    now: false, origin: false, global: false, initfirst: false, interpose: false, nodefaultlib: false, nodump: false,
+    pie: false, debug: false, spare: 0,
+  )
+}
+
+test link_entries_name_init_fini_and_set_the_requested_flags {
+  let facts = {
+    ...link_facts(), init: true, init_name: "foo", fini: true, fini_name: "bar",
+    now: true, origin: true, global: true, initfirst: true, interpose: true, nodefaultlib: true, nodump: true, pie: true, debug: true,
+  }
+  let entries = dynamic.link_entries(facts)
+  assert [entry.tag for entry in entries] == [6, 11, 5, 10, 12, 13, 30, 1879048187, 21, 0]
+  assert entries[4].value == dynamic.Defined("foo")
+  assert entries[5].value == dynamic.Defined("bar")
+  assert entries[6].value == dynamic.Constant(9)
+  assert entries[7].value == dynamic.Constant(134225059)
+  assert entries[8].value == dynamic.Constant(0)
+}
+
+test link_entries_carry_rpath_soname_audit_auxiliary_and_filter {
+  let facts = {
+    ...link_facts(), needed: [10, 20], runpath_tag: 29, runpath: 40, soname: 30,
+    auxiliary: [50], audit: 60, depaudit: 70, filter: [80],
+  }
+  let entries = dynamic.link_entries(facts)
+  assert [entry.tag for entry in entries] == [1, 1, 29, 14, 2147483645, 1879047932, 1879047931, 2147483647, 6, 11, 5, 10, 0]
+  let values = [entry.value for entry in entries]
+  assert values[0..8] == [
+    dynamic.Constant(10), dynamic.Constant(20), dynamic.Constant(40), dynamic.Constant(30),
+    dynamic.Constant(50), dynamic.Constant(60), dynamic.Constant(70), dynamic.Constant(80),
+  ]
+}
+
+test a_read_only_dynamic_section_has_no_write_flag {
+  match dynamic.part([dynamic.Entry(tag: 0, value: dynamic.Constant(0))], request.Amd64, false, false) {
+    Ok(part) => assert part.sections[0].flags == abi.SHF_ALLOC
+    Err(_) => assert false
+  }
+}

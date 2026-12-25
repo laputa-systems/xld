@@ -74,7 +74,7 @@ pure order(kind: Int, flags: Int) -> Int {
 
 const SHT_HASH = 5
 const SHT_DYNSYM = 11
-const SHT_GNU_HASH = 1879047926
+const SHT_GNU_HASH = 1879048182
 
 # The tables the linker adds to a position-independent output: its dynamic relocations, symbol and string tables.
 pure linker_table(unit: object.Object, section: object.Section) -> Bool {
@@ -188,7 +188,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   if first_thread_local >= 0 { chunks[first_thread_local].align = template_align }
   let table = chunks |> where .name == ehframe.HEADER_NAME
   let has_property = chunks |> any { |chunk| chunk.name == property.SECTION }
-  let has_dynamic = pie and (chunks |> any { |chunk| chunk.name == ".dynamic" })
+  let has_dynamic = chunks |> any { |chunk| chunk.name == ".dynamic" }
   let has_interp = chunks |> any { |chunk| chunk.name == ".interp" }
   let has_relro = pie and (chunks |> any { |chunk| rank(chunk.kind, chunk.flags) == 2 and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags) })
   let dynamic_segments = (if pie { 1 } else { 0 }) + (if has_interp { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 })
@@ -268,7 +268,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     let interp = plan.Segment(kind: abi.PT_INTERP, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: 1)
     segments = [segments[0], interp] + segments[1..]
   }
-  if !dynamic.is_empty() and pie {
+  if !dynamic.is_empty() {
     segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: abi.PF_R + abi.PF_W, offset: dynamic[0].offset, address: dynamic[0].address, file_size: dynamic[0].size, memory_size: dynamic[0].size, align: 8)]
   }
   if first_thread_local >= 0 { segments += [template_segment(chunks)] }

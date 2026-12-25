@@ -10,12 +10,29 @@ use src.io.scripts
 use src.resolve.select as selection
 
 ## One shared library read as an input, with the command line's path to it. fullpath is false when `-l` found it,
-## which changes the name the output uses when the library has no soname.
-export type DynamicInput = {path: Str, library: elfshared.Library, fullpath: Bool = true}
+## which changes the name the output uses when the library has no soname. as_needed says whether it was named under
+## `--as-needed`, and order is its place among the input files.
+export type DynamicInput = {path: Str, library: elfshared.Library, fullpath: Bool = true, as_needed: Bool = false, order: Int = 0}
 
-# The reader state that `--whole-archive`, `-Bstatic` and `--push-state` change.
-# `--as-needed` is not kept: every shared library the command line names is recorded as needed.
-type State = {whole: Bool, is_static: Bool}
+pure basename(path: Str) -> Str {
+  var at = path.byte_len() - 1
+  while at >= 0 {
+    if path.byte_at(at) == 47 { return path.byte_slice(at + 1) }
+    at -= 1
+  }
+  path
+}
+
+## The name an output's DT_NEEDED uses for a library: its soname, else the path given on the command line, else the
+## file's name when a library path found it.
+export pure needed_name(input: DynamicInput) -> Str {
+  let soname = input.library.soname ?? ""
+  if soname != "" { return soname }
+  if input.fullpath { input.path } else { basename(input.path) }
+}
+
+# The reader state that `--whole-archive`, `--as-needed`, `-Bstatic` and `--push-state` change.
+type State = {whole: Bool, is_static: Bool, as_needed: Bool = false}
 
 type Walk = {
   state: State,
@@ -114,27 +131,26 @@ pure kind_of(path: Str, data: Bytes) -> Kind {
 }
 
 # Adds one input file, with the files a thin archive's members name, or the files a linker script names in its place.
-proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, fullpath: Bool = true) -> Result[Walk, failure.LinkError] {
+proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, fullpath: Bool = true, order: Int = 0) -> Result[Walk, failure.LinkError] {
   var next = walk
   next.opened += [path]
   let data = read_file(path, next, wanted.limits)?
   next.total += data.len()
   match kind_of(path, data) {
     SharedObject => {
-      let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
       if next.state.is_static {
         return Err(failure.LinkError.Usage(message: f"{path}: attempted static link of a dynamic object"))
       }
-      if !dynamic {
+      if wanted.output_kind is request.Relocatable or wanted.output_kind is request.StaticPie {
         return Err(failure.LinkError.Unsupported(feature: "shared object as input", message: f"{path}: unsupported: shared object as input"))
       }
       let library = elfshared.parse(path, data, wanted.limits)?
-      next.libraries += [DynamicInput(path: path, library: library, fullpath: fullpath)]
+      next.libraries += [DynamicInput(path: path, library: library, fullpath: fullpath, as_needed: next.state.as_needed, order: order)]
       return Ok(next)
     }
     Bitcode => { return Err(failure.LinkError.Unsupported(feature: "LTO object", message: f"{path}: unsupported: LTO object")) }
     Unknown => { return Err(failure.malformed(path, "unknown file type")) }
-    Text => { return add_script(next, path, data, wanted, depth) }
+    Text => { return add_script(next, path, data, wanted, depth, order) }
     else => ()
   }
   var external: Map[Bytes] = {}
@@ -148,12 +164,12 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, fullpa
       external[member.name] = contents
     }
   }
-  next.sources += [selection.Source(name: path, data: data, whole: next.state.whole, lazy: next.in_lib, external: external)]
+  next.sources += [selection.Source(name: path, data: data, whole: next.state.whole, lazy: next.in_lib, external: external, order: order)]
   Ok(next)
 }
 
 # Reads the files a script names where the script stands, and keeps what else it carries.
-proc add_script(walk: Walk, path: Str, data: Bytes, wanted: request.Request, depth: Int) -> Result[Walk, failure.LinkError] {
+proc add_script(walk: Walk, path: Str, data: Bytes, wanted: request.Request, depth: Int, order: Int = 0) -> Result[Walk, failure.LinkError] {
   var next = walk
   if depth >= MAX_SCRIPT_DEPTH {
     return Err(failure.LinkError.Limit(limit: "script_depth", message: f"{path}: linker scripts nest deeper than {MAX_SCRIPT_DEPTH}"))
@@ -168,8 +184,8 @@ proc add_script(walk: Walk, path: Str, data: Bytes, wanted: request.Request, dep
   next.found.versions += contents.versions
   for named in contents.files {
     match named.target {
-      scripts.Opened(file) => next = add_file(next, file, wanted, depth + 1)?
-      scripts.Searched(library) => next = add_file(next, find_library(wanted.library_paths, library, next.state.is_static)?, wanted, depth + 1)?
+      scripts.Opened(file) => next = add_file(next, file, wanted, depth + 1, order: order)?
+      scripts.Searched(library) => next = add_file(next, find_library(wanted.library_paths, library, next.state.is_static)?, wanted, depth + 1, order: order)?
     }
   }
   Ok(next)
@@ -179,7 +195,7 @@ pure change(walk: Walk, state: request.InputState) -> Walk {
   var next = walk
   match state {
     request.WholeArchive(on) => next.state.whole = on
-    request.AsNeeded(_) => ()
+    request.AsNeeded(on) => next.state.as_needed = on
     request.StaticLinking(on) => next.state.is_static = on
     request.PushState => next.saved += [walk.state]
     request.PopState => {
@@ -201,11 +217,12 @@ export proc load_all(wanted: request.Request) -> Result[Loaded, failure.LinkErro
     state: State(whole: false, is_static: false), saved: [], in_lib: false, total: 0, sources: [], libraries: [], opened: [], scripts: 0,
     found: scripts.Contents(files: [], provides: [], assignments: [], versions: []),
   )
+  var order = 0
   for input in wanted.inputs {
     match input {
-      request.File(path) => walk = add_file(walk, path, wanted, 0)?
-      request.Library(name) => walk = add_file(walk, find_library(wanted.library_paths, name, walk.state.is_static)?, wanted, 0, fullpath: false)?
-      request.Script(path) => walk = add_file(walk, path, wanted, 0)?
+      request.File(path) => { walk = add_file(walk, path, wanted, 0, order: order)?; order += 1 }
+      request.Library(name) => { walk = add_file(walk, find_library(wanted.library_paths, name, walk.state.is_static)?, wanted, 0, fullpath: false, order: order)?; order += 1 }
+      request.Script(path) => { walk = add_file(walk, path, wanted, 0, order: order)?; order += 1 }
       request.StartGroup => ()
       request.EndGroup => ()
       request.State(state) => walk = change(walk, state)

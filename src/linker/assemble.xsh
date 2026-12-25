@@ -60,6 +60,7 @@ export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], m
   let edges = boundaries.part(objects + [defsym.target_references(wanted.defsyms, machine)], sites)
   let aliases = defsym.part(objects, sites, edges.symbols, wanted.defsyms)?
   let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
+    or (wanted.output_kind == request.Static and !libraries.is_empty())
   let parts = [
     merged,
     frames,

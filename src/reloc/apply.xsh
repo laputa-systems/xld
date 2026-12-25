@@ -69,6 +69,13 @@ pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, objec
   arrange.symbol_address(resolution, layout, site)
 }
 
+pure call_through_plt(machine: request.Machine, kind: Int) -> Bool {
+  match machine {
+    request.Amd64 => amd64.call_through_plt(kind)
+    request.Arm64 => arm64.call_through_plt(kind)
+  }
+}
+
 # The operand S: the symbol's address, its slot's address, the table's, the symbol's distance from the table, or its
 # distance from the thread pointer or the block's start.
 pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
@@ -78,6 +85,11 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
   if meaning is relocation.DtpOffset { return Ok(thread_local_target(resolution, layout, object_index, entry)? - frame(resolution, layout, object_index)?.block_start) }
   if meaning is relocation.Descriptor { return got.descriptor_address(resolution, layout, object_index, entry.symbol) }
   if meaning is relocation.ModuleSlot { return got.module_slot_address(resolution, layout, object_index, entry.symbol) }
+  let unit = resolution.objects[object_index]
+  if call_through_plt(unit.machine, entry.kind) and entry.symbol >= unit.first_global {
+    let name = unit.symbols[entry.symbol].name
+    if let Ok(plt_site) = resolution.plt.get(name) { return arrange.symbol_address(resolution, layout, plt_site) }
+  }
   let site = symbols.definition(resolution, object_index, entry.symbol)?
   if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
   if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, entry.symbol) }

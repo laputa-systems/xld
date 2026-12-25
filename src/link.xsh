@@ -33,6 +33,7 @@ use src.report.trace as report_trace
 use src.resolve.comdat
 use src.resolve.gc
 use src.resolve.icf
+use src.resolve.needed
 use src.resolve.select as selection
 use src.resolve.symbols
 use src.resolve.unresolved
@@ -49,7 +50,7 @@ pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Res
 pure entry_address(wanted: request.Request, resolution: plan.Resolution, layout: plan.Layout) -> Result[Int, failure.LinkError] {
   match resolution.sites.get(wanted.entry) {
     Ok(site) => arrange.symbol_address(resolution, layout, site)
-    Err(_) => Err(failure.LinkError.Undefined(symbol: wanted.entry, input: "", message: f"undefined symbol: {wanted.entry}: the entry point"))
+    Err(_) => Ok(0)
   }
 }
 
@@ -187,9 +188,9 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let assigned = scripts.defsyms(loaded.assignments)
   let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
   let defined_names = defsym.names(effective)
-  let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
   let referenced = defsym.references(effective) + effective.require_defined
-  let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
+  let library_claims = needed.claims(loaded.libraries)
+  let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs, library_claims: library_claims)?
   var objects = selected.objects
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
@@ -205,8 +206,6 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     if effective.strip != request.KeepAll { relocatable_objects = discard.strip_debug(relocatable_objects) }
     return Ok(Built(image: relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], trace_lines: trace_lines))
   }
-  var imports: Map[Bool] = {}
-  if dynamic_output { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   let chosen_provides = provides.choose(loaded.provides, objects, effective)
   let provided = provides.part(chosen_provides)
@@ -226,7 +225,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   var removed: List[Str] = []
   if effective.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple, imports: imports)?, {...effective, undefined: defsym.references(effective)})?
+    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
   }
@@ -251,9 +250,15 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
+  let object_sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
+  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries)
+  let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
+    or (effective.output_kind == request.Static and !kept_libraries.is_empty())
+  var imports: Map[Bool] = {}
+  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, provided)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, provided)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
@@ -263,7 +268,21 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
-  var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
+  var plt_sites: Map[plan.Site] = {}
+  let linker_index = resolved.objects.len() - 1
+  let linker_unit = resolved.objects[linker_index]
+  for index in range(linker_unit.first_global, linker_unit.symbols.len()) {
+    let symbol = linker_unit.symbols[index]
+    match symbol.place {
+      contract.InSection(section) => {
+        if section < linker_unit.sections.len() and linker_unit.sections[section].name == ".plt" {
+          plt_sites[symbol.name] = plan.Site(object: linker_index, symbol: index)
+        }
+      }
+      else => ()
+    }
+  }
+  var resolution = {...resolved, slots: dynamic_slots, imports: imports, plt: plt_sites, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, effective.z_stack_size)?
   let applied = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
@@ -283,7 +302,11 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
   }
   let pie = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
-  let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
+  let absent_entry = effective.entry not in resolution.sites
+  if absent_entry and !(effective.output_kind == request.Shared and effective.entry == "_start") and !effective.no_warnings {
+    warnings += [f"entry symbol is not defined: {effective.entry}"]
+  }
+  let entry = if absent_entry { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)

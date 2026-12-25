@@ -26,7 +26,7 @@ const STV_PROTECTED = 3
 const STT_FUNC = 2
 const SHT_HASH = 5
 const SHT_DYNSYM = 11
-const SHT_GNU_HASH = 1879047926
+const SHT_GNU_HASH = 1879048182
 const SYMBOL_SIZE = 24
 const RELA_SIZE = 24
 const WORD_SIZE = 8
@@ -97,7 +97,7 @@ pure field_width(machine: request.Machine, kind: Int) -> Int? {
   }
 }
 
-pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], machine: request.Machine) -> List[Str] {
+pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], machine: request.Machine, kind: request.OutputKind) -> List[Str] {
   var seen: Map[Bool] = {}
   var names: List[Str] = []
   for unit in objects {
@@ -107,8 +107,15 @@ pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[o
         if !call_through_plt(machine, entry.kind) { continue }
         if entry.symbol < unit.first_global { continue }
         let name = unit.symbols[entry.symbol].name
-        if name in sites or name in extra { continue }
-        if !(name in import_set) { continue }
+        if name in extra { continue }
+        var needed = false
+        if let Ok(site) = sites.get(name) {
+          let target = objects[site.object].symbols[site.symbol]
+          needed = kind == request.Shared and target.visibility != STV_PROTECTED and preemptible(target)
+        } else if name in import_set {
+          needed = true
+        }
+        if !needed { continue }
         if name not in seen {
           seen[name] = true
           names += [name]
@@ -173,21 +180,11 @@ pure got_section(base: object.Object) -> Int {
   -1
 }
 
-pure basename(path: Str) -> Str {
-  var at = path.byte_len() - 1
-  while at >= 0 {
-    if path.byte_at(at) == 47 { return path.byte_slice(at + 1) }
-    at -= 1
-  }
-  path
-}
-
 pure sonames(libraries: List[inputs.DynamicInput]) -> List[Str] {
   var seen: Map[Bool] = {}
   var names: List[Str] = []
   for input in libraries {
-    let fallback = if input.fullpath { input.path } else { basename(input.path) }
-    let name = input.library.soname ?? fallback
+    let name = inputs.needed_name(input)
     if name not in seen {
       seen[name] = true
       names += [name]
@@ -229,10 +226,12 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
   var exports_ordered: List[Export] = []
   for index in order { exports_ordered += [exports[index]] }
   var entries: List[DynEntry] = []
+  var import_count = 0
   for name in import_names {
     if name in export_names { continue }
     let info = import_info(name, libraries, objects)
     entries += [DynEntry(name: name, info: info.bind * 16 + info.kind, other: info.visibility, size: 0, defined: false)]
+    import_count += 1
   }
   for entry in exports_ordered {
     entries += [DynEntry(name: entry.name, info: entry.symbol.bind * 16 + entry.symbol.kind, other: entry.symbol.visibility, size: entry.symbol.size, defined: true)]
@@ -281,7 +280,7 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
   if style == request.HashGnu or style == request.HashBoth {
     var gnu_names: List[Str] = []
     for entry in exports_ordered { gnu_names += [entry.name] }
-    let gnu_data = hashes.gnu(gnu_names, 1 + import_names.len())?
+    let gnu_data = hashes.gnu(gnu_names, 1 + import_count)?
     parts += [linker.Part(
       sections: [object.Section(name: ".gnu.hash", kind: SHT_GNU_HASH, flags: SHF_ALLOC, align: 8, entry_size: 0, size: gnu_data.len(), link: 0, info: 0, data: gnu_data)],
       symbols: [], relocations: [[]],
@@ -498,12 +497,13 @@ pure build_relocations(machine: request.Machine, specs: Scan, objects_len: Int, 
   ))
 }
 
-pure build_plt(names: List[Str], machine: request.Machine) -> linker.Part {
+pure build_plt(names: List[Str], machine: request.Machine, weak: Map[Bool] = {}) -> linker.Part {
   if names.is_empty() { return linker.Part(sections: [], symbols: [], relocations: []) }
   let size = pltcode.HEADER_SIZE + names.len() * pltcode.ENTRY_SIZE
   var symbols: List[object.Symbol] = []
   for index, name in names {
-    symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
+    let bind = if name in weak { abi.STB_WEAK } else { abi.STB_GLOBAL }
+    symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index), size: 0, bind: bind, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
   }
   linker.Part(
     sections: [object.Section(name: ".plt", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_EXECINSTR, align: 16, entry_size: 0, size: size, link: 0, info: 0, data: bytes.concat([pack.padding(size)?]))],
@@ -571,7 +571,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   let got_index = got_section(base)
   var extra_map: Map[object.Symbol] = {}
   for symbol in extra { extra_map[symbol.name] = symbol }
-  let names = plt_names(objects, sites, extra_map, import_set, machine)
+  let names = plt_names(objects, sites, extra_map, import_set, machine, kind)
   var scan = scan_got(Scan(relative: [], named: [], fixed: [], imports: []), base, got_index, machine, kind, sites, objects, import_set, extra_map, objects_len)
   var object_index = 0
   while object_index < objects_len {
@@ -631,7 +631,16 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     extras += [part]
     next_section += part.sections.len()
   }
-  let plt_part = build_plt(names, machine)
+  var self_plt: Map[Bool] = {}
+  if kind == request.Shared {
+    for name in names {
+      if let Ok(site) = sites.get(name) {
+        let target = objects[site.object].symbols[site.symbol]
+        if target.visibility != STV_PROTECTED and preemptible(target) { self_plt[name] = true }
+      }
+    }
+  }
+  let plt_part = build_plt(names, machine, self_plt)
   var gotplt_index = -1
   if !names.is_empty() {
     extras += [plt_part]
