@@ -88,7 +88,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   var position = 0
   while position < ordered.len() {
     let entry = ordered[position]
-    if sequence.rewrites(unit.machine, entry.kind) {
+    if sequence.rewrites(unit.machine, section.data, entry) {
       let patch = rewritten(resolution, layout, object_index, section_index, ordered, position)?
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
       if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }

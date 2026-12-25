@@ -46,6 +46,7 @@ export pure reference(kind: Int) -> relocation.Reference {
   if kind in SLOT_RELATIVE { return relocation.Slot }
   if kind in [R_X86_64_GOTPC32, R_X86_64_GOTPC64] { return relocation.GotBase }
   if kind == R_X86_64_GOTOFF64 { return relocation.GotOffset }
+  if kind == R_X86_64_GOTTPOFF { return relocation.TpSlot }
   if kind in [R_X86_64_TPOFF32, R_X86_64_TPOFF64] { return relocation.TpOffset }
   if kind in [R_X86_64_DTPOFF32, R_X86_64_DTPOFF64] { return relocation.DtpOffset }
   relocation.Address

@@ -45,3 +45,14 @@ test local_thread_symbols_have_slots_by_object_and_index {
   let user = unit([symbol("", abi.STB_LOCAL, object.Absolute), symbol("x", abi.STB_LOCAL, object.InSection(1))], 2, [reloc(0, TP_PAGE, 1)])
   assert (got.slots([user, user], request.Arm64).get("t:l:1:1") ?? -1) == 1
 }
+
+test an_amd64_load_that_is_not_a_move_keeps_a_slot_and_a_move_does_not {
+  # mov x@gottpoff(%rip), %rax at 0 and add y@gottpoff(%rip), %rax at 7.
+  let code = bytes.from_ints([72, 139, 5, 0, 0, 0, 0, 72, 3, 5, 0, 0, 0, 0]) ?? b""
+  let blank = unit([symbol("", abi.STB_LOCAL, object.Absolute), symbol("x", abi.STB_GLOBAL, object.Undefined), symbol("y", abi.STB_GLOBAL, object.Undefined)], 1, [reloc(3, 22, 1), reloc(10, 22, 2)])
+  let user = {...blank, machine: request.Amd64, sections: [blank.sections[0], {...blank.sections[1], data: code, size: 14}]}
+  assert got.slots([user], request.Amd64).len() == 1
+  let part = got.part([user], {}, request.Amd64)
+  assert part.symbols[0].name == "y"
+  assert part.relocations == [[object.Relocation(offset: 0, kind: 18, symbol: 0, addend: 0)]]
+}

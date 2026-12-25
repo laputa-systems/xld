@@ -10,6 +10,7 @@ use src.contracts.relocation
 use src.contracts.request
 use src.reloc.amd64
 use src.reloc.arm64
+use src.reloc.tls
 
 const SLOT_SIZE = 8
 const TABLE_SYMBOL = "_GLOBAL_OFFSET_TABLE_"
@@ -67,6 +68,8 @@ pure collect(objects: List[object.Object], machine: request.Machine) -> Table {
         let meaning = reference(machine, entry.kind)
         if meaning is relocation.GotBase or meaning is relocation.GotOffset { table.base_needed = true }
         if !(meaning is relocation.Slot or meaning is relocation.TpSlot) { continue }
+        # A load that is rewritten to an immediate move never reads the slot.
+        if tls.rewrites(machine, unit.sections[section_index].data, entry) { continue }
         let name = if meaning is relocation.TpSlot { tp_key(unit, object_index, entry.symbol) } else { key(unit, object_index, entry.symbol) }
         if name in table.slots { continue }
         table.slots[name] = table.symbols.len()

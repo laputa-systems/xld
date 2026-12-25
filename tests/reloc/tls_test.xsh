@@ -99,15 +99,21 @@ test descriptor_sequence_becomes_an_immediate_move_and_a_nop {
 }
 
 test only_the_sequences_that_are_rewritten_are_claimed_and_two_need_no_symbol {
-  assert tls.rewrites(request.Amd64, TLSGD)
-  assert tls.rewrites(request.Amd64, GOTTPOFF)
-  assert !tls.rewrites(request.Amd64, 23)
-  assert !tls.rewrites(request.Amd64, PC32)
+  let load = raw([72, 139, 5, 0, 0, 0, 0])
+  let sum = raw([72, 3, 5, 0, 0, 0, 0])
+  assert tls.rewrites(request.Amd64, load, reloc(3, TLSGD))
+  assert tls.rewrites(request.Amd64, load, reloc(3, GOTTPOFF))
+  assert !tls.rewrites(request.Amd64, load, reloc(3, 23))
+  assert !tls.rewrites(request.Amd64, load, reloc(3, PC32))
+  # add foo@gottpoff(%rip), %rax keeps reading the slot.
+  assert !tls.rewrites(request.Amd64, sum, reloc(3, GOTTPOFF))
+  assert tls.needs_slot(request.Amd64, sum, reloc(3, GOTTPOFF))
+  assert !tls.needs_slot(request.Amd64, load, reloc(3, GOTTPOFF))
   assert !tls.uses_symbol(request.Amd64, TLSLD)
   assert !tls.uses_symbol(request.Amd64, TLSDESC_CALL)
   assert tls.uses_symbol(request.Amd64, GOTTPOFF)
-  assert tls.rewrites(request.Arm64, 562)
-  assert !tls.rewrites(request.Arm64, 549)
+  assert tls.rewrites(request.Arm64, load, reloc(0, 562))
+  assert !tls.rewrites(request.Arm64, load, reloc(0, 549))
 }
 
 pure arm_reloc(offset: Int, kind: Int) -> object.Relocation {
@@ -167,7 +173,7 @@ test processors_say_what_s_stands_for_in_thread_local_relocations {
   assert amd64.reference(18) is relocation.TpOffset
   assert amd64.reference(21) is relocation.DtpOffset
   assert amd64.reference(17) is relocation.DtpOffset
-  assert amd64.reference(22) is relocation.Address
+  assert amd64.reference(22) is relocation.TpSlot
   assert arm64.reference(549) is relocation.TpOffset
   assert arm64.reference(551) is relocation.TpOffset
   assert arm64.reference(545) is relocation.TpOffset
