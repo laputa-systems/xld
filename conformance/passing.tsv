@@ -2,6 +2,7 @@
 donor/cmdline	aarch64	native
 donor/defsym-error	aarch64	native
 donor/nostdlib	aarch64	native
+donor/response-file-nul	aarch64	native
 ladder/01-exit	aarch64	native
 ladder/01-exit	x86_64	emulated
 ladder/02-call	aarch64	native
@@ -41,3 +42,7 @@ ladder/23-merge-strings	aarch64	native
 ladder/23-merge-strings	x86_64	emulated
 ladder/24-got	aarch64	native
 ladder/24-got	x86_64	emulated
+ladder/25-debug	aarch64	native
+ladder/25-debug	x86_64	emulated
+ladder/29-response-file	aarch64	native
+ladder/29-response-file	x86_64	emulated

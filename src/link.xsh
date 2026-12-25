@@ -8,6 +8,7 @@ use src.emit.image
 use src.io.files
 use src.io.inputs
 use src.layout.arrange
+use src.layout.discard
 use src.layout.merge
 use src.linker.assemble
 use src.linker.got
@@ -55,7 +56,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.rpaths.is_empty(), option: "--rpath"),
     Refusal(asked: !wanted.enable_new_dtags, option: "--disable-new-dtags"),
     Refusal(asked: wanted.build_id != request.NoId, option: "--build-id"),
-    Refusal(asked: wanted.strip == request.StripDebug, option: "--strip-debug"),
     Refusal(asked: wanted.discard_all, option: "--discard-all"),
     Refusal(asked: wanted.retain_symbols_file != null, option: "--retain-symbols-file"),
     Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
@@ -177,6 +177,7 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(wanted, objects)?
   objects = comdat.deduplicate(objects)
+  if wanted.strip != request.KeepAll { objects = discard.strip_debug(objects) }
   let merged = merge.merge(objects)?
   objects = merged.objects
   let defined = symbols.resolve(objects)?

@@ -16,11 +16,11 @@ tls-static	strong	got,options	pending	+src/,+tests/	sh dev/cases.sh ladder/41-mu
 static-pie	strong	got,options	pending	+src/,+tests/	sh dev/cases.sh ladder/42-musl-static-pie
 merge-strings	cheap	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/23-merge-strings
 gc	cheap	skeleton	pending	+src/,+tests/	sh dev/cases.sh ladder/22-gc-sections
-debug	cheap	symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/25-debug
+debug	cheap	symtab	landed	+src/,+tests/	sh dev/cases.sh ladder/25-debug
 eh-frame	strong	symtab,reader	pending	+src/,+tests/	sh dev/cases.sh ladder/26-eh-frame
 relocatable	strong	reader,symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/27-relocatable
 defsym	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh ladder/28-defsym
-response-files	cheap	skeleton	pending	src/cli/response.xsh,+src/main.xsh,+src/cli/,+src/io/,+tests/cli/	sh dev/cases.sh ladder/29-response-file
+response-files	cheap	skeleton	landed	src/cli/response.xsh,+src/main.xsh,+src/cli/,+src/io/,+tests/cli/	sh dev/cases.sh ladder/29-response-file
 build-id	cheap	symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/30-build-id
 tables	cheap	skeleton	landed	src/dynamic/hash.xsh,tests/dynamic/	xsht test tests/dynamic
 script-parser	strong	skeleton	landed	src/script/,tests/script/	xsht test tests/script
