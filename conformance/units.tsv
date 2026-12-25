@@ -47,7 +47,7 @@ symbol-options	strong	inputs	pending	+src/,+tests/	xsht test tests/resolve/symbo
 gnu-property	cheap	build-id	pending	+src/,+tests/	xsht test tests/linker/property_test.xsh
 dynamic-pie	strong	static-pie,dynamic-read,tables,tls-static,plt-code	pending	+src/,+tests/	sh dev/cases.sh ladder/50-dynamic-pie
 shared-library	strong	dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh ladder/51-shared-library ladder/52-dlopen
-pack-static	strong	static-pie,tls-static	pending	+src/,+tests/	sh dev/cases.sh @pack-static
+pack-static	strong	static-pie,tls-static	landed	+src/,+tests/	sh dev/cases.sh @pack-static
 pack-archives	cheap	inputs,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-archives
 pack-map	cheap	dynamic-pie,map	pending	+src/,+tests/	sh dev/cases.sh @pack-map
 pack-relr	strong	shared-library,relr	pending	+src/,+tests/	sh dev/cases.sh @pack-relr

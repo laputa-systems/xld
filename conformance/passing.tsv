@@ -5,6 +5,8 @@ donor/cmdline	aarch64	native
 donor/cmdline	x86_64	native
 donor/defsym-error	aarch64	native
 donor/defsym-error	x86_64	native
+donor/defsym-overflow	aarch64	native
+donor/hello-static	aarch64	native
 donor/nostdlib	aarch64	native
 donor/nostdlib	x86_64	native
 donor/relocatable-archive	aarch64	native
@@ -15,6 +17,10 @@ donor/relocatable-mergeable-sections	aarch64	native
 donor/relocatable-mergeable-sections	x86_64	native
 donor/response-file-nul	aarch64	native
 donor/response-file-nul	x86_64	native
+donor/static-pie	aarch64	native
+donor/tlsdesc-static	aarch64	native
+donor/undefined	aarch64	native
+donor/undefined2	aarch64	native
 ladder/01-exit	aarch64	native
 ladder/01-exit	x86_64	native
 ladder/02-call	aarch64	native
