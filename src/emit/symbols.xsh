@@ -194,7 +194,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       if filter and symbol.name not in kept { continue }
       let at = placement(resolution, layout, shndx, site, in_file)?
       if at == null { continue }
-      if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL {
+      if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL or symbol.name in resolution.localized {
         local_position[owner][index] = locals.len()
         locals += [entry(symbol, abi.STB_LOCAL, at)]
       } else {

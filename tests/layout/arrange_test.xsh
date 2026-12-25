@@ -3,6 +3,7 @@ use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
 use src.layout.arrange
+use src.layout.segments as segs
 
 pure jobject() -> object.Object {
   let null_section = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
@@ -15,7 +16,7 @@ pure jobject() -> object.Object {
 test a_requested_section_start_sets_that_sections_address_without_aligning_it {
   var starts: Map[Int] = {}
   starts[".foo"] = 1048577
-  let laid = arrange.arrange(plan.Resolution(objects: [jobject()], sites: {}), request.Amd64, request.Limits(), request.Pie, false, starts)?
+  let laid = arrange.arrange(plan.Resolution(objects: [jobject()], sites: {}), request.Amd64, request.Limits(), request.Pie, false, segs.Options(), starts)?
   let foo = [chunk for chunk in laid.chunks if chunk.name == ".foo"]
   assert foo.len() == 1
   assert foo[0].address == 1048577

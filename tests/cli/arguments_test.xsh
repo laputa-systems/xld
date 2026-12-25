@@ -342,7 +342,7 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-static", "-pie", "-z", "x86-64-v3", "a.o"]) == "-z x86-64-v"
   assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
-  assert refused_option(["-r", "-Bsymbolic", "a.o"]) == "-Bsymbolic"
+  assert refused_option(["-r", "-Bsymbolic", "a.o"]) == ""
   assert refused_option(["-pie", "--pack-dyn-relocs=relr", "a.o"]) == ""
   assert refused_option(["-pie", "-z", "pack-relative-relocs", "a.o"]) == ""
   assert refused_option(["-pie", "--use-android-relr-tags", "a.o"]) == ""
@@ -358,19 +358,13 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--relocatable-merge-sections"],
     ["--unique=x"],
     ["--allow-shlib-undefined"],
-    ["--error-rwx-segments"],
-    ["-shared", "-Bsymbolic"],
-    ["--version-script=v"],
-    ["--dynamic-list=d"],
     ["--dynamic-list-data"],
     ["--exclude-libs=ALL"],
     ["-shared", "--filter=x"],
     ["-F", "x", "-shared"],
     ["--audit=x"],
     ["--depaudit=x"],
-    ["--default-symver"],
     ["--no-apply-dynamic-relocs"],
-    ["--undefined-version"],
     ["--package-metadata=x"],
     ["--image-base=0x1000"],
     ["--physical-image-base=0x1000"],
@@ -379,12 +373,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--section-order=.x"],
     ["--discard-section=.x"],
     ["--filler=0"],
-    ["--spare-program-headers=1"],
-    ["-N"],
-    ["-n"],
-    ["--oformat=binary"],
-    ["--no-rosegment"],
-    ["--execute-only"],
     ["--compact-debug"],
     ["--shuffle-sections"],
     ["--reverse-sections"],
@@ -392,8 +380,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--start-stop"],
     ["-C", "d"],
     ["--chroot=d"],
-    ["-z", "execstack"],
-    ["-z", "execstack-if-needed"],
     ["-z", "origin"],
     ["-z", "nodefaultlib"],
     ["-z", "global"],
@@ -404,9 +390,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-z", "nodump"],
     ["-z", "nocopyreloc"],
     ["-z", "keep-text-section-prefix"],
-    ["-z", "max-page-size=4096"],
-    ["-z", "separate-code"],
-    ["-z", "stack-size=4096"],
     ["-z", "start-stop-visibility=protected"],
     ["-z", "rodynamic"],
     ["-z", "rewrite-endbr"],
@@ -426,6 +409,24 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["--gdb-index"]) == ""
   assert refused_option(["-u", "x", "--defsym=a=1"]) == ""
   assert refused_option(["-l", "c"]) == ""
+}
+
+test segment_shape_options_are_honored {
+  for argv in [
+    ["--error-rwx-segments"], ["--spare-program-headers=1"], ["-N"], ["-n"], ["--nmagic"],
+    ["--oformat=binary"], ["--no-rosegment"], ["--execute-only"],
+    ["-z", "execstack"], ["-z", "execstack-if-needed"], ["-z", "max-page-size=4096"],
+    ["-z", "separate-code"], ["-z", "separate-loadable-segments"], ["-z", "noseparate-code"],
+    ["-z", "stack-size=4096"],
+  ] {
+    assert refused_option(argv) == "", argv.join(" ")
+  }
+  assert parsed(["-N"]).omagic
+  assert parsed(["-n"]).nmagic
+  assert parsed(["--nmagic"]).nmagic
+  assert parsed(["--oformat=binary"]).strip == request.StripAll
+  assert parsed(["--spare-program-headers=3"]).spare_program_headers == 3
+  assert parsed(["-z", "stack-size=0x900000"]).z_stack_size == 9437184
 }
 
 test a_static_pie_honors_what_it_implements_and_refuses_the_rest {
