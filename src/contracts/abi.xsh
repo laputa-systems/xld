@@ -78,10 +78,14 @@ export const STT_GNU_IFUNC = 10
 export const PT_LOAD = 1
 ## Dynamic linking information.
 export const PT_DYNAMIC = 2
+## Auxiliary notes.
+export const PT_NOTE = 4
 ## The program header table itself.
 export const PT_PHDR = 6
 ## Thread-local storage template.
 export const PT_TLS = 7
+## The table that finds frame records.
+export const PT_GNU_EH_FRAME = 1685382480
 ## Stack permissions.
 export const PT_GNU_STACK = 1685382481
 ## Pages that become read-only once the program is relocated.

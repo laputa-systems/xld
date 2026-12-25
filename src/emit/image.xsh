@@ -4,6 +4,7 @@ use src.contracts.abi
 use src.contracts.failure
 use src.contracts.plan
 use src.contracts.request
+use src.emit.late
 use src.emit.pack
 use src.emit.sections
 use src.emit.symbols
@@ -36,7 +37,7 @@ pure program_header(segment: plan.Segment) -> Result[Bytes, failure.LinkError] {
 
 ## Builds the whole output file. entry is the address of the first instruction. strip leaves out .symtab and .strtab.
 ## pie makes the file ET_DYN, as a static or dynamic PIE and a shared library are.
-export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool) -> Result[Bytes, failure.LinkError] {
+export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false) -> Result[Bytes, failure.LinkError] {
   var parts: List[Bytes] = []
   for segment in layout.segments { parts += [program_header(segment)?] }
   var cursor = HEADER_SIZE + PROGRAM_HEADER_SIZE * layout.segments.len()
@@ -46,7 +47,15 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
       let section = resolution.objects[piece.object].sections[piece.section]
       let start = chunk.offset + piece.offset
       if start > cursor { parts += [pack.padding(start - cursor)?] }
-      let contents = if section.kind == abi.SHT_NOBITS { pack.padding(section.size)? } else { apply.relocated(resolution, layout, piece.object, piece.section)? }
+      let computed = late.contents(resolution, layout, piece)?
+      var contents = pack.padding(0)?
+      if computed != null {
+        contents = computed
+      } else if section.kind == abi.SHT_NOBITS {
+        contents = pack.padding(section.size)?
+      } else {
+        contents = apply.relocated(resolution, layout, piece.object, piece.section)?
+      }
       parts += [contents]
       cursor = start + contents.len()
     }
