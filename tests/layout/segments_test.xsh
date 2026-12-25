@@ -99,6 +99,19 @@ test segment_flags_follow_write_exec_and_the_shaping_options {
   assert segments.flags(chunk, plain) == R
 }
 
+test note_segments_take_the_shaping_flags {
+  let sections = [section(".note.x", abi.SHT_NOTE, READONLY, 4, 20)]
+  let plain = laid_out(sections, request.Amd64, segments.Options())
+  let plain_note = (plain.segments |> where .kind == abi.PT_NOTE)[0]
+  assert plain_note.flags == R
+  let merged = laid_out(sections, request.Amd64, segments.Options(rosegment: false))
+  let merged_note = (merged.segments |> where .kind == abi.PT_NOTE)[0]
+  assert merged_note.flags == RX
+  let magic = laid_out(sections, request.Amd64, segments.Options(omagic: true))
+  let magic_note = (magic.segments |> where .kind == abi.PT_NOTE)[0]
+  assert magic_note.flags == RWE
+}
+
 test execute_only_refuses_a_writable_executable_section {
   let only = segments.policy(request.Amd64, segments.Options(execute_only: true))?
   let bad = plan.Chunk(name: ".code", kind: abi.SHT_PROGBITS, flags: TEXT + abi.SHF_WRITE, align: 1, address: 0, offset: 0, size: 1, pieces: [])

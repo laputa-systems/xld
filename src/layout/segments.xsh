@@ -146,6 +146,11 @@ export pure header_flags(policy: Policy) -> Int {
   flags_of(abi.SHF_ALLOC, policy)
 }
 
+## The program header flags of a read-only note segment.
+export pure note_flags(policy: Policy) -> Int {
+  flags_of(abi.SHF_ALLOC, policy)
+}
+
 ## Rejects --execute-only with a writable executable section, as the donor does.
 export pure check(chunks: List[plan.Chunk], policy: Policy) -> Result[Unit, failure.LinkError] {
   if !policy.execute_only { return Ok(()) }

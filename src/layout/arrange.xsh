@@ -181,6 +181,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let relro_enabled = pie and !policy.omagic and !policy.nmagic
   let has_relro = relro_enabled and (chunks |> any { |chunk| rank(chunk.kind, chunk.flags) == 2 and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags) })
   let header_flags = segs.header_flags(policy)
+  let note_segments = notes.segments(chunks, segs.note_flags(policy))
   var load_count = if policy.binary { 0 } else { 1 }
   if !policy.binary {
     var previous = header_flags
@@ -195,7 +196,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   }
   let dynamic_segments = (if pie { 1 } else { 0 }) + (if has_interp { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 })
   let extra = (if table.is_empty() { 1 } else { 2 }) + (if first_thread_local >= 0 { 1 } else { 0 }) + dynamic_segments
-  let segment_count = if policy.binary { 0 } else { load_count + extra + notes.segments(chunks).len() + (if has_property { 1 } else { 0 }) + policy.spare_program_headers }
+  let segment_count = if policy.binary { 0 } else { load_count + extra + note_segments.len() + (if has_property { 1 } else { 0 }) + policy.spare_program_headers }
   let headers = if policy.binary { 0 } else { HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count }
   var segments: List[plan.Segment] = if policy.binary { [] } else { [plan.Segment(kind: abi.PT_LOAD, flags: header_flags, offset: 0, address: base, file_size: headers, memory_size: headers, align: segs.header_align(policy))] }
   var addresses: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
@@ -293,7 +294,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: abi.PF_R + abi.PF_W, offset: dynamic[0].offset, address: dynamic[0].address, file_size: dynamic[0].size, memory_size: dynamic[0].size, align: 8)]
     }
     if first_thread_local >= 0 { segments += [template_segment(chunks)] }
-    segments += notes.segments(chunks)
+    segments += note_segments
     if !table.is_empty() {
       let found = chunks |> where .name == ehframe.HEADER_NAME
       segments += [plan.Segment(kind: abi.PT_GNU_EH_FRAME, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: 4)]
