@@ -12,6 +12,7 @@ use src.layout.arrange
 use src.layout.merge
 use src.linker.assemble
 use src.linker.got
+use src.resolve.comdat
 use src.resolve.gc
 use src.resolve.symbols
 
@@ -176,11 +177,10 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var objects: List[contract.Object] = []
   for input in loaded {
     let parsed = object.parse(input.name, input.data, wanted.limits)?
-    # Until the comdat unit lands, a COMDAT group would be kept once per object and link wrongly.
-    if parsed.groups |> any { .comdat } { return Err(failure.unsupported(f"{input.name}: COMDAT section groups")) }
     objects += [parsed]
   }
   let machine = machine_for(wanted, objects)?
+  objects = comdat.deduplicate(objects)
   var removed: List[Str] = []
   if wanted.gc_sections {
     let collected = gc.collect(symbols.resolve(objects)?, wanted)?
