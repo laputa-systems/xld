@@ -8,6 +8,7 @@ use src.debug.dwarf
 use src.debug.index as debug_index
 use src.debug.inputs as debug_inputs
 use src.emit.digest
+use src.emit.endbr
 use src.emit.image
 use src.emit.relocatable
 use src.emit.separate_debug
@@ -132,7 +133,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.z_dump, option: "-z nodump"),
     Refusal(asked: !wanted.z_copyreloc, option: "-z nocopyreloc"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
-    Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
   ]
   for refusal in refusals {
@@ -258,6 +258,14 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
   var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
+  let warn_textrel = effective.warn_textrel or (effective.output_kind == request.Shared and effective.warn_shared_textrel)
+  if warn_textrel and !effective.z_text {
+    let textrel_lines = dynamicout.textrel_warnings(objects, machine, effective.output_kind)
+    if !textrel_lines.is_empty() {
+      warnings += textrel_lines
+      warnings += ["creating a DT_TEXTREL in an output file"]
+    }
+  }
   var layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping)?
   layout = {...layout, plt_bti: plt_bti, plt_pac: effective.z_pac_plt}
   if segs.has_rwx(layout.segments) {
@@ -300,7 +308,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules, gdb_index_bytes)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, binary: effective.oformat_binary)?
+  var built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, binary: effective.oformat_binary)?
+  if effective.z_rewrite_endbr { built = endbr.rewrite(resolution, layout, machine, effective, built)? }
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
 }

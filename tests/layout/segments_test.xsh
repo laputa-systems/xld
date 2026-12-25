@@ -410,3 +410,24 @@ test rwx_detection_ignores_empty_segments {
   let real = [plan.Segment(kind: abi.PT_LOAD, flags: RWE, offset: 0, address: 0, file_size: 8, memory_size: 8, align: 4096)]
   assert segments.has_rwx(real)
 }
+
+test relro_can_be_disabled_and_openbsd_random_data_has_its_segments {
+  let sections = [section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".openbsd.randomdata", abi.SHT_PROGBITS, DATA, 8, 8)]
+  let enabled = laid_out(sections, request.Amd64, segments.Options(), request.StaticPie)
+  let relro = (enabled.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+  assert relro.file_size <= relro.memory_size
+  assert (relro.address + relro.memory_size) % 4096 == 0
+  let openbsd = (enabled.segments |> where .kind == abi.PT_OPENBSD_RANDOMIZE)[0]
+  assert openbsd.address == chunk(enabled, ".openbsd.randomdata").address
+  assert openbsd.flags == RW
+  let off = laid_out(sections, request.Amd64, segments.Options(relro: false), request.StaticPie)
+  assert !(off.segments |> any { |segment| segment.kind == abi.PT_GNU_RELRO })
+}
+
+test keep_text_section_prefix_splits_hot_unknown_and_unlikely {
+  let sections = [section(".text", abi.SHT_PROGBITS, TEXT, 16, 4), section(".text.hot.a", abi.SHT_PROGBITS, TEXT, 16, 4), section(".text.unknown.b", abi.SHT_PROGBITS, TEXT, 16, 4), section(".text.unlikely.c", abi.SHT_PROGBITS, TEXT, 16, 4)]
+  let plain = laid_out(sections, request.Amd64, segments.Options())
+  assert [found.name for found in plain.chunks] == [".text"]
+  let kept = laid_out(sections, request.Amd64, segments.Options(keep_text_prefix: true))
+  assert [found.name for found in kept.chunks] == [".text", ".text.hot", ".text.unknown", ".text.unlikely"]
+}

@@ -119,6 +119,27 @@ pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[o
   names
 }
 
+## Warning lines for absolute addresses in read-only sections of a dynamic output.
+export pure textrel_warnings(objects: List[object.Object], machine: request.Machine, kind: request.OutputKind) -> List[Str] {
+  if kind != request.Pie and kind != request.Shared { return [] }
+  let absolute = relocpie.absolute_64(machine)
+  var lines: List[Str] = []
+  for unit in objects {
+    for section_index, section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.size == 0 or section.flags.word_and(SHF_ALLOC) == 0 { continue }
+      if section.flags.word_and(abi.SHF_WRITE) != 0 or section.flags.word_and(abi.SHF_EXCLUDE) != 0 { continue }
+      for entry in unit.relocations[section_index] {
+        if entry.kind != absolute { continue }
+        let target = unit.symbols[entry.symbol]
+        if target.place is object.Absolute { continue }
+        let name = if target.name == "" { section.name } else { target.name }
+        lines += [f"{unit.name}:({section.name}+{entry.offset}): relocation against symbol `{name}' in read-only section"]
+      }
+    }
+  }
+  lines
+}
+
 # One dynamic relocation whose target has no name: a module identifier or a thread-local descriptor.
 type FixedSpec = {place_owner: Int, place_section: Int, place_offset: Int, kind: Int, addend: Int, target: object.Symbol? = null}
 
@@ -298,6 +319,7 @@ type Scan = {
   named: List[NamedSpec],
   fixed: List[FixedSpec],
   imports: List[Str],
+  textrel: Bool = false,
 }
 
 pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], objects: List[object.Object], import_set: Map[Bool], extra: Map[object.Symbol], objects_len: Int) -> Scan {
@@ -329,7 +351,18 @@ pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.
   result
 }
 
-pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], import_set: Map[Bool], extra: Map[object.Symbol], slots: Map[Int], got_index: Int, objects_len: Int) -> Result[Scan, failure.LinkError] {
+const HEX_DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+
+pure hex(number: Int) -> Str {
+  if number < 16 { return HEX_DIGITS[number] }
+  hex(number / 16) + HEX_DIGITS[number % 16]
+}
+
+pure textrel_error(unit: object.Object, section: object.Section, entry: object.Relocation, name: Str) -> failure.LinkError {
+  failure.LinkError.Report(lines: [f"{unit.name}:({section.name}+{entry.offset}): relocation at offset 0x{hex(entry.offset)} against symbol `{name}' can not be used; recompile with -fPIC"])
+}
+
+pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], import_set: Map[Bool], extra: Map[object.Symbol], slots: Map[Int], got_index: Int, objects_len: Int, wanted: request.Request) -> Result[Scan, failure.LinkError] {
   let unit = objects[object_index]
   let absolute = relocpie.absolute_64(machine)
   var result = scan
@@ -350,26 +383,33 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
       if entry.kind == absolute {
         let writable = section.flags.word_and(SHF_WRITE) != 0
         let target = unit.symbols[entry.symbol]
+        if target.place is object.Absolute { continue }
+        var textrel = false
+        var name = target.name
         if entry.symbol < unit.first_global {
           let local = input_local_target(object_index, target)
-          if local != null and writable {
+          if local != null {
             result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: local ?? target, addend: entry.addend)]
+            textrel = !writable
+            if name == "" { name = section.name }
           }
-          continue
-        }
-        let name = target.name
-        match decide(name, kind, sites, objects, import_set, extra) {
-          Relative => {
-            if writable {
+        } else {
+          match decide(name, kind, sites, objects, import_set, extra) {
+            Relative => {
               result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
+              textrel = !writable
             }
+            Named => {
+              result.named += [NamedSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, kind: absolute, name: name, addend: entry.addend)]
+              result.imports = add_unique(result.imports, name)
+              textrel = !writable
+            }
+            Absent => ()
           }
-          Named => {
-            if !writable { return Err(failure.unsupported(f"{unit.name}:({section.name}): text relocation")) }
-            result.named += [NamedSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, kind: absolute, name: name, addend: entry.addend)]
-            result.imports = add_unique(result.imports, name)
-          }
-          Absent => ()
+        }
+        if textrel {
+          result.textrel = true
+          if wanted.z_text { return Err(textrel_error(unit, section, entry, name)) }
         }
         continue
       }
@@ -562,7 +602,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   var scan = scan_got(Scan(relative: [], named: [], fixed: [], imports: []), base, got_index, machine, kind, sites, objects, import_set, extra_map, objects_len)
   var object_index = 0
   while object_index < objects_len {
-    scan = scan_objects(scan, objects, object_index, machine, kind, sites, import_set, extra_map, slots, got_index, objects_len)?
+    scan = scan_objects(scan, objects, object_index, machine, kind, sites, import_set, extra_map, slots, got_index, objects_len, wanted)?
     object_index += 1
   }
   var imports: List[Str] = names
@@ -649,6 +689,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     spare: wanted.spare_dynamic_tags,
     bti: plt_bti,
     pac: plt_pac,
+    textrel: scan.textrel,
   )
   let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites, wanted.z_rodynamic)?
   extras += [dynamic]

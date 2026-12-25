@@ -394,7 +394,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-z", "nodump"],
     ["-z", "nocopyreloc"],
     ["-z", "start-stop-visibility=protected"],
-    ["-z", "rewrite-endbr"],
     ["-z", "dynamic-undefined-weak"],
   ]
   for argv in cases {

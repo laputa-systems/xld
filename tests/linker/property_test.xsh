@@ -2,6 +2,8 @@ use src.contracts.abi
 use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
+use src.elf.gnu_note
+use src.elf.shared as elfshared
 use src.layout.arrange
 use src.linker.property
 
@@ -188,4 +190,25 @@ test arrange_drops_input_notes_and_covers_the_output_note {
   assert property_segments[0].file_size == chunk.size
   assert property_segments[0].memory_size == chunk.size
   assert property_segments[0].align == 8
+}
+
+pure library(name: Str, properties: List[gnu_note.Entry]) -> elfshared.Library {
+  elfshared.Library(name: name, soname: null, needed: [], machine: request.Arm64, symbols: [], properties: properties)
+}
+
+test gcs_report_dynamic_names_libraries_missing_gcs {
+  let a = unit("a.o", request.Arm64, [note([entry(ARM64_AND, 5)])])
+  let missing = library("d.so", [])
+  let marked = library("c.so", [gnu_note.Entry(key: ARM64_AND, value: 5)])
+  let always = {...plain(), z_gcs: request.GcsAlways}
+  let built = property.construct([a], request.Arm64, always, [missing])
+  assert [found.message for found in built.diagnostics] == ["d.so: -z gcs-report-dynamic=warning: missing GNU_PROPERTY_AARCH64_FEATURE_1_GCS"]
+  assert built.diagnostics[0].warning
+  let quiet = property.construct([a], request.Arm64, always, [marked])
+  assert quiet.diagnostics.is_empty()
+  let error = property.construct([a], request.Arm64, {...plain(), z_gcs_report_dynamic: request.ReportError}, [missing])
+  assert [found.message for found in error.diagnostics] == ["d.so: -z gcs-report-dynamic=error: missing GNU_PROPERTY_AARCH64_FEATURE_1_GCS"]
+  assert !error.diagnostics[0].warning
+  let x86 = property.construct([unit("a.o", request.Amd64, [])], request.Amd64, always, [missing])
+  assert x86.diagnostics.is_empty()
 }
