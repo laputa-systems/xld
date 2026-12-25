@@ -164,3 +164,32 @@ test a_thin_archive_reads_the_files_it_names {
   let missing = selection.Source(name: "t.a", data: listing)
   assert chosen([plain("main.o", [need("x")]), missing])[0].starts_with("error: ")
 }
+
+# The names the objects the link uses, with the command line referring to `referenced` and defining `defined`.
+pure chosen_for(sources: List[selection.Source], referenced: List[Str], defined: List[Str]) -> List[Str] {
+  match selection.select_with(sources, referenced, defined, LIMITS) {
+    Ok(objects) => [each.name for each in objects]
+    Err(problem) => [f"error: {problem.message}"]
+  }
+}
+
+test an_undefined_name_on_the_command_line_pulls_a_member {
+  let lib = library("lib.a", [member("p.o", [def("p"), need("q")]), member("q.o", [def("q")]), member("other.o", [def("other")])], true)
+  assert chosen_for([plain("main.o", [def("main")]), lib], ["p"], []) == ["main.o", "lib.a(p.o)", "lib.a(q.o)"]
+  assert chosen_for([plain("main.o", [def("main")]), lib], [], []) == ["main.o"]
+}
+
+test an_undefined_name_that_nothing_defines_pulls_nothing {
+  let lib = library("lib.a", [member("p.o", [def("p")])], true)
+  assert chosen_for([plain("main.o", [def("main")]), lib], ["nowhere"], []) == ["main.o"]
+}
+
+test a_name_the_command_line_defines_keeps_the_member_out {
+  let lib = library("lib.a", [member("p.o", [def("p")])], true)
+  assert chosen_for([plain("main.o", [need("p")]), lib], [], ["p"]) == ["main.o"]
+  assert chosen_for([plain("main.o", [need("p")]), lib], [], []) == ["main.o", "lib.a(p.o)"]
+}
+
+test the_command_line_is_not_a_chosen_file {
+  assert chosen_for([], ["x"], ["y"]) == []
+}

@@ -14,6 +14,7 @@ use src.layout.arrange
 use src.layout.discard
 use src.layout.merge
 use src.linker.assemble
+use src.linker.defsym
 use src.linker.ehframe
 use src.linker.got
 use src.resolve.comdat
@@ -70,14 +71,12 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.ignore_data_address_equality, option: "--ignore-data-address-equality"),
     Refusal(asked: wanted.init != null, option: "--init"),
     Refusal(asked: wanted.fini != null, option: "--fini"),
-    Refusal(asked: !wanted.undefined.is_empty(), option: "--undefined"),
     Refusal(asked: !wanted.undefined_globs.is_empty(), option: "--undefined-glob"),
     Refusal(asked: !wanted.require_defined.is_empty(), option: "--require-defined"),
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: !wanted.wrap.is_empty(), option: "--wrap"),
     Refusal(asked: !wanted.trace_symbols.is_empty(), option: "--trace-symbol"),
     Refusal(asked: wanted.trace, option: "--trace"),
-    Refusal(asked: !wanted.defsyms.is_empty(), option: "--defsym"),
     Refusal(asked: wanted.allow_multiple_definition, option: "--allow-multiple-definition"),
     Refusal(asked: wanted.report_undefined == false, option: "--unresolved-symbols=ignore-all"),
     Refusal(asked: !wanted.error_unresolved, option: "--warn-unresolved-symbols"),
@@ -176,14 +175,15 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
   let loaded = inputs.load(wanted)?
   if loaded.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
-  var objects = selection.select(loaded, wanted.limits)?
+  let defined_names = defsym.names(wanted)
+  var objects = selection.select_with(loaded, defsym.references(wanted), defined_names, wanted.limits)?
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(wanted, objects)?
-  objects = comdat.deduplicate(objects)
+  objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if wanted.strip != request.KeepAll { objects = discard.strip_debug(objects) }
   var removed: List[Str] = []
   if wanted.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects)?, wanted)?
+    let collected = gc.collect(symbols.resolve(objects)?, {...wanted, undefined: defsym.references(wanted)})?
     objects = collected.objects
     removed = collected.removed
   }
@@ -191,7 +191,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let framed = ehframe.construct(merged.objects, machine, wanted.eh_frame_hdr ?? true)?
   objects = framed.objects
   let defined = symbols.resolve(objects)?
-  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, wanted.build_id)])?
+  let linker_unit = assemble.linker_object_with(objects, defined.sites, machine, merged.part, framed.part, wanted.build_id, wanted.defsyms)?
+  let resolved = symbols.resolve(objects + [linker_unit])?
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
   let built = image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)?
