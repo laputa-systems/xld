@@ -50,36 +50,29 @@ Seed stage 0 = externally built pinned XSH/xsht, compiler/assembler and mold/lld
 
 ## Status
 
-The campaign is paused, not blocked. No worker is running. main holds the judge, the lab for both processors, and a linker for static executables, static PIE with musl, static TLS and `-r`. Next step for a coordinator: read `coordinating.md`, then start at "Resume here".
+The campaign is running. main holds the judge, the lab for both processors, a linker for static executables, static PIE with musl, static TLS and `-r`, and the static donor pack cases.
 
 ### Where it stands
 
-31 of 83 units have landed, none is accepted, 46 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively, at `8a8e83a`:
+35 of 83 units have landed, none is accepted, 42 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively, at `72fec6f`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
 | Own ladder | 32 of 36 | 33 of 36 |
-| Donor, static | 6 of 46 | 8 of 54 |
+| Donor, static | 12 of 46 | 17 of 54 |
 | Donor, dynamic | 1 of 395 | 1 of 433 |
 
-The ladder rungs that need a dynamic output (50, 51 and 52) fail on both processors. `-pie`, `-shared` and `--dynamic-linker` stop most of the failing cases: about 370 failures in the x86_64 run name one of them. No gate has been attempted.
+The ladder rungs that need a dynamic output (50, 51 and 52) fail on both processors. `-pie`, `-shared` and `--dynamic-linker` stop most of the failing cases. No gate has been attempted; `static-gate` waits on `pack-archives`, which waits on `dynamic-pie`.
 
 ### Resume here
 
-Three units have unfinished work on `origin/hill/UNIT`. The branch is also the claim, so `make next` shows them as claimed and `make claim` refuses them. `coordinating.md` says how to check one out. Nobody has reviewed these diffs, and all three are behind main.
-
-| Unit | Branch | State | What is left |
-| --- | --- | --- | --- |
-| `plt-code` | `f8a9deb` | encoder and 23 tests pass | check the brief's list; the commit is a snapshot, not a finished unit |
-| `script-inputs` | `5da996c` | code and tests drafted | the tests do not type-check: named arguments and a removed membership method |
-| `version-tables` | `08760d5` | code drafted | no tests yet |
+Ten units are claimed and in progress on `origin/hill/UNIT`: `dynamic-pie` (critical path), `map`, `symbol-table-options`, `gnu-property`, `compressed-debug`, `icf`, `symbol-options`, `gdb-index`, `emit-relocs` and `separate-debug`. `pack-static` landed at `72fec6f`, and `conformance/packs.tsv` narrowed it to its four static cases; the 14 dynamic-link cases it used to own now fall through to `pack-dynamic`.
 
 Suggested order:
 
-1. Finish `plt-code`. It is the only thing `dynamic-pie` still waits for. `shared-library` waits for `dynamic-pie`, and most donor cases wait for those two. This chain decides how long the campaign takes.
-2. `pack-static` at the same time. It is ready, and `static-gate` needs it.
-3. `script-inputs` and `version-tables`, then the other ready units of `make next`. They build features that need no dynamic output, so that the packs only have to connect them. `section-placement`, `segment-options` and `thunks` all edit `src/layout/arrange.xsh`: run them one after another.
-4. Score x86_64 natively after each group (`coordinating.md`, "Scoring x86_64").
+1. Land `dynamic-pie` first: `shared-library` and `pack-dynamic` wait for it, and most donor cases wait for those.
+2. Land the other claimed units as their reviews pass, then claim `section-placement`, `segment-options` and `thunks` one after another (all three edit `src/layout/arrange.xsh`).
+3. Score x86_64 natively after each group (`coordinating.md`, "Scoring x86_64").
 
 ### Known gaps to carry into later units
 
