@@ -70,11 +70,8 @@ pure kind_option(kind: request.OutputKind) -> Str {
 ## Refuses, by name, an option the request carries that no stage honors yet. An accepted option that does nothing is a defect.
 ## The unit that implements a field deletes its line.
 export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failure.LinkError] {
-  let elsewhere = wanted.output_kind != request.Static
   let static_link = wanted.output_kind == request.Static
   let static_pie = wanted.output_kind == request.StaticPie
-  # What only a dynamic output has: a static PIE has no dynamic symbols, so no hash table either.
-  let dynamic = elsewhere and !static_pie
   let dynamic_output = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
   let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
@@ -83,14 +80,13 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.output_kind != request.Shared and wanted.soname != null, option: "--soname"),
     Refusal(asked: !dynamic_output and !wanted.rpaths.is_empty(), option: "--rpath"),
     Refusal(asked: !dynamic_output and !wanted.enable_new_dtags, option: "--disable-new-dtags"),
-    Refusal(asked: (wanted.output_kind == request.Static or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
+    Refusal(asked: (wanted.static_link or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
-    Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
     Refusal(asked: relocated and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
     Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
     Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
@@ -218,6 +214,9 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
   let defined_names = defsym.names(effective)
   let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
+  let exports_requested = effective.export_dynamic or !effective.dynamic_list.is_empty() or effective.dynamic_list_data
+  let dynamic_tables = dynamic_output or (effective.output_kind is request.Static and (!loaded.libraries.is_empty() or effective.dynamic_linker != null or exports_requested))
+  let dynamic_got = dynamic_output or (effective.output_kind is request.Static and (!loaded.libraries.is_empty() or effective.dynamic_linker != null))
   let referenced = defsym.references(effective) + effective.require_defined
   let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
   var objects = selected.objects
@@ -236,7 +235,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     return Ok(Built(image: relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], trace_lines: trace_lines))
   }
   var imports: Map[Bool] = {}
-  if dynamic_output { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
+  if dynamic_tables { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   var warnings: List[Str] = []
   let repeated = symbols.duplicates(objects)
@@ -280,7 +279,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
-  let dynamic_slots = got.slots(objects, machine, dynamic_output)
+  let dynamic_slots = got.slots(objects, machine, dynamic_got)
   let lists = dynamic_lists(effective)?
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, lists)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?

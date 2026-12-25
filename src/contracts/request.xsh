@@ -111,6 +111,7 @@ export type Request = {
   entry: Str = "_start",
   limits: Limits,
   output_kind: OutputKind = DEFAULT_KIND,
+  static_link: Bool = false,
   library_paths: List[Str] = [],
   sysroot: Str? = null,
   directory: Str? = null,

@@ -60,7 +60,10 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
 export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, properties: linker.Part, wanted: request.Request, libraries: List[inputs.DynamicInput] = [], slots: Map[Int] = {}, lists: List[assign.Listing] = []) -> Result[object.Object, failure.LinkError] {
   let edges = boundaries.part(objects + [defsym.target_references(wanted.defsyms, machine)], sites, wanted.start_stop, wanted.z_start_stop_visibility_protected)
   let aliases = defsym.part(objects, sites, edges.symbols, wanted.defsyms)?
-  let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
+  let dynamic_output = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
+  let exports_requested = wanted.export_dynamic or !wanted.dynamic_list.is_empty() or wanted.dynamic_list_data
+  let static_needs_tables = wanted.output_kind is request.Static and (!libraries.is_empty() or wanted.dynamic_linker != null or exports_requested)
+  let dynamic_got = dynamic_output or (wanted.output_kind is request.Static and (!libraries.is_empty() or wanted.dynamic_linker != null))
   let parts = [
     merged,
     frames,
@@ -68,11 +71,11 @@ export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], m
     commons.part(objects, sites),
     buildid.part(wanted.build_id),
     defsym.unshadowed(edges, aliases),
-    got.part(objects, sites, machine, dynamic),
+    got.part(objects, sites, machine, dynamic_got),
     aliases,
   ]
   if wanted.output_kind == request.StaticPie { return Ok(join(parts + staticpie.parts(objects, join(parts, machine), sites, machine, wanted)?, machine)) }
-  if !dynamic { return Ok(join(parts, machine)) }
+  if !(dynamic_output or static_needs_tables) { return Ok(join(parts, machine)) }
   let base = join(parts, machine)
   Ok(join(parts + dynamicout.parts(objects, base, sites, machine, wanted, libraries, slots, lists)?, machine))
 }

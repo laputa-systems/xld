@@ -343,11 +343,17 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
   assert refused_option(["-r", "-Bsymbolic", "a.o"]) == "-Bsymbolic"
+  assert refused_option(["-E", "a.o"]) == ""
+  assert refused_option(["-I", "/lib/ld.so", "a.o"]) == ""
+  assert refused_option(["-shared", "-Bsymbolic", "a.o"]) == ""
+  assert refused_option(["-dynamic-list=d", "a.o"]) == ""
+  assert refused_option(["-dynamic-list-data", "a.o"]) == ""
+  assert refused_option(["--start-stop", "a.o"]) == ""
+  assert refused_option(["-z", "start-stop-visibility=protected", "a.o"]) == ""
 }
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
-    ["-I", "x"],
     ["-soname", "x"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
@@ -355,7 +361,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--unique=x"],
     ["--allow-shlib-undefined"],
     ["--error-rwx-segments"],
-    ["-E"],
     ["--version-script=v"],
     ["--exclude-libs=ALL"],
     ["-shared", "--filter=x"],
