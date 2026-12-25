@@ -25,6 +25,9 @@ const R_X86_64_DTPOFF64 = 17
 ## The 64-bit offset from the thread pointer, which fills a thread-pointer slot.
 export const R_X86_64_TPOFF64 = 18
 const R_X86_64_DTPOFF32 = 21
+const R_X86_64_TLSLD = 20
+## The dynamic relocation that writes a module identifier into a local-dynamic block.
+export const R_X86_64_DTPMOD64 = 16
 const R_X86_64_GOTTPOFF = 22
 const R_X86_64_TPOFF32 = 23
 
@@ -34,16 +37,22 @@ const SLOT_RELATIVE = [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPC
 export pure width(kind: Int) -> Int? {
   if kind == R_X86_64_NONE { return 0 }
   if kind in [R_X86_64_64, R_X86_64_PC64, R_X86_64_GOTOFF64, R_X86_64_GOTPCREL64, R_X86_64_GOTPC64, R_X86_64_DTPOFF64, R_X86_64_TPOFF64] { return 8 }
-  if kind in [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX, R_X86_64_GOTPC32, R_X86_64_DTPOFF32, R_X86_64_TPOFF32, R_X86_64_GOTTPOFF] { return 4 }
+  if kind in [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX, R_X86_64_GOTPC32, R_X86_64_DTPOFF32, R_X86_64_TPOFF32, R_X86_64_GOTTPOFF, R_X86_64_TLSLD] { return 4 }
   if kind == R_X86_64_16 or kind == R_X86_64_PC16 { return 2 }
   if kind == R_X86_64_8 or kind == R_X86_64_PC8 { return 1 }
   if kind == R_X86_64_PC32 or kind == R_X86_64_PLT32 or kind == R_X86_64_32 or kind == R_X86_64_32S { return 4 }
   null
 }
 
+## Whether a call or jump through a symbol goes through the procedure linkage table when the symbol is not defined here.
+export pure call_through_plt(kind: Int) -> Bool {
+  kind == R_X86_64_PLT32
+}
+
 ## What S means for a relocation. PLT32 is a direct call: the symbol is defined in a static output.
 export pure reference(kind: Int) -> relocation.Reference {
   if kind in SLOT_RELATIVE { return relocation.Slot }
+  if kind == R_X86_64_TLSLD { return relocation.ModuleSlot }
   if kind in [R_X86_64_GOTPC32, R_X86_64_GOTPC64] { return relocation.GotBase }
   if kind == R_X86_64_GOTOFF64 { return relocation.GotOffset }
   if kind == R_X86_64_GOTTPOFF { return relocation.TpSlot }
