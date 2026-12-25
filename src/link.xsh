@@ -8,6 +8,7 @@ use src.elf.object
 use src.emit.image
 use src.io.files
 use src.layout.arrange
+use src.layout.merge
 use src.linker.assemble
 use src.linker.got
 use src.resolve.symbols
@@ -33,13 +34,20 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   let loaded = files.load(wanted)?
   if loaded.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   var objects: List[contract.Object] = []
-  for input in loaded { objects += [object.parse(input.name, input.data, wanted.limits)?] }
+  for input in loaded {
+    let parsed = object.parse(input.name, input.data, wanted.limits)?
+    # Until the comdat unit lands, a COMDAT group would be kept once per object and link wrongly.
+    if parsed.groups |> any { .comdat } { return Err(failure.unsupported(f"{input.name}: COMDAT section groups")) }
+    objects += [parsed]
+  }
   let machine = machine_for(wanted, objects)?
+  let merged = merge.merge(objects)?
+  objects = merged.objects
   let inputs = symbols.resolve(objects)?
-  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine)])?
+  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part)])?
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
-  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?)
+  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip_all)
 }
 
 ## Links and publishes the output. On failure the output path is untouched.
