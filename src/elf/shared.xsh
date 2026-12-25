@@ -33,6 +33,7 @@ export type Library = {
   name: Str,
   soname: Str?,
   needed: List[Str],
+  audit: Str = "",
   machine: request.Machine,
   symbols: List[Symbol],
 }
@@ -65,6 +66,7 @@ const SHN_XINDEX = 65535
 const DT_NULL = 0
 const DT_NEEDED = 1
 const DT_SONAME = 14
+const DT_AUDIT = 1879047932
 const VER_NDX_LOCAL = 0
 const VER_NDX_GLOBAL = 1
 const VERSYM_HIDDEN = 32768
@@ -229,6 +231,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
 
   var needed: List[Str] = []
   var soname: Str? = null
+  var audit = ""
   let dynamic = find_kind(name, headers, SHT_DYNAMIC, "dynamic")?
   if dynamic != null {
     let header = headers[dynamic]
@@ -237,10 +240,12 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
     needed = dynamic_strings(name, entries, strings, DT_NEEDED)?
     let names_found = dynamic_strings(name, entries, strings, DT_SONAME)?
     if !names_found.is_empty() { soname = names_found[0] }
+    let audits = dynamic_strings(name, entries, strings, DT_AUDIT)?
+    if !audits.is_empty() { audit = audits[0] }
   }
 
   let dynsym = find_kind(name, headers, SHT_DYNSYM, "dynamic symbol table")?
-  if dynsym == null { return Ok(Library(name: name, soname: soname, needed: needed, machine: machine, symbols: [])) }
+  if dynsym == null { return Ok(Library(name: name, soname: soname, needed: needed, audit: audit, machine: machine, symbols: [])) }
   let symtab = headers[dynsym]
   if symtab.size % SYMBOL_SIZE != 0 { return Err(failure.malformed(name, "dynamic symbol table size is not a multiple of 24")) }
   let total = symtab.size / SYMBOL_SIZE
@@ -306,5 +311,5 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
       writable: writable,
     )]
   }
-  Ok(Library(name: name, soname: soname, needed: needed, machine: machine, symbols: symbols))
+  Ok(Library(name: name, soname: soname, needed: needed, audit: audit, machine: machine, symbols: symbols))
 }

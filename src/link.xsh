@@ -82,22 +82,18 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.output_kind != request.Shared and wanted.soname != null, option: "--soname"),
     Refusal(asked: !dynamic_output and !wanted.rpaths.is_empty(), option: "--rpath"),
     Refusal(asked: !dynamic_output and !wanted.enable_new_dtags, option: "--disable-new-dtags"),
-    Refusal(asked: (wanted.output_kind == request.Static or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
+    Refusal(asked: (wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
-    Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
+    Refusal(asked: wanted.allow_shlib_undefined == false, option: "--no-allow-shlib-undefined"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
     Refusal(asked: dynamic and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
     Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
     Refusal(asked: !wanted.dynamic_list.is_empty(), option: "--dynamic-list"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
-    Refusal(asked: !wanted.filters.is_empty(), option: "--filter"),
-    Refusal(asked: !wanted.auxiliaries.is_empty(), option: "--auxiliary"),
-    Refusal(asked: !wanted.audit.is_empty(), option: "--audit"),
-    Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
     Refusal(asked: wanted.default_symver, option: "--default-symver"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
@@ -132,21 +128,13 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: wanted.z_execstack, option: "-z execstack"),
     Refusal(asked: wanted.z_execstack_if_needed, option: "-z execstack-if-needed"),
-    Refusal(asked: wanted.z_origin, option: "-z origin"),
-    Refusal(asked: wanted.z_nodefaultlib, option: "-z nodefaultlib"),
-    Refusal(asked: wanted.z_global, option: "-z global"),
-    Refusal(asked: wanted.z_initfirst, option: "-z initfirst"),
-    Refusal(asked: wanted.z_interpose, option: "-z interpose"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: !wanted.z_dlopen, option: "-z nodlopen"),
-    Refusal(asked: !wanted.z_dump, option: "-z nodump"),
     Refusal(asked: !wanted.z_copyreloc, option: "-z nocopyreloc"),
     Refusal(asked: wanted.z_keep_text_section_prefix, option: "-z keep-text-section-prefix"),
     Refusal(asked: wanted.z_max_page_size != null, option: "-z max-page-size"),
     Refusal(asked: wanted.z_separate_code != request.PagesOverlap, option: "-z separate-code"),
-    Refusal(asked: wanted.z_stack_size != 0, option: "-z stack-size"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
-    Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
     Refusal(asked: !static_link and wanted.z_ibt, option: "-z ibt"),
@@ -277,7 +265,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
   var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, effective.z_stack_size)?
   let applied = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
   resolution = {...resolution, objects: applied.objects}
   warnings += applied.warnings

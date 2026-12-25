@@ -72,7 +72,11 @@ export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], m
     provided,
   ]
   if wanted.output_kind == request.StaticPie { return Ok(join(parts + staticpie.parts(objects, join(parts, machine), sites, machine, wanted)?, machine)) }
-  if !dynamic { return Ok(join(parts, machine)) }
+  if !dynamic {
+    let linker_path = wanted.dynamic_linker ?? ""
+    if linker_path != "" { return Ok(join(parts + [dynamicout.interpreter(linker_path)], machine)) }
+    return Ok(join(parts, machine))
+  }
   let base = join(parts, machine)
   Ok(join(parts + dynamicout.parts(objects, base, sites, machine, wanted, libraries, slots, aliases.symbols + provided.symbols)?, machine))
 }

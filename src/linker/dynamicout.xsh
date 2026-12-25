@@ -173,11 +173,21 @@ pure got_section(base: object.Object) -> Int {
   -1
 }
 
+pure basename(path: Str) -> Str {
+  var at = path.byte_len() - 1
+  while at >= 0 {
+    if path.byte_at(at) == 47 { return path.byte_slice(at + 1) }
+    at -= 1
+  }
+  path
+}
+
 pure sonames(libraries: List[inputs.DynamicInput]) -> List[Str] {
   var seen: Map[Bool] = {}
   var names: List[Str] = []
   for input in libraries {
-    let name = input.library.soname ?? input.path
+    let fallback = if input.fullpath { input.path } else { basename(input.path) }
+    let name = input.library.soname ?? fallback
     if name not in seen {
       seen[name] = true
       names += [name]
@@ -220,6 +230,7 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
   for index in order { exports_ordered += [exports[index]] }
   var entries: List[DynEntry] = []
   for name in import_names {
+    if name in export_names { continue }
     let info = import_info(name, libraries, objects)
     entries += [DynEntry(name: name, info: info.bind * 16 + info.kind, other: info.visibility, size: 0, defined: false)]
   }
@@ -542,6 +553,15 @@ pure build_rela_plt(machine: request.Machine, names: List[Str], gotplt_index: In
   ))
 }
 
+## The .interp section that names the program interpreter at path.
+export pure interpreter(path: Str) -> linker.Part {
+  let data = bytes.concat([bytes.from_text(path), b"\0"])
+  linker.Part(
+    sections: [object.Section(name: ".interp", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC, align: 1, entry_size: 0, size: data.len(), link: 0, info: 0, data: data)],
+    symbols: [], relocations: [[]],
+  )
+}
+
 ## The parts to add after the base linker object for a dynamic PIE or shared library. objects.len() is the final linker
 ## object's index, and the base object's section indices stay the same in the joined object.
 export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], extra: List[object.Symbol] = []) -> Result[List[linker.Part], failure.LinkError] {
@@ -562,39 +582,49 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   for name in scan.imports {
     if name not in sites and name not in extra_map and name not in imports { imports += [name] }
   }
+  var library_symbols: Map[Bool] = {}
+  for input in libraries { for symbol in input.library.symbols { library_symbols[symbol.name] = true } }
   var exports: List[Export] = []
-  if kind == request.Shared or (kind == request.Pie and wanted.export_dynamic) {
-    exports = exports_of(objects, sites)
+  if kind != request.Relocatable {
+    let candidates = exports_of(objects, sites)
+    for item in candidates {
+      if kind == request.Shared or wanted.export_dynamic or item.name in library_symbols { exports += [item] }
+    }
     var seen: Map[Bool] = {}
     for item in exports { seen[item.name] = true }
     for symbol in extra {
       if !preemptible(symbol) or symbol.place is object.Undefined or symbol.place is object.Common { continue }
+      if kind != request.Shared and !wanted.export_dynamic and symbol.name not in library_symbols { continue }
       if symbol.name in seen { continue }
       seen[symbol.name] = true
       exports += [Export(name: symbol.name, symbol: symbol)]
     }
   }
   let needed = sonames(libraries)
+  let audit_value = wanted.audit.join(":")
+  var depaudit_parts = wanted.depaudit
+  for input in libraries {
+    if input.library.audit != "" { depaudit_parts += [input.library.audit] }
+  }
+  let depaudit_value = depaudit_parts.join(":")
+  let runpath_string = wanted.rpaths.join(":")
+  let soname_value = wanted.soname ?? ""
   var tail_strings: List[Str] = []
   for name in needed { tail_strings += [name] }
-  let runpath_string = wanted.rpaths.join(":")
+  for value in wanted.auxiliaries { if value != "" { tail_strings += [value] } }
+  for value in wanted.filters { if value != "" { tail_strings += [value] } }
+  if audit_value != "" { tail_strings += [audit_value] }
+  if depaudit_value != "" { tail_strings += [depaudit_value] }
   if !wanted.rpaths.is_empty() { tail_strings += [runpath_string] }
-  let soname_value = wanted.soname ?? ""
   if soname_value != "" { tail_strings += [soname_value] }
   let tables = build_tables(objects, machine, wanted, libraries, sites, imports, exports, tail_strings)?
   let dynindex = tables.dynindex
   let dynstr = tables.dynstr
   var extras: List[linker.Part] = []
   var next_section = base.sections.len()
-  var interp: List[linker.Part] = []
-  if wanted.dynamic_linker != null {
-    let linker_path = wanted.dynamic_linker ?? ""
-    let data = bytes.concat([bytes.from_text(linker_path), b"\0"])
-    let part = linker.Part(
-      sections: [object.Section(name: ".interp", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC, align: 1, entry_size: 0, size: data.len(), link: 0, info: 0, data: data)],
-      symbols: [], relocations: [[]],
-    )
-    extras += [part]
+  let linker_path = wanted.dynamic_linker ?? ""
+  if linker_path != "" {
+    extras += [interpreter(linker_path)]
     next_section += 1
   }
   for part in tables.parts {
@@ -624,25 +654,39 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   let soname_offset = if soname_value != "" { strtab.offset(dynstr, soname_value) } else { null }
   let runpath_tag = if wanted.rpaths.is_empty() { null } else if wanted.enable_new_dtags { 29 } else { 15 }
   let runpath_offset = if wanted.rpaths.is_empty() { null } else { strtab.offset(dynstr, runpath_string) }
+  let init_name = wanted.init ?? "_init"
+  let fini_name = wanted.fini ?? "_fini"
   let facts = dynsec.LinkFacts(
     needed: needed_offsets,
     soname: soname_offset,
     runpath_tag: runpath_tag,
     runpath: runpath_offset,
+    auxiliary: [strtab.offset(dynstr, value) for value in wanted.auxiliaries],
+    filter: [strtab.offset(dynstr, value) for value in wanted.filters],
+    audit: if audit_value == "" { null } else { strtab.offset(dynstr, audit_value) },
+    depaudit: if depaudit_value == "" { null } else { strtab.offset(dynstr, depaudit_value) },
     rela_count: rela_count,
     relative_count: scan.relative.len(),
     plt_count: names.len(),
     hash: wanted.hash_style == null or wanted.hash_style == request.HashBoth or wanted.hash_style == request.HashSysv,
     gnu_hash: wanted.hash_style == null or wanted.hash_style == request.HashBoth or wanted.hash_style == request.HashGnu,
     got_plt: !names.is_empty(),
-    init: "_init" in sites,
-    fini: "_fini" in sites,
+    init: init_name in sites,
+    fini: fini_name in sites,
+    init_name: init_name,
+    fini_name: fini_name,
     now: wanted.z_now ?? false,
+    origin: wanted.z_origin,
+    global: wanted.z_global,
+    initfirst: wanted.z_initfirst,
+    interpose: wanted.z_interpose,
+    nodefaultlib: wanted.z_nodefaultlib,
+    nodump: !wanted.z_dump,
     pie: kind == request.Pie,
-    debug: kind == request.Pie,
+    debug: kind != request.Shared and !wanted.z_rodynamic,
     spare: wanted.spare_dynamic_tags,
   )
-  let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites)?
+  let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites, writable: !wanted.z_rodynamic)?
   extras += [dynamic]
   Ok(extras)
 }

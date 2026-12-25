@@ -9,8 +9,9 @@ use src.elf.shared as elfshared
 use src.io.scripts
 use src.resolve.select as selection
 
-## One shared library read as an input, with the command line's path to it.
-export type DynamicInput = {path: Str, library: elfshared.Library}
+## One shared library read as an input, with the command line's path to it. fullpath is false when `-l` found it,
+## which changes the name the output uses when the library has no soname.
+export type DynamicInput = {path: Str, library: elfshared.Library, fullpath: Bool = true}
 
 # The reader state that `--whole-archive`, `-Bstatic` and `--push-state` change.
 # `--as-needed` is not kept: every shared library the command line names is recorded as needed.
@@ -113,7 +114,7 @@ pure kind_of(path: Str, data: Bytes) -> Kind {
 }
 
 # Adds one input file, with the files a thin archive's members name, or the files a linker script names in its place.
-proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int) -> Result[Walk, failure.LinkError] {
+proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, fullpath: Bool = true) -> Result[Walk, failure.LinkError] {
   var next = walk
   next.opened += [path]
   let data = read_file(path, next, wanted.limits)?
@@ -128,7 +129,7 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int) -> Res
         return Err(failure.LinkError.Unsupported(feature: "shared object as input", message: f"{path}: unsupported: shared object as input"))
       }
       let library = elfshared.parse(path, data, wanted.limits)?
-      next.libraries += [DynamicInput(path: path, library: library)]
+      next.libraries += [DynamicInput(path: path, library: library, fullpath: fullpath)]
       return Ok(next)
     }
     Bitcode => { return Err(failure.LinkError.Unsupported(feature: "LTO object", message: f"{path}: unsupported: LTO object")) }
@@ -203,7 +204,7 @@ export proc load_all(wanted: request.Request) -> Result[Loaded, failure.LinkErro
   for input in wanted.inputs {
     match input {
       request.File(path) => walk = add_file(walk, path, wanted, 0)?
-      request.Library(name) => walk = add_file(walk, find_library(wanted.library_paths, name, walk.state.is_static)?, wanted, 0)?
+      request.Library(name) => walk = add_file(walk, find_library(wanted.library_paths, name, walk.state.is_static)?, wanted, 0, fullpath: false)?
       request.Script(path) => walk = add_file(walk, path, wanted, 0)?
       request.StartGroup => ()
       request.EndGroup => ()
