@@ -17,15 +17,18 @@ use src.io.files
 use src.io.inputs
 use src.io.report
 use src.io.scripts
+use src.io.version_files
 use src.layout.arrange
 use src.layout.discard
 use src.layout.merge
+use src.layout.segments as segs
 use src.linker.assemble
 use src.linker.defsym
 use src.linker.dynamicout
 use src.linker.ehframe
 use src.linker.got
 use src.linker.property
+use src.linker.versioning
 use src.linker.provides
 use src.report.dependencies as report_dependencies
 use src.report.mapfile as report_map
@@ -89,13 +92,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined == false, option: "--no-allow-shlib-undefined"),
-    Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
-    Refusal(asked: dynamic and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
-    Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
-    Refusal(asked: !wanted.dynamic_list.is_empty(), option: "--dynamic-list"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
-    Refusal(asked: wanted.default_symver, option: "--default-symver"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
     Refusal(asked: dynamic_output and wanted.z_relro == false, option: "-z norelro"),
@@ -104,7 +102,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
     Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
-    Refusal(asked: wanted.undefined_version, option: "--undefined-version"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
     Refusal(asked: wanted.image_base != null, option: "--image-base"),
     Refusal(asked: wanted.physical_image_base != null, option: "--physical-image-base"),
@@ -115,26 +112,16 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.discard_sections.is_empty(), option: "--discard-section"),
     Refusal(asked: wanted.filler != null, option: "--filler"),
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
-    Refusal(asked: wanted.spare_program_headers != 0, option: "--spare-program-headers"),
-    Refusal(asked: wanted.omagic, option: "--omagic"),
-    Refusal(asked: wanted.nmagic, option: "--nmagic"),
-    Refusal(asked: wanted.oformat_binary, option: "--oformat=binary"),
-    Refusal(asked: !wanted.rosegment, option: "--no-rosegment"),
-    Refusal(asked: wanted.execute_only, option: "--execute-only"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
     Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
-    Refusal(asked: wanted.z_execstack, option: "-z execstack"),
-    Refusal(asked: wanted.z_execstack_if_needed, option: "-z execstack-if-needed"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: !wanted.z_dlopen, option: "-z nodlopen"),
     Refusal(asked: !wanted.z_copyreloc, option: "-z nocopyreloc"),
     Refusal(asked: wanted.z_keep_text_section_prefix, option: "-z keep-text-section-prefix"),
-    Refusal(asked: wanted.z_max_page_size != null, option: "-z max-page-size"),
-    Refusal(asked: wanted.z_separate_code != request.PagesOverlap, option: "-z separate-code"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
@@ -181,7 +168,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var retained: List[Str]? = null
   if let path = wanted.retain_symbols_file { retained = read_retained(path)? }
   let loaded = inputs.load_all(wanted)?
-  inputs.refuse_unapplied(loaded)?
+  let version_sources = version_files.read(wanted, loaded.versions)?
   let sources = loaded.sources
   if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
@@ -209,7 +196,13 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   let chosen_provides = provides.choose(loaded.provides, objects, effective)
   let provided = provides.part(chosen_provides)
+  let execstack_needed = segs.needs_executable_stack(objects)
+  let shaping = segs.for_request(effective, execstack_needed)
   var warnings: List[Str] = []
+  var errors: List[Str] = []
+  for message in segs.execstack_warnings(effective, objects) {
+    if effective.no_warnings { } else if effective.fatal_warnings { errors += [message] } else { warnings += [message] }
+  }
   let repeated = symbols.duplicates(objects)
   if !repeated.is_empty() and !effective.allow_multiple_definition {
     if effective.noinhibit_exec { warnings += repeated } else { return Err(failure.LinkError.Report(lines: repeated)) }
@@ -239,7 +232,6 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
   let properties = property.construct(framed.objects, machine, effective)
   objects = properties.objects
-  var errors: List[Str] = []
   for diagnostic in properties.diagnostics {
     if diagnostic.warning {
       if !effective.no_warnings {
@@ -257,8 +249,18 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
+  let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
+  if !applied.warnings.is_empty() {
+    if effective.no_warnings {
+      ()
+    } else if effective.fatal_warnings {
+      return Err(failure.LinkError.Report(lines: applied.warnings))
+    } else {
+      warnings += applied.warnings
+    }
+  }
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, provided)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
@@ -282,12 +284,23 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
       else => ()
     }
   }
-  var resolution = {...resolved, slots: dynamic_slots, imports: imports, plt: plt_sites, output_kind: effective.output_kind, allow_undefined: tolerate}
+  var resolution = {...resolved, slots: dynamic_slots, imports: imports, plt: plt_sites, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized}
   let bind_now = effective.z_now ?? false
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, effective.z_stack_size)?
-  let applied = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
-  resolution = {...resolution, objects: applied.objects}
-  warnings += applied.warnings
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping)?
+  if segs.has_rwx(layout.segments) {
+    let warn_rwx = effective.warn_rwx_segments ?? true
+    let message = f"{effective.output} has a LOAD segment with RWX permissions"
+    if warn_rwx {
+      if effective.error_rwx_segments {
+        if effective.noinhibit_exec { warnings += [message] } else { return Err(failure.LinkError.Report(lines: [message])) }
+      } else if !effective.no_warnings {
+        if effective.fatal_warnings { return Err(failure.LinkError.Report(lines: [message])) } else { warnings += [message] }
+      }
+    }
+  }
+  let provided_result = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
+  resolution = {...resolution, objects: provided_result.objects}
+  warnings += provided_result.warnings
   var gdb_index_bytes: Bytes? = null
   if effective.gdb_index {
     let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
@@ -310,7 +323,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
-  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll, rules)? } else { [] }
+  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll or effective.oformat_binary, rules, effective.oformat_binary)? } else { [] }
   let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }
   let dependency_lines = if effective.print_dependencies { report_dependencies.lines(resolution) } else { [] }
   let dependency_file_lines = if effective.dependency_file != null { report_dependencies.dependency_file(effective.output, loaded.opened) } else { [] }
@@ -318,7 +331,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules, gdb_index_bytes)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs)?
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, binary: effective.oformat_binary)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
 }
