@@ -64,7 +64,7 @@ pack-gdb-index	strong	debug,dynamic-pie,gdb-index	pending	+src/,+tests/	sh dev/c
 pack-strip	cheap	symtab,dynamic-pie,symbol-table-options	pending	+src/,+tests/	sh dev/cases.sh @pack-strip
 pack-copyrel-plt	strong	shared-library	accepted	+src/,+tests/	sh dev/cases.sh @pack-copyrel-plt
 pack-symbol-versions	strong	shared-library,version-script-parser,version-tables,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-symbol-versions
-pack-section-order	strong	dynamic-pie,section-placement	pending	+src/,+tests/	sh dev/cases.sh @pack-section-order
+pack-section-order	strong	dynamic-pie,section-placement	accepted	+src/,+tests/	sh dev/cases.sh @pack-section-order
 pack-hardening	strong	shared-library,segment-options,gnu-property	pending	+src/,+tests/	sh dev/cases.sh @pack-hardening
 pack-scripts	strong	script-parser,shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-scripts
 pack-exports	strong	shared-library,version-script-parser,version-assign	pending	+src/,+tests/	sh dev/cases.sh @pack-exports
