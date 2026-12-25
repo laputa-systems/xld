@@ -23,5 +23,5 @@ pack-copyrel-plt	^(copyrel|nocopyreloc|canonical-plt|non-canonical|plt|func-addr
 pack-weak	weak-undef|^dso-undef|^abs-|^absolute|^stt-common|^mergeable-weak
 pack-thunks	thunk|large-text
 pack-archives	^(archive|static-archive|thin-archive|whole-archive|ar-|hidden-archive|common)|^undefined
-pack-static	^(static-pie|hello-static|ifunc|nostdlib|preinit|ctors|entry|large-alignment|many-input|mergeable|exception|eh-frame|no-eh-frame|defsym|wrap|tlsdesc-static)
+pack-static	^(static-pie|hello-static|nostdlib|defsym-overflow)([[:space:]]|$)
 pack-dynamic	.
