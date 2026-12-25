@@ -2,14 +2,17 @@
 ##! the symbols src.version.assign decides; what it decides is what src.linker.dynamicout writes to the dynamic tables
 ##! and what src.emit.symbols writes local in the symbol table.
 
+use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
 use src.demangle.demangle
+use src.dynamic.versions as vtable
 use src.io.inputs as inputs
 use src.version.assign
 use src.version.matcher
+use src.version.names as symnames
 use src.version.versions
 
 ## The parsed version scripts and dynamic lists of a request.
@@ -27,16 +30,16 @@ export type Applied = {
   warnings: List[Str],
 }
 
+## Where an imported reference binds: the shared library symbol's identity, its table name and its version binding.
+export type ImportBinding = {id: Str, name: Str, binding: vtable.Binding, bind: Int, kind: Int, visibility: Int}
+
 const STV_INTERNAL = 1
 const STV_HIDDEN = 2
 const STT_FUNC = 2
 const STT_GNU_IFUNC = 10
 
 pure name_base(name: Str) -> Str {
-  for index in range(name.byte_len()) {
-    if (name.byte_at(index) ?? 0) == 64 { return name.byte_slice(0, index) }
-  }
-  name
+  symnames.base(name)
 }
 
 pure has_suffix(name: Str) -> Bool {
@@ -56,6 +59,96 @@ export pure base_name(path: Str) -> Str {
   var start = end
   while start > 0 and (path.byte_at(start - 1) ?? 0) != 47 { start -= 1 }
   path.byte_slice(start, end - start)
+}
+
+## Where a library input's name in DT_NEEDED and in version needs comes from: its DT_SONAME, or the path given on the
+## command line, or the file name when -l searched for it.
+export pure library_name(input: inputs.DynamicInput) -> Str {
+  if input.library.soname != null {
+    let named = input.library.soname ?? ""
+    if named != "" { return named }
+  }
+  if input.searched {
+    let base = base_name(input.path)
+    if base != "" { return base }
+  }
+  input.path
+}
+
+## The names the undefined references of shared library inputs ask for, so that an archive member defining one is
+## extracted.
+export pure library_references(libraries: List[inputs.DynamicInput]) -> List[Str] {
+  var refs: List[Str] = []
+  for input in libraries {
+    for symbol in input.library.symbols {
+      if !symbol.undefined or symbol.bind == abi.STB_WEAK { continue }
+      let key = if symbol.version == "" { symbol.name } else { symbol.name + "@" + symbol.version }
+      if key not in refs { refs += [key] }
+    }
+  }
+  refs
+}
+
+pure reference_version(key: Str) -> Str {
+  let suffix = symnames.suffix(key)
+  if suffix == "" or suffix == "@" { return "" }
+  if suffix.starts_with("@@") { suffix.byte_slice(2) } else { suffix.byte_slice(1) }
+}
+
+# An import is weak only when every object reference to it is weak.
+pure import_bind(reference: Str, objects: List[object.Object], fallback: Int) -> Int {
+  var found = false
+  var weak = true
+  for unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if symbol.place is object.Undefined and symbol.name == reference {
+        found = true
+        if symbol.bind != abi.STB_WEAK { weak = false }
+      }
+    }
+  }
+  if !found { return fallback }
+  if weak { abi.STB_WEAK } else { abi.STB_GLOBAL }
+}
+
+## Resolves an imported reference to its library symbol and table binding. A reference with a version suffix binds to
+## that version; an unversioned reference binds to an unversioned symbol or a default-versioned one.
+export pure resolve_import(reference: Str, libraries: List[inputs.DynamicInput], objects: List[object.Object]) -> ImportBinding {
+  let name = symnames.base(reference)
+  let version = reference_version(reference)
+  for input_index, input in libraries {
+    for symbol_index, symbol in input.library.symbols {
+      if symbol.undefined or symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
+      if symbol.name != name { continue }
+      let matched = if version == "" { symbol.version == "" or symbol.default_version } else { symbol.version == version }
+      if !matched { continue }
+      let binding = if symbol.version_index > 1 {
+        vtable.Needed(library_name(input), symbol.version, symbol.version_index)
+      } else {
+        vtable.Plain
+      }
+      return ImportBinding(id: f"i:{input_index}:{symbol_index}", name: name, binding: binding, bind: import_bind(reference, objects, symbol.bind), kind: symbol.kind, visibility: 0)
+    }
+  }
+  var bind = abi.STB_GLOBAL
+  var kind = 0
+  var visibility = 0
+  var found = false
+  for unit in objects {
+    if found { break }
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if symbol.place is object.Undefined and symbol.name == reference {
+        bind = symbol.bind
+        kind = symbol.kind
+        visibility = symbol.visibility
+        found = true
+        break
+      }
+    }
+  }
+  ImportBinding(id: f"u:{reference}", name: name, binding: vtable.Undef, bind: bind, kind: kind, visibility: visibility)
 }
 
 pure default_name(wanted: request.Request) -> Str {
@@ -90,14 +183,32 @@ pure foreign_names(libraries: List[inputs.DynamicInput]) -> List[Str] {
 pure referenced_names(libraries: List[inputs.DynamicInput]) -> Map[Bool] {
   var names: Map[Bool] = {}
   for input in libraries {
-    for symbol in input.library.symbols { names[symbol.name] = true }
+    for symbol in input.library.symbols {
+      names[symbol.name] = true
+      if symbol.version != "" { names[symbol.name + "@" + symbol.version] = true }
+    }
   }
   names
 }
 
-pure collect(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput]) -> List[assign.Symbol] {
+pure from_excluded_archive(unit_name: Str, patterns: List[Str]) -> Bool {
+  if patterns.is_empty() { return false }
+  var container = ""
+  for index in range(unit_name.byte_len()) {
+    if (unit_name.byte_at(index) ?? 0) == 40 { container = unit_name.byte_slice(0, index); break }
+  }
+  if container == "" or !unit_name.ends_with(")") { return false }
+  if "ALL" in patterns { return true }
+  container in patterns or base_name(container) in patterns
+}
+
+# The assign inputs of the winning definitions, in object order, and whether each is weak.
+type Collected = {symbols: List[assign.Symbol], weak: List[Bool]}
+
+pure collect(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], exclude_libs: List[Str]) -> Collected {
   let referenced = referenced_names(libraries)
-  var result: List[assign.Symbol] = []
+  var symbols: List[assign.Symbol] = []
+  var weak: List[Bool] = []
   for object_index, unit in objects {
     for index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[index]
@@ -105,20 +216,22 @@ pure collect(objects: List[object.Object], sites: Map[plan.Site], libraries: Lis
       guard let site = sites.get(symbol.name) else { continue }
       if site.object != object_index or site.symbol != index { continue }
       let hidden = symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN
-      result += [assign.Symbol(
-        name: symbol.name,
-        demangled: demangled(symbol.name),
+      let raw_name = symnames.raw(symbol)
+      symbols += [assign.Symbol(
+        name: raw_name,
+        demangled: demangled(raw_name),
         file: unit.name,
         object: object_index,
         place: place_of(symbol),
         hidden: hidden,
         is_func: symbol.kind == STT_FUNC or symbol.kind == STT_GNU_IFUNC,
-        exclude_libs: false,
-        referenced_by_shared: symbol.name in referenced,
+        exclude_libs: from_excluded_archive(unit.name, exclude_libs),
+        referenced_by_shared: raw_name in referenced or symbol.name in referenced,
       )]
+      weak += [symbol.bind == abi.STB_WEAK]
     }
   }
-  result
+  Collected(symbols: symbols, weak: weak)
 }
 
 pure definition_name(definitions: List[assign.Definition], index: Int) -> Str {
@@ -128,10 +241,41 @@ pure definition_name(definitions: List[assign.Definition], index: Int) -> Str {
   ""
 }
 
+# Both `foo@V` and `foo@@V` exported at one version are one versioned name; exporting both would leave the loader to
+# choose. Donor: mold elf/passes.rs `check_symbol_version_conflicts`.
+pure refused_conflict(symbols: List[assign.Symbol], weak: List[Bool], placed: List[assign.Placed]) -> Result[Unit, failure.LinkError] {
+  var defaults: Map[Str] = {}
+  for index, symbol in symbols {
+    if !placed[index].exported or weak[index] { continue }
+    match placed[index].slot {
+      assign.Versioned(which, false) => {
+        let key = f"{name_base(symbol.name)}|{which}"
+        if key not in defaults { defaults[key] = symbol.file }
+      }
+      else => ()
+    }
+  }
+  for index, symbol in symbols {
+    if !placed[index].exported or weak[index] { continue }
+    match placed[index].slot {
+      assign.Versioned(which, true) => {
+        let key = f"{name_base(symbol.name)}|{which}"
+        match defaults.get(key) {
+          Ok(other) => return Err(failure.LinkError.Report(lines: [f"duplicate symbol: {symbol.file}: {other}: {symbol.name}"]))
+          Err(_) => ()
+        }
+      }
+      else => ()
+    }
+  }
+  Ok(())
+}
+
 ## Decides versions and exports for the definitions of objects that won resolution. Anything the scripts decide is
 ## checked here: an invalid pattern or a `.symver` name whose version is undefined fails the link.
 export pure apply(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], wanted: request.Request, sources: Sources) -> Result[Applied, failure.LinkError] {
-  let symbols = collect(objects, sites, libraries)
+  let collected = collect(objects, sites, libraries, wanted.exclude_libs)
+  let symbols = collected.symbols
   let shared = wanted.output_kind is request.Shared
   let created = if wanted.default_symver { [default_name(wanted)] } else { [] }
   let options = assign.Options(
@@ -142,6 +286,8 @@ export pure apply(objects: List[object.Object], sites: Map[plan.Site], libraries
     foreign: foreign_names(libraries),
   )
   let done = assign.assign(sources.scripts, sources.lists, symbols, options)?
+  let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
+  if dynamic and !wanted.allow_multiple_definition { refused_conflict(symbols, collected.weak, done.symbols)? }
   var patterns: List[versions.Pattern] = []
   for listing in sources.lists { patterns += listing.patterns }
   let compiled = matcher.build_list(patterns)?
@@ -152,16 +298,17 @@ export pure apply(objects: List[object.Object], sites: Map[plan.Site], libraries
   var listed: Map[Bool] = {}
   for index, symbol in symbols {
     let placed = done.symbols[index]
-    exported[symbol.name] = placed.exported
+    let key = symnames.key(symbol.name)
+    exported[key] = placed.exported
     match placed.slot {
-      assign.Local => localized[symbol.name] = true
+      assign.Local => localized[key] = true
       assign.Global => {
-        if placed.exported and wanted.default_symver { version[symbol.name] = default_name(wanted) }
+        if placed.exported and wanted.default_symver { version[key] = default_name(wanted) }
       }
       assign.Versioned(which, hidden_bit) => {
         if placed.exported {
-          version[symbol.name] = definition_name(done.definitions, which)
-          hidden[symbol.name] = hidden_bit
+          version[key] = definition_name(done.definitions, which)
+          hidden[key] = hidden_bit
         }
       }
     }
@@ -171,7 +318,7 @@ export pure apply(objects: List[object.Object], sites: Map[plan.Site], libraries
     } else {
       matcher.listed(compiled, base, symbol.demangled)
     }
-    if hit { listed[symbol.name] = true }
+    if hit { listed[key] = true }
   }
   var warnings: List[Str] = []
   if !wanted.undefined_version {
