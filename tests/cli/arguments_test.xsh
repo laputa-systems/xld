@@ -151,6 +151,21 @@ test enum_valued_options {
   assert parsed(["-z", "bti-report=error"]).z_bti_report == request.ReportError
 }
 
+test placement_options_keep_their_state_and_refusals {
+  assert parsed(["--shuffle-sections=42", "--reverse-sections", "--shuffle-sections"]).shuffle_sections == request.ShuffledSeed(42)
+  assert parsed(["--reverse-sections"]).shuffle_sections == request.Reversed
+  assert parsed(["--shuffle-sections"]).shuffle_sections == request.ShuffledRandomly
+  assert parse_failure(["--unique=*foo["]) == "-unique: invalid glob pattern: *foo["
+  assert parsed(["--unique=*foo*"]).unique_globs == ["*foo*"]
+  assert parsed(["--discard-section=.a", "--discard-section=.b", "--no-discard-section=.a"]).discard_sections == [".b"]
+  assert parsed(["-z", "keep-text-section-prefix"]).z_keep_text_section_prefix
+  assert parsed(["-z", "nokeep-text-section-prefix"]).z_keep_text_section_prefix == false
+  assert parse_failure(["--section-start=.a=0x1", "--section-order=TEXT"]) == "--section-start may not be used with --section-order"
+  assert refused_option(["-static", "--image-base=0x400000", "--physical-image-base=0x400000", "--Ttext-segment=0x400000", "a.o"]) == ""
+  assert refused_option(["-static", "--section-start=.text=0x400000", "--section-align=.text=64", "--discard-section=.x", "--filler=0", "a.o"]) == ""
+  assert refused_option(["-static", "--section-order=TEXT DATA BSS RODATA", "--shuffle-sections=1", "--reverse-sections", "--unique=*x*", "-z", "keep-text-section-prefix", "a.o"]) == ""
+}
+
 test z_options_take_a_separate_or_joined_value {
   assert parsed(["-z", "now"]).z_now == true
   assert parsed(["-znow"]).z_now == true
@@ -353,7 +368,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-soname", "x"],
     ["--relocatable-merge-sections"],
-    ["--unique=x"],
     ["--no-allow-shlib-undefined"],
     ["--dynamic-list-data"],
     ["-rpath", "x"],
@@ -361,22 +375,12 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--exclude-libs=ALL"],
     ["--no-apply-dynamic-relocs"],
     ["--package-metadata=x"],
-    ["--image-base=0x1000"],
-    ["--physical-image-base=0x1000"],
-    ["--Ttext-segment=0x1000"],
-    ["--section-align=.x=8"],
-    ["--section-order=.x"],
-    ["--discard-section=.x"],
-    ["--filler=0"],
     ["--compact-debug"],
-    ["--shuffle-sections"],
-    ["--reverse-sections"],
     ["--repro"],
     ["--start-stop"],
     ["-C", "d"],
     ["--chroot=d"],
     ["-z", "nodelete"],
-    ["-z", "keep-text-section-prefix"],
     ["-z", "start-stop-visibility=protected"],
     ["-z", "rewrite-endbr"],
     ["-z", "dynamic-undefined-weak"],

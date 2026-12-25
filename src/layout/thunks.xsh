@@ -13,8 +13,10 @@ use src.contracts.failure
 
 ## A call reaches this many bytes forward, and this many back.
 export const REACH = 134217728
-const BATCH = 33554432
-const MAX_GROUP = 16777216
+## Sections are batched by this many bytes; a thunk group follows each batch.
+export const BATCH = 33554432
+## A single thunk group stays under this many bytes.
+export const MAX_GROUP = 16777216
 ## An entry is three instructions, 12 bytes.
 export const ENTRY_SIZE = 12
 ## Entries and groups start at multiples of this, so an entry takes this many bytes of the group.
@@ -74,8 +76,8 @@ pure check_input(sections: List[Section], calls: List[Call]) -> Result[Unit, fai
   Ok(())
 }
 
-# Lays out sections and groups. `before[g]` and `counts[g]` describe group g; groups with the same `before` keep their order.
-pure place(sections: List[Section], before: List[Int], counts: List[Int]) -> Placed {
+## Lays out sections and groups. `before[g]` and `counts[g]` describe group g; groups with the same `before` keep their order.
+export pure place(sections: List[Section], before: List[Int], counts: List[Int]) -> Placed {
   var offsets: List[Int] = []
   var group_offsets: List[Int] = []
   var next_group = 0
