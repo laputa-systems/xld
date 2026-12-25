@@ -6,7 +6,8 @@ use src.contracts.object
 use src.contracts.plan
 use src.layout.initfini
 
-pure is_identifier(name: Str) -> Bool {
+## Whether a section name is a C identifier, so that `__start_NAME` and `__stop_NAME` can bound it.
+export pure is_identifier(name: Str) -> Bool {
   rx"^[A-Za-z_][A-Za-z0-9_]*$".matches(name)
 }
 
