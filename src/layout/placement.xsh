@@ -14,7 +14,6 @@ use src.version.pattern
 
 const IMAGE_BASE = 2097152
 const IN_ORDER = request.InOrder
-const DEFAULT_PAGES = request.PagesOverlap
 const SHUFFLE_EXCLUDED = [".init", ".fini", ".ctors", ".dtors", ".init_array", ".preinit_array", ".fini_array"]
 
 ## What the request asks layout to change.
@@ -30,8 +29,6 @@ export type Settings = {
   shuffle: request.Shuffle = IN_ORDER,
   unique_globs: List[Str] = [],
   keep_text_section_prefix: Bool = false,
-  z_relro: Bool? = null,
-  z_separate_code: request.PageSplit = DEFAULT_PAGES,
 }
 
 ## Settings with the `--unique` patterns compiled.
@@ -47,8 +44,6 @@ export type Prepared = {
   shuffle: request.Shuffle = IN_ORDER,
   unique: List[pattern.Glob] = [],
   keep_text_section_prefix: Bool = false,
-  z_relro: Bool? = null,
-  z_separate_code: request.PageSplit = DEFAULT_PAGES,
 }
 
 ## The layout-relevant fields of a request.
@@ -65,8 +60,6 @@ export pure settings_of(wanted: request.Request) -> Settings {
     shuffle: wanted.shuffle_sections,
     unique_globs: wanted.unique_globs,
     keep_text_section_prefix: wanted.z_keep_text_section_prefix,
-    z_relro: wanted.z_relro,
-    z_separate_code: wanted.z_separate_code,
   )
 }
 
@@ -91,25 +84,7 @@ export pure prepare(settings: Settings) -> Result[Prepared, failure.LinkError] {
     shuffle: settings.shuffle,
     unique: compiled,
     keep_text_section_prefix: settings.keep_text_section_prefix,
-    z_relro: settings.z_relro,
-    z_separate_code: settings.z_separate_code,
   ))
-}
-
-## The segment permission flags an output section's flags ask for: read, and optionally write or execute.
-export pure permission_flags(flags: Int) -> Int {
-  var found = abi.PF_R
-  if flags.word_and(abi.SHF_WRITE) != 0 { found = found.word_or(abi.PF_W) }
-  if flags.word_and(abi.SHF_EXECINSTR) != 0 { found = found.word_or(abi.PF_X) }
-  found
-}
-
-## The page size of the processor's loadable segments.
-export pure page_for(machine: request.Machine) -> Int {
-  match machine {
-    request.Amd64 => 4096
-    request.Arm64 => 65536
-  }
 }
 
 ## Rounds down to a multiple of a power of two.
@@ -257,8 +232,7 @@ export pure ordered_members(chunks: List[plan.Chunk], objects: List[object.Objec
 
 ## The base address of the image: -Ttext-segment rounded down, else 0 for a position-independent output, else
 ## --image-base, else the donor's default. It must be a multiple of the page size.
-export pure base_address(prepared: Prepared, kind: request.OutputKind, machine: request.Machine) -> Result[Int, failure.LinkError] {
-  let page = page_for(machine)
+export pure base_address(prepared: Prepared, kind: request.OutputKind, page: Int) -> Result[Int, failure.LinkError] {
   let pie = relro.position_independent(kind)
   var base = IMAGE_BASE
   if let segment = prepared.ttext_segment {

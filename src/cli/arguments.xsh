@@ -555,6 +555,7 @@ pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
   if r.shuffle_sections is request.ShuffledRandomly and progress.shuffle_seed != null {
     r.shuffle_sections = request.ShuffledSeed(progress.shuffle_seed ?? 0)
   }
+  if r.oformat_binary { r.strip = request.StripAll }
   Ok(r)
 }
 

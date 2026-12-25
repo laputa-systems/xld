@@ -368,7 +368,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--disable-new-dtags"],
     ["--relocatable-merge-sections"],
     ["--allow-shlib-undefined"],
-    ["--error-rwx-segments"],
     ["-shared", "-Bsymbolic"],
     ["--version-script=v"],
     ["--dynamic-list=d"],
@@ -384,19 +383,11 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--use-android-relr-tags"],
     ["--undefined-version"],
     ["--package-metadata=x"],
-    ["--spare-program-headers=1"],
-    ["-N"],
-    ["-n"],
-    ["--oformat=binary"],
-    ["--no-rosegment"],
-    ["--execute-only"],
     ["--compact-debug"],
     ["--repro"],
     ["--start-stop"],
     ["-C", "d"],
     ["--chroot=d"],
-    ["-z", "execstack"],
-    ["-z", "execstack-if-needed"],
     ["-z", "origin"],
     ["-z", "nodefaultlib"],
     ["-z", "global"],
@@ -406,9 +397,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-z", "nodlopen"],
     ["-z", "nodump"],
     ["-z", "nocopyreloc"],
-    ["-z", "max-page-size=4096"],
-    ["-z", "separate-code"],
-    ["-z", "stack-size=4096"],
     ["-z", "start-stop-visibility=protected"],
     ["-z", "rodynamic"],
     ["-z", "rewrite-endbr"],
@@ -428,6 +416,24 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["--gdb-index"]) == ""
   assert refused_option(["-u", "x", "--defsym=a=1"]) == ""
   assert refused_option(["-l", "c"]) == ""
+}
+
+test segment_shape_options_are_honored {
+  for argv in [
+    ["--error-rwx-segments"], ["--spare-program-headers=1"], ["-N"], ["-n"], ["--nmagic"],
+    ["--oformat=binary"], ["--no-rosegment"], ["--execute-only"],
+    ["-z", "execstack"], ["-z", "execstack-if-needed"], ["-z", "max-page-size=4096"],
+    ["-z", "separate-code"], ["-z", "separate-loadable-segments"], ["-z", "noseparate-code"],
+    ["-z", "stack-size=4096"],
+  ] {
+    assert refused_option(argv) == "", argv.join(" ")
+  }
+  assert parsed(["-N"]).omagic
+  assert parsed(["-n"]).nmagic
+  assert parsed(["--nmagic"]).nmagic
+  assert parsed(["--oformat=binary"]).strip == request.StripAll
+  assert parsed(["--spare-program-headers=3"]).spare_program_headers == 3
+  assert parsed(["-z", "stack-size=0x900000"]).z_stack_size == 9437184
 }
 
 test a_static_pie_honors_what_it_implements_and_refuses_the_rest {

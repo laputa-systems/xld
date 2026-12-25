@@ -9,16 +9,14 @@ use src.contracts.plan
 use src.contracts.request
 use src.layout.notes
 use src.layout.placement
+use src.layout.relro
+use src.layout.segments as segs
 use src.linker.ehframe
 use src.linker.property
 
 const HEADER_SIZE = 64
 const PROGRAM_HEADER_SIZE = 56
 const NOT_LOADED = 4
-
-pure permission_flags(chunk: plan.Chunk) -> Int {
-  placement.permission_flags(chunk.flags)
-}
 
 pure is_tls(flags: Int) -> Bool {
   flags.word_and(abi.SHF_TLS) != 0
@@ -54,29 +52,30 @@ pure segment_named(chunks: List[plan.Chunk], name: Str) -> plan.Chunk? {
   null
 }
 
-pure other_segments(chunks: List[plan.Chunk], page: Int, pie: Bool) -> List[plan.Segment] {
+pure other_segments(chunks: List[plan.Chunk], policy: segs.Policy, pie: Bool) -> List[plan.Segment] {
+  let page = policy.page
   var segments: List[plan.Segment] = []
   if let interp = segment_named(chunks, ".interp") {
     segments += [plan.Segment(kind: abi.PT_INTERP, flags: abi.PF_R, offset: interp.offset, address: interp.address, file_size: interp.size, memory_size: interp.size, align: align_of(interp.align))]
   }
-  segments += notes.segments(chunks)
+  segments += notes.segments(chunks, segs.note_flags(policy))
   var items: List[placement.LoadItem] = []
   let headers = segment_named(chunks, "EHDR")
   if headers != null {
     let top = headers ?? plan.Chunk(name: "", kind: 0, flags: 0, align: 1, address: 0, offset: 0, size: 0, pieces: [])
-    items += [placement.LoadItem(name: "EHDR", kind: abi.SHT_PROGBITS, address: top.address, offset: top.offset, size: top.size, align: top.align, flags: permission_flags(top))]
+    items += [placement.LoadItem(name: "EHDR", kind: abi.SHT_PROGBITS, address: top.address, offset: top.offset, size: top.size, align: top.align, flags: segs.header_flags(policy))]
   }
   for chunk in chunks {
     if chunk.name == "EHDR" { continue }
     if chunk.flags.word_and(abi.SHF_ALLOC) == 0 or is_tbss(chunk) { continue }
-    items += [placement.LoadItem(name: chunk.name, kind: chunk.kind, address: chunk.address, offset: chunk.offset, size: chunk.size, align: chunk.align, flags: permission_flags(chunk))]
+    items += [placement.LoadItem(name: chunk.name, kind: chunk.kind, address: chunk.address, offset: chunk.offset, size: chunk.size, align: chunk.align, flags: segs.flags(chunk, policy))]
   }
   let sorted = items |> sort-by { |item| item.address }
   segments += placement.load_segments(sorted, page)
   if pie {
     if let dynamic = segment_named(chunks, ".dynamic") {
       if dynamic.size != 0 {
-        segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: permission_flags(dynamic), offset: dynamic.offset, address: dynamic.address, file_size: dynamic.size, memory_size: dynamic.size, align: 8)]
+        segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(dynamic, policy), offset: dynamic.offset, address: dynamic.address, file_size: dynamic.size, memory_size: dynamic.size, align: 8)]
       }
     }
   }
@@ -89,13 +88,14 @@ pure other_segments(chunks: List[plan.Chunk], page: Int, pie: Bool) -> List[plan
   if let note = segment_named(chunks, property.SECTION) {
     segments += [plan.Segment(kind: abi.PT_GNU_PROPERTY, flags: abi.PF_R, offset: note.offset, address: note.address, file_size: note.size, memory_size: note.size, align: align_of(note.align))]
   }
-  segments += [plan.Segment(kind: abi.PT_GNU_STACK, flags: abi.PF_R + abi.PF_W, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 16)]
+  segments += [segs.stack(policy)]
+  segments += segs.spares(policy)
   segments
 }
 
-pure placed_once(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared, guess: Int) -> Result[plan.Layout, failure.LinkError] {
-  let page = placement.page_for(machine)
-  let pie = kind != request.Static
+pure placed_once(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared, policy: segs.Policy, guess: Int) -> Result[plan.Layout, failure.LinkError] {
+  let page = policy.page
+  let pie = relro.position_independent(kind)
   let headers_size = HEADER_SIZE + PROGRAM_HEADER_SIZE * guess
   var placed = chunks
   var tls_align = 1
@@ -103,31 +103,27 @@ pure placed_once(resolution: plan.Resolution, chunks: List[plan.Chunk], machine:
     if is_tls(chunk.flags) and chunk.align > tls_align { tls_align = chunk.align }
   }
   var addr = base + headers_size
-  var previous_flags = abi.PF_R
+  var previous_flags = segs.header_flags(policy)
   var previous_tls = false
   var index = 0
   while index < placed.len() {
     let chunk = placed[index]
     if chunk.flags.word_and(abi.SHF_ALLOC) == 0 { index += 1; continue }
+    let flags = segs.flags(chunk, policy)
     match prepared.section_start.get(chunk.name) {
       Ok(start) => {
         addr = start
         placed[index].address = addr
         addr += chunk.size
-        previous_flags = permission_flags(chunk)
+        previous_flags = flags
         previous_tls = is_tls(chunk.flags)
         index += 1
         continue
       }
       Err(_) => ()
     }
-    let flags = permission_flags(chunk)
     if flags != previous_flags {
-      match prepared.z_separate_code {
-        request.PagesSplitAll => addr = placement.rounded(addr, page)
-        request.PagesSplitCode => if (previous_flags.word_and(abi.PF_X)) != (flags.word_and(abi.PF_X)) { addr = placement.rounded(addr, page) } else if addr % page != 0 { addr += page }
-        else => if addr % page != 0 { addr += page }
-      }
+      addr = segs.advance(previous_flags, flags, addr, 0, policy).address
     }
     if is_tls(chunk.flags) and !previous_tls { addr = placement.rounded(addr, tls_align) }
     if is_tbss(chunk) {
@@ -141,7 +137,7 @@ pure placed_once(resolution: plan.Resolution, chunks: List[plan.Chunk], machine:
         cursor += 1
       }
       let last = placed[cursor - 1]
-      previous_flags = permission_flags(last)
+      previous_flags = segs.flags(last, policy)
       previous_tls = true
       index = cursor
       continue
@@ -178,7 +174,7 @@ pure placed_once(resolution: plan.Resolution, chunks: List[plan.Chunk], machine:
     }
   }
   var with_header = [plan.Chunk(name: "EHDR", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC, align: 8, address: base, offset: 0, size: headers_size, pieces: [])] + placed
-  let others = other_segments(with_header, page, pie)
+  let others = other_segments(with_header, policy, pie)
   let total = others.len() + 1
   let phdr = plan.Segment(kind: abi.PT_PHDR, flags: abi.PF_R, offset: HEADER_SIZE, address: base + HEADER_SIZE, file_size: PROGRAM_HEADER_SIZE * total, memory_size: PROGRAM_HEADER_SIZE * total, align: 8)
   let segments = [phdr] + others
@@ -187,13 +183,13 @@ pure placed_once(resolution: plan.Resolution, chunks: List[plan.Chunk], machine:
 
 ## Lays out chunks with --section-start. The program header count affects the headers' size, so the layout repeats
 ## until the count agrees with the segment list it produced.
-export pure layout(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared) -> Result[plan.Layout, failure.LinkError] {
+export pure layout(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared, policy: segs.Policy) -> Result[plan.Layout, failure.LinkError] {
   var guess = 1
-  var result = placed_once(resolution, chunks, machine, limits, kind, base, prepared, guess)?
+  var result = placed_once(resolution, chunks, machine, limits, kind, base, prepared, policy, guess)?
   for _ in range(16) {
     if result.segments.len() == guess { break }
     guess = result.segments.len()
-    result = placed_once(resolution, chunks, machine, limits, kind, base, prepared, guess)?
+    result = placed_once(resolution, chunks, machine, limits, kind, base, prepared, policy, guess)?
   }
   placement.check_overlaps(result.chunks)?
   Ok(result)

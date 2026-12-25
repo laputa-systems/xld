@@ -9,6 +9,8 @@ use src.contracts.plan
 use src.contracts.request
 use src.layout.notes
 use src.layout.placement
+use src.layout.relro
+use src.layout.segments as segs
 use src.linker.ehframe
 use src.linker.property
 
@@ -61,8 +63,8 @@ pure token_index(orders: List[request.SectionOrder], wanted: Str) -> Int? {
   null
 }
 
-pure effective_split(prepared: placement.Prepared) -> request.PageSplit {
-  if prepared.z_separate_code == request.PagesOverlap { request.PagesSplitAll } else { prepared.z_separate_code }
+pure effective_split(policy: segs.Policy) -> request.PageSplit {
+  if policy.separate_code == request.PagesOverlap { request.PagesSplitAll } else { policy.separate_code }
 }
 
 pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment? {
@@ -88,9 +90,9 @@ pure segment_named(chunks: List[plan.Chunk], name: Str) -> plan.Chunk? {
 }
 
 # One attempt with a given program-header count: token placement, file offsets and the segments they produce.
-pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared, guess: Int) -> Result[plan.Layout, failure.LinkError] {
-  let page = placement.page_for(machine)
-  let pie = kind != request.Static and kind != request.Relocatable
+pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared, policy: segs.Policy, guess: Int) -> Result[plan.Layout, failure.LinkError] {
+  let page = policy.page
+  let pie = relro.position_independent(kind)
   let orders = prepared.section_order
   let ehdr_rank = token_index(orders, "EHDR")
   let phdr_rank = token_index(orders, "PHDR")
@@ -144,7 +146,7 @@ pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: req
       while item_position < sorted_alloc.len() and sorted_alloc[item_position].rank == token_index_pos {
         let item = sorted_alloc[item_position]
         item_position += 1
-        var flags = abi.PF_R
+        var flags = segs.header_flags(policy)
         var align = 8
         var size = 0
         if item.kind == 0 {
@@ -153,12 +155,12 @@ pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: req
           size = phdr_size
         } else {
           let chunk = placed[item.placed]
-          flags = placement.permission_flags(chunk.flags)
+          flags = segs.flags(chunk, policy)
           align = align_of(chunk.align)
           size = chunk.size
         }
         if has_previous and flags != previous_flags {
-          match effective_split(prepared) {
+          match effective_split(policy) {
             request.PagesSplitAll => addr = placement.rounded(addr, page)
             request.PagesSplitCode => if previous_flags.word_and(abi.PF_X) != flags.word_and(abi.PF_X) { addr = placement.rounded(addr, page) }
             else => ()
@@ -183,7 +185,7 @@ pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: req
     file_items += [FileItem(
       kind: 2, placed: index, rank: if alloc { placed_ranks[index] } else { NOT_ALLOC_RANK },
       address: if alloc { chunk.address } else { 0 }, offset: 0, size: chunk.size, align: align_of(chunk.align),
-      flags: placement.permission_flags(chunk.flags), alloc: alloc, nobits: chunk.kind == abi.SHT_NOBITS,
+      flags: segs.flags(chunk, policy), alloc: alloc, nobits: chunk.kind == abi.SHT_NOBITS,
     )]
   }
   let sorted_files = file_items |> sort-by { |item| item.rank }
@@ -213,14 +215,14 @@ pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: req
 
   var load_items: List[placement.LoadItem] = []
   if ehdr_listed {
-    load_items += [placement.LoadItem(name: "EHDR", kind: abi.SHT_PROGBITS, address: ehdr_address, offset: ehdr_offset, size: 64, align: 8, flags: abi.PF_R)]
+    load_items += [placement.LoadItem(name: "EHDR", kind: abi.SHT_PROGBITS, address: ehdr_address, offset: ehdr_offset, size: 64, align: 8, flags: segs.header_flags(policy))]
   }
   if phdr_listed {
-    load_items += [placement.LoadItem(name: "PHDR", kind: abi.SHT_PROGBITS, address: phdr_address, offset: phdr_offset, size: phdr_size, align: 8, flags: abi.PF_R)]
+    load_items += [placement.LoadItem(name: "PHDR", kind: abi.SHT_PROGBITS, address: phdr_address, offset: phdr_offset, size: phdr_size, align: 8, flags: segs.header_flags(policy))]
   }
   for chunk in placed {
     if chunk.flags.word_and(abi.SHF_ALLOC) == 0 or is_tbss(chunk) { continue }
-    load_items += [placement.LoadItem(name: chunk.name, kind: chunk.kind, address: chunk.address, offset: chunk.offset, size: chunk.size, align: align_of(chunk.align), flags: placement.permission_flags(chunk.flags))]
+    load_items += [placement.LoadItem(name: chunk.name, kind: chunk.kind, address: chunk.address, offset: chunk.offset, size: chunk.size, align: align_of(chunk.align), flags: segs.flags(chunk, policy))]
   }
   let sorted_loads = load_items |> sort-by { |item| item.address }
 
@@ -234,12 +236,12 @@ pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: req
     }
   }
   let loadable = [chunk for chunk in placed if chunk.flags.word_and(abi.SHF_ALLOC) != 0 and !is_tbss(chunk)] |> sort-by { |chunk| chunk.address }
-  segments += notes.segments(loadable)
+  segments += notes.segments(loadable, segs.note_flags(policy))
   segments += placement.load_segments(sorted_loads, page)
   if pie {
     if let dynamic = segment_named(placed, ".dynamic") {
       if dynamic.size != 0 {
-        segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: placement.permission_flags(dynamic.flags), offset: dynamic.offset, address: dynamic.address, file_size: dynamic.size, memory_size: dynamic.size, align: 8)]
+        segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(dynamic, policy), offset: dynamic.offset, address: dynamic.address, file_size: dynamic.size, memory_size: dynamic.size, align: 8)]
       }
     }
   }
@@ -256,7 +258,8 @@ pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: req
       segments += [plan.Segment(kind: abi.PT_GNU_PROPERTY, flags: abi.PF_R, offset: note.offset, address: note.address, file_size: note.size, memory_size: note.size, align: align_of(note.align))]
     }
   }
-  segments += [plan.Segment(kind: abi.PT_GNU_STACK, flags: abi.PF_R + abi.PF_W, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 16)]
+  segments += [segs.stack(policy)]
+  segments += segs.spares(policy)
 
   var addresses: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
   var positions: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
@@ -275,13 +278,13 @@ pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: req
 
 ## Lays out chunks in --section-order order. The program header table's size depends on the final segment count, so
 ## the layout repeats until the count agrees.
-export pure layout(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared) -> Result[plan.Layout, failure.LinkError] {
+export pure layout(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared, policy: segs.Policy) -> Result[plan.Layout, failure.LinkError] {
   var guess = 1
-  var result = attempt(resolution, chunks, machine, limits, kind, base, prepared, guess)?
+  var result = attempt(resolution, chunks, machine, limits, kind, base, prepared, policy, guess)?
   for _ in range(16) {
     if result.segments.len() == guess { break }
     guess = result.segments.len()
-    result = attempt(resolution, chunks, machine, limits, kind, base, prepared, guess)?
+    result = attempt(resolution, chunks, machine, limits, kind, base, prepared, policy, guess)?
   }
   Ok(result)
 }

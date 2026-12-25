@@ -5,6 +5,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.layout.arrange
 use src.layout.placement
+use src.layout.segments
 use src.linker.boundaries
 
 const LIMITS = request.Limits()
@@ -19,7 +20,7 @@ pure holder(sections: List[object.Section]) -> object.Object {
 }
 
 pure laid_out(unit: object.Object, settings: placement.Settings, machine: request.Machine = request.Amd64) -> Result[plan.Layout, failure.LinkError] {
-  arrange.arrange(plan.Resolution(objects: [unit], sites: {}), machine, LIMITS, request.Static, false, settings)
+  arrange.arrange(plan.Resolution(objects: [unit], sites: {}), machine, LIMITS, request.Static, false, segments.Options(), settings)
 }
 
 pure chunk_named(layout: plan.Layout, name: Str) -> plan.Chunk {
@@ -139,7 +140,7 @@ test base_address_options_and_alignment_check {
   assert chunk_named(named, ".text").address >= 8388608
   let segment = laid_out(unit, placement.Settings(ttext_segment: 150995457))?
   assert segment.segments[0].address == 150994944
-  let pie = arrange.arrange(plan.Resolution(objects: [unit], sites: {}), request.Arm64, LIMITS, request.Pie, false, placement.Settings(image_base: 8388608))?
+  let pie = arrange.arrange(plan.Resolution(objects: [unit], sites: {}), request.Arm64, LIMITS, request.Pie, false, segments.Options(), placement.Settings(image_base: 8388608))?
   let first_load = [segment for segment in pie.segments if segment.kind == abi.PT_LOAD][0]
   assert first_load.address == 0
   let bad = failure_text(laid_out(unit, placement.Settings(image_base: 4097)))

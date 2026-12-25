@@ -151,7 +151,7 @@ pure ordered_image(resolution: plan.Resolution, layout: plan.Layout, machine: re
 ## headers and writes symbols whose sections are not loaded with their offset in the section. compression squeezes
 ## .debug_* sections. rules shape the symbol table and whether a section header table is written; emit_relocs adds the
 ## `.rela` sections and the section symbols they name; gdb_index appends an index section when given.
-export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, rules: symbols.Rules = symbols.Rules(), gdb_index: Bytes? = null, emit_relocs: Bool = false) -> Result[Bytes, failure.LinkError] {
+export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, rules: symbols.Rules = symbols.Rules(), gdb_index: Bytes? = null, emit_relocs: Bool = false, binary: Bool = false) -> Result[Bytes, failure.LinkError] {
   var base_layout = layout
   var prepared: sections.Tables? = null
   if emit_relocs {
@@ -164,11 +164,11 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
     return ordered_image(resolution, base_layout, machine, entry, strip, pie, debug_file, compression, rules, gdb_index, prepared)
   }
   var parts: List[Bytes] = []
-  let segment_count = if debug_file { 0 } else { base_layout.segments.len() }
-  if !debug_file {
+  let segment_count = if debug_file or binary { 0 } else { base_layout.segments.len() }
+  if !debug_file and !binary {
     for segment in layout.segments { parts += [program_header(segment)?] }
   }
-  var cursor = HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count
+  var cursor = if binary { 0 } else { HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count }
   var chunks: List[plan.Chunk] = []
   for chunk_index, chunk in base_layout.chunks {
     if chunk.kind == abi.SHT_NOBITS {
@@ -226,6 +226,7 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
       cursor = chunk_end
     }
   }
+  if binary { return Ok(bytes.concat(parts)) }
   let sized = {...base_layout, chunks: chunks}
   var tables: sections.Tables? = prepared
   if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file, rules)? }
