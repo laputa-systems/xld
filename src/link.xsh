@@ -11,6 +11,7 @@ use src.layout.arrange
 use src.layout.discard
 use src.layout.merge
 use src.linker.assemble
+use src.linker.ehframe
 use src.linker.got
 use src.resolve.comdat
 use src.resolve.select as selection
@@ -94,7 +95,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
     Refusal(asked: wanted.default_symver, option: "--default-symver"),
     Refusal(asked: elsewhere and wanted.hash_style != null, option: "--hash-style"),
-    Refusal(asked: elsewhere and wanted.eh_frame_hdr != null, option: "--eh-frame-hdr"),
     Refusal(asked: elsewhere and wanted.z_now != null, option: "-z now"),
     Refusal(asked: elsewhere and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
@@ -179,9 +179,10 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   objects = comdat.deduplicate(objects)
   if wanted.strip != request.KeepAll { objects = discard.strip_debug(objects) }
   let merged = merge.merge(objects)?
-  objects = merged.objects
+  let framed = ehframe.construct(merged.objects, machine, wanted.eh_frame_hdr ?? true)?
+  objects = framed.objects
   let defined = symbols.resolve(objects)?
-  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, defined.sites, machine, merged.part)])?
+  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part)])?
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
   image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)
