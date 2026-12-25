@@ -104,6 +104,10 @@ test note_segments_take_the_shaping_flags {
   let plain = laid_out(sections, request.Amd64, segments.Options())
   let plain_note = (plain.segments |> where .kind == abi.PT_NOTE)[0]
   assert plain_note.flags == R
+  let note_chunk = chunk(plain, ".note.x")
+  assert plain_note.offset == note_chunk.offset
+  assert plain_note.address == note_chunk.address
+  assert plain_note.file_size == 20
   let merged = laid_out(sections, request.Amd64, segments.Options(rosegment: false))
   let merged_note = (merged.segments |> where .kind == abi.PT_NOTE)[0]
   assert merged_note.flags == RX
