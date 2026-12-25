@@ -50,4 +50,57 @@ Seed stage 0 = externally built pinned XSH/xsht, compiler/assembler and mold/lld
 
 ## Status
 
-The judge, the lab for both processors and a minimal static linker have landed. `make status` gives the units and the recorded passes. Next: the units `make next` lists; `options`, `reader`, `symtab` and `got` are on the critical path.
+The campaign is paused, not blocked. Every worker is stopped. main holds the judge, the lab for both processors, and a linker for static executables and `-r`. Next step for a coordinator: read `coordinating.md`, then start at "Resume here".
+
+### Where it stands
+
+24 units have landed, none is accepted, 54 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. At the pause:
+
+| Suite | aarch64 (native) | x86_64 |
+| --- | --- | --- |
+| Own ladder | 29 of 36 | 29 of 36, emulated only |
+| Donor, static | 6 of 50 | 0 of 58, never scored |
+| Donor, dynamic | 1 of 395 | 0 of 433, never scored |
+
+The x86_64 donor cases run only on a native amd64 host. Their zeros mean that nobody has run them since the linker could link, not that they fail. No gate has been attempted.
+
+### Resume here
+
+Ten units have unfinished or unlanded work on `origin/hill/UNIT`. The branch is also the claim, so `make next` shows them as claimed and `make claim` refuses them. `coordinating.md` says how to check one out. The coordinator has reviewed none of these diffs. The results below are from the native tests named, run on the pushed commit; `make unit` has not been run on them except for `relr`.
+
+| Unit | Branch | State | What is left |
+| --- | --- | --- | --- |
+| `relr` | `ec1c64f` | finished: its worker reported `make unit` and `make regress` green | review, land |
+| `demangle` | `4bf064f` | complete by its commits, 7 tests pass | worker never reported: check the brief's list against `tests/demangle/names.tsv`, review, land |
+| `version-assign` | `b7d4d78` | complete by its commits, tests pass | worker never reported: `make unit`, review, land |
+| `static-pie` | `e620089` | feature committed; main as of `2b45e90` merged, conflicts resolved, never run after that | does not type-check: `src/linker/assemble.xsh:52` has `##` on a function that is not exported, make it `#`. Then `make unit` |
+| `tls-static` | `c02dbbf` | feature committed; the last commit is a half-done change to how rewrites are recognised | does not type-check: `src/reloc/apply.xsh:91` must call `rewrites(unit.machine, section.data, entry)`. `b3d9eaa` is the last commit before that change |
+| `defsym` | `7b56775` | `--defsym` and `-u` wired through selection, collection and the linker object; 26 tests pass | `make unit` for `ladder/28-defsym`, both processors |
+| `static-musl` | `7d49e72` | reads zlib-compressed sections, which the musl link needs first | one failing test in `tests/elf/inflate_test.xsh` (which of two messages a bad stream gets); then the rest of the brief |
+| `plt-code` | `f8a9deb` | encoder and 23 tests pass | check the brief's list; commit is a snapshot, not a finished unit |
+| `script-inputs` | `5da996c` | code and tests drafted | the tests do not type-check: named arguments and a removed membership method |
+| `version-tables` | `08760d5` | code drafted | no tests yet |
+
+Suggested order:
+
+1. Land `relr`, `demangle` and `version-assign` together after review. They touch only their own files.
+2. Fix and land `static-pie`, then `tls-static`. Both rewrite `src/layout/arrange.xsh`, so merge main into the second after the first lands. `dynamic-pie` waits for both, `shared-library` waits for `dynamic-pie`, and most donor cases wait for those two. This chain decides how long the campaign takes.
+3. `static-musl` and `defsym` at the same time as step 2.
+4. The other ready units of `make next`. They build features that need no dynamic output, so that the packs only have to connect them. `section-placement`, `segment-options` and `thunks` all edit `src/layout/arrange.xsh`: start them after step 2.
+5. Score x86_64 natively and commit the table (`coordinating.md`, "Scoring x86_64").
+
+### Known gaps to carry into later units
+
+- `static-musl` contains an inflater in `src/elf/inflate.xsh`, and the brief of `compressed-debug` asks for one in `src/codec/`. Land one of them and move it; do not keep two.
+- `-r` refuses strip options and `--build-id`, concatenates `.eh_frame` as an ordinary section, and refuses a kept relocation into a dropped COMDAT group. The last is common in C++ objects. All belong to `pack-relocatable`.
+- `--gc-sections` does not treat `--init` and `--fini` as roots; `symbol-options` implements those options.
+- `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
+- `.comment` and `.debug_str` are not deduplicated.
+- Linker scripts and shared objects as inputs are refused in `src/io/inputs.xsh`. The `libc.so` of glibc is a script, so `script-inputs` comes before most dynamic donor cases.
+- The review against the coding standards for everything since `e359f28` has not been done. It is due before the campaign is called finished.
+- The commit `e704d4c` is titled as a documentation change but holds the judge and the first linker; the commit after it says so.
+
+### For the owner
+
+- Are `-run`, `--repro`, `--chroot`, `--gdb-index` and `--icf` in scope? Their donor cases count in the denominator until decided. `pack-run` currently expects a refusal.
+- crabc artifacts, `buildlib`, the canary, self-hosting, Mach-O and graduation stay blocked.
