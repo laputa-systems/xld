@@ -57,5 +57,8 @@ export pure leading(name: Str) -> Int {
   if name == ".gnu.hash" { return 4 }
   if name == ".dynsym" { return 5 }
   if name == ".dynstr" { return 6 }
-  7
+  if name == ".gnu.version" { return 7 }
+  if name == ".gnu.version_d" { return 8 }
+  if name == ".gnu.version_r" { return 9 }
+  10
 }

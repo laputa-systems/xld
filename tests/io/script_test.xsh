@@ -309,10 +309,14 @@ test assignments_provides_and_version_blocks_are_kept_as_typed_values {
 test what_no_unit_applies_yet_is_refused_by_name_when_linking {
   tempdir dir {
     write(dir / "a.o", OBJECT)
+    write_text(dir / "provide.ld", "INPUT(a.o)\nPROVIDE(x = 1);")
+    match inputs.load(ask([request.File(f"{dir}/provide.ld")])) {
+      Ok(items) => assert items.len() == 1
+      Err(problem) => assert false, problem.message
+    }
     write_text(dir / "version.ld", "INPUT(a.o)\nVERSION { v { global: f; }; }")
     match inputs.load(ask([request.File(f"{dir}/version.ld")])) {
-      Ok(_) => assert false, "version was read"
-      Err(failure.LinkError.Unsupported {feature: found, ..}) => assert found == "VERSION in a linker script"
+      Ok(items) => assert items.len() == 1
       Err(other) => assert false, other.message
     }
   }

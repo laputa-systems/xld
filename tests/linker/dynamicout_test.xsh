@@ -1,10 +1,12 @@
 use src.contracts.abi
 use src.contracts.linker
 use src.contracts.object
+use src.contracts.plan
 use src.contracts.request
 use src.elf.shared as elfshared
 use src.io.inputs
 use src.linker.dynamicout
+use src.linker.versioning
 
 const SHF_ALLOC = 2
 const SHF_EXECINSTR = 4
@@ -153,4 +155,39 @@ test an_exec_address_of_an_imported_function_creates_a_plt_entry {
   assert "fn$plt" in [symbol.name for symbol in plt.symbols]
   assert "fn" in [symbol.name for symbol in plt.symbols]
   assert section_named(built, ".dynsym") != null
+}
+
+test an_exec_copyrel_export_carries_the_library_version_binding {
+  let machine = request.Amd64
+  let object = call_object(machine, R_X86_64_PC32, "value", 1)
+  let versioned = elfshared.Symbol(
+    name: "value", version: "V1", version_index: 2, default_version: true, hidden: false,
+    value: 0, size: 4, kind: 1, bind: 1, visibility: 0, undefined: false, align: 1, writable: true,
+  )
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), library_of(machine, [versioned]), {})?
+  assert section_named(built, ".gnu.version") != null
+  assert section_named(built, ".gnu.version_r") != null
+  assert section_named(built, ".gnu.version_d") == null
+}
+
+test an_exec_exports_a_definition_the_version_assignment_marks {
+  let machine = request.Amd64
+  let data = section(".data", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 4, b"\0\0\0\0")
+  let object = object.Object(
+    name: "a.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), data],
+    symbols: [object.Symbol(name: "published", value: 0, size: 4, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.InSection(1))],
+    first_global: 0, relocations: [[], []],
+  )
+  var sites: Map[plan.Site] = {}
+  sites["published"] = plan.Site(object: 0, symbol: 0)
+  let applied = versioning.Applied(definitions: [], exported: {published: true}, version: {}, hidden: {}, localized: {}, listed: {}, warnings: [])
+  let exported = dynamicout.parts([object], base_object(machine), sites, machine, exec_request(), [], {}, applied, [])?
+  let hidden = dynamicout.parts([object], base_object(machine), sites, machine, exec_request(), [], {}, null, [])?
+  let dynsym_exp = [part for part in exported if !part.sections.is_empty() and part.sections[0].name == ".dynsym"][0]
+  let dynsym_hidden = [part for part in hidden if !part.sections.is_empty() and part.sections[0].name == ".dynsym"][0]
+  assert dynsym_exp.sections[0].size == 48
+  assert dynsym_hidden.sections[0].size == 24
+  let dynstr = [part for part in exported if !part.sections.is_empty() and part.sections[0].name == ".dynstr"][0]
+  assert dynstr.sections[0].data.find(b"published") != null
 }
