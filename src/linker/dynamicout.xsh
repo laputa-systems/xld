@@ -102,6 +102,12 @@ pure protected_by_bsymbolic(symbol: object.Symbol, wanted: request.Request) -> B
   }
 }
 
+# A protected definition, by visibility or -Bsymbolic, is exported but bound locally: a reference inside the defining
+# module keeps its own address, so the loader never interposes it.
+pure is_protected(symbol: object.Symbol, wanted: request.Request) -> Bool {
+  symbol.visibility == STV_PROTECTED or protected_by_bsymbolic(symbol, wanted)
+}
+
 pure preemptible(symbol: object.Symbol, wanted: request.Request, applied: versioning.Applied?, name: Str) -> Bool {
   if !bindable(symbol) { return false }
   var listed = false
@@ -110,11 +116,11 @@ pure preemptible(symbol: object.Symbol, wanted: request.Request, applied: versio
     listed = settings.listed.get(name) ?? false
     if let Ok(exported) = settings.exported.get(name) {
       if !exported { return false }
-      if protected_by_bsymbolic(symbol, wanted) and !listed { return false }
+      if is_protected(symbol, wanted) and !listed { return false }
       return true
     }
   }
-  !protected_by_bsymbolic(symbol, wanted) or listed
+  !is_protected(symbol, wanted) or listed
 }
 
 type Export = {name: Str, symbol: object.Symbol, binding: vtable.Binding? = null}
@@ -186,7 +192,7 @@ pure preemptible_names(objects: List[object.Object], sites: Map[plan.Site], extr
     if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
     var listed = false
     if let settings = applied { listed = settings.listed.get(symbol.name) ?? false }
-    if protected_by_bsymbolic(symbol, wanted) and !listed { continue }
+    if is_protected(symbol, wanted) and !listed { continue }
     names[symbol.name] = true
   }
   names
@@ -1068,32 +1074,29 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   var extra_map: Map[object.Symbol] = {}
   for symbol in extra { extra_map[symbol.name] = symbol }
   let plan = plan_imports(objects, sites, extra_map, import_set, libraries, machine, wanted)?
-  var exports: List[Export] = []
-  if kind == request.Shared or kind == request.Pie or kind == request.Exec {
-    exports = exports_of(objects, sites, wanted, applied, kind)
-    var seen: Map[Bool] = {}
-    for item in exports { seen[item.name] = true }
-    if kind == request.Exec {
-      for entry in plan.exports {
-        if entry.name in seen { continue }
-        seen[entry.name] = true
-        exports += [entry]
-      }
+  var exports = exports_of(objects, sites, wanted, applied, kind)
+  var seen: Map[Bool] = {}
+  for item in exports { seen[item.name] = true }
+  if kind == request.Exec {
+    for entry in plan.exports {
+      if entry.name in seen { continue }
+      seen[entry.name] = true
+      exports += [entry]
     }
-    for symbol in extra {
-      if !bindable(symbol) or symbol.place is object.Undefined or symbol.place is object.Common { continue }
-      var take = kind == request.Shared or wanted.export_dynamic
-      if wanted.dynamic_list_data and !is_function(symbol) { take = true }
-      if wanted.z_start_stop_visibility_protected and boundary_name(symbol.name) { take = true }
-      if let settings = applied {
-        if settings.listed.get(symbol.name) ?? false { take = true }
-        if settings.localized.get(symbol.name) ?? false { take = false }
-      }
-      if !take { continue }
-      if symbol.name in seen { continue }
-      seen[symbol.name] = true
-      exports += [Export(name: symbol.name, symbol: symbol)]
+  }
+  for symbol in extra {
+    if !bindable(symbol) or symbol.place is object.Undefined or symbol.place is object.Common { continue }
+    var take = kind == request.Shared or wanted.export_dynamic
+    if wanted.dynamic_list_data and !is_function(symbol) { take = true }
+    if wanted.z_start_stop_visibility_protected and boundary_name(symbol.name) { take = true }
+    if let settings = applied {
+      if settings.listed.get(symbol.name) ?? false { take = true }
+      if settings.localized.get(symbol.name) ?? false { take = false }
     }
+    if !take { continue }
+    if symbol.name in seen { continue }
+    seen[symbol.name] = true
+    exports += [Export(name: symbol.name, symbol: symbol)]
   }
   let preempt_names = preemptible_names(objects, sites, extra_map, wanted, applied, exports)
   var names: List[Str] = []
