@@ -121,8 +121,8 @@ pure refers_to_table(objects: List[object.Object], sites: Map[plan.Site]) -> Boo
   false
 }
 
-## The table .got, and _GLOBAL_OFFSET_TABLE_ at its start when something refers to the table's address.
-## A table with no slot that is still needed has one reserved slot, so that the section exists.
+## The table .got, and _GLOBAL_OFFSET_TABLE_ at its start when something refers to the table's address; on x86-64 its
+## place is the start of .got.plt. A table with no slot that is still needed has one reserved slot, so that the section exists.
 export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, dynamic: Bool = false) -> linker.Part {
   let table = collect(objects, machine, dynamic)
   let named = refers_to_table(objects, sites)
