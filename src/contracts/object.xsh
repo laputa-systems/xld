@@ -13,7 +13,8 @@ export enum Place { Undefined, Absolute, Common, InSection(Int), InObject(Int, I
 export type Section = {name: Str, kind: Int, flags: Int, align: Int, entry_size: Int, size: Int, link: Int, info: Int, data: Bytes}
 
 ## One symbol. For Common, value is the required alignment. Hidden names of section symbols are empty.
-export type Symbol = {name: Str, value: Int, size: Int, bind: Int, kind: Int, visibility: Int, place: Place}
+## `suffix` holds a `.symver` `@@V` suffix, with `name` the base name; it is empty for every other symbol.
+export type Symbol = {name: Str, value: Int, size: Int, bind: Int, kind: Int, visibility: Int, place: Place, suffix: Str = ""}
 
 ## One RELA entry. symbol indexes the object's own symbol table.
 export type Relocation = {offset: Int, kind: Int, symbol: Int, addend: Int}
