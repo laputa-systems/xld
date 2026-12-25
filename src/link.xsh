@@ -77,7 +77,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.enable_new_dtags, option: "--disable-new-dtags"),
     Refusal(asked: wanted.discard_all, option: "--discard-all"),
     Refusal(asked: wanted.retain_symbols_file != null, option: "--retain-symbols-file"),
-    Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
+    Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
+    Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: !wanted.discard_locals, option: "--discard-none"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: wanted.init != null, option: "--init"),
@@ -239,7 +240,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections)?
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, emit_relocs: effective.emit_relocs)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, map_lines: map_lines))
 }

@@ -75,25 +75,33 @@ pure encode(item: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkErr
   ]))
 }
 
-## Builds .symtab and .strtab from a resolved and laid-out link. Left out: section symbols, .L names, symbols of sections
-## that are not in the output, and every undefined symbol except a weak one that nothing defines. Global symbols with hidden
-## or internal visibility are written local, as the donor does.
-export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false) -> Result[sections.Tables, failure.LinkError] {
+type Collected = {locals: List[Entry], globals: List[Entry], local_position: List[List[Int]], global_position: List[List[Int]], weak_position: Map[Int]}
+
+## The output symbol table with the index each input symbol has in it, for --emit-relocs. Section header i has a section
+## symbol at index i, followed by the locals and then the globals.
+export type Emitted = {tables: sections.Tables, index: List[List[Int]], weak: Map[Int]}
+
+pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool) -> Result[Collected, failure.LinkError] {
   let shndx = sections.indices(resolution, layout)
   var locals: List[Entry] = []
   var globals: List[Entry] = []
-  var weak_seen: Map[Bool] = {}
+  var local_position = [[-1 for _ in unit.symbols] for unit in resolution.objects]
+  var global_position = [[-1 for _ in unit.symbols] for unit in resolution.objects]
+  var weak_position: Map[Int] = {}
   for owner, unit in resolution.objects {
     for index, symbol in unit.symbols {
       if index < unit.first_global {
         if symbol.kind == abi.STT_SECTION or symbol.name.starts_with(".L") or symbol.place is object.Undefined { continue }
         let at = placement(resolution, layout, shndx, plan.Site(object: owner, symbol: index), in_file)?
-        if at != null { locals += [entry(symbol, abi.STB_LOCAL, at)] }
+        if at != null {
+          local_position[owner][index] = locals.len()
+          locals += [entry(symbol, abi.STB_LOCAL, at)]
+        }
         continue
       }
       if symbol.place is object.Undefined {
-        if symbol.bind == abi.STB_WEAK and symbol.name not in resolution.sites and symbol.name not in weak_seen {
-          weak_seen[symbol.name] = true
+        if symbol.bind == abi.STB_WEAK and symbol.name not in resolution.sites and symbol.name not in weak_position {
+          weak_position[symbol.name] = globals.len()
           globals += [entry(symbol, abi.STB_WEAK, Placement(shndx: abi.SHN_UNDEF, value: 0))]
         }
         continue
@@ -104,15 +112,66 @@ export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Boo
       let at = placement(resolution, layout, shndx, site, in_file)?
       if at == null { continue }
       if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL {
+        local_position[owner][index] = locals.len()
         locals += [entry(symbol, abi.STB_LOCAL, at)]
       } else {
+        global_position[owner][index] = globals.len()
         globals += [entry(symbol, symbol.bind, at)]
       }
     }
   }
-  let all = locals + globals
-  let strings = strtab.build([item.name for item in all])
+  Ok(Collected(locals: locals, globals: globals, local_position: local_position, global_position: global_position, weak_position: weak_position))
+}
+
+pure encode_table(entries: List[Entry], first_global: Int) -> Result[sections.Tables, failure.LinkError] {
+  let strings = strtab.build([item.name for item in entries])
   var parts = [pack.padding(24)?]
-  for item in all { parts += [encode(item, strings)?] }
-  Ok(sections.Tables(symtab: bytes.concat(parts), strtab: strings.data, first_global: 1 + locals.len()))
+  for item in entries { parts += [encode(item, strings)?] }
+  Ok(sections.Tables(symtab: bytes.concat(parts), strtab: strings.data, first_global: first_global))
+}
+
+## Builds .symtab and .strtab from a resolved and laid-out link. Left out: section symbols, .L names, symbols of sections
+## that are not in the output, and every undefined symbol except a weak one that nothing defines. Global symbols with hidden
+## or internal visibility are written local, as the donor does.
+export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false) -> Result[sections.Tables, failure.LinkError] {
+  let gathered = collect_entries(resolution, layout, in_file)?
+  encode_table(gathered.locals + gathered.globals, 1 + gathered.locals.len())
+}
+
+## Builds the symbol table of an output with --emit-relocs. Every section header, including .symtab, .strtab and
+## .shstrtab, has a section symbol at its own index, so a relocation can name a section by its index; index and weak map
+## each input symbol to its entry, with 0 for a symbol that has none.
+export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false) -> Result[Emitted, failure.LinkError] {
+  let gathered = collect_entries(resolution, layout, in_file)?
+  var sections_entries: List[Entry] = []
+  for position, chunk in layout.chunks {
+    sections_entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, shndx: position + 1, value: chunk.address, size: 0)]
+  }
+  for offset in range(3) {
+    sections_entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, shndx: layout.chunks.len() + 1 + offset, value: 0, size: 0)]
+  }
+  let base = 1 + sections_entries.len()
+  let first_global = base + gathered.locals.len()
+  let tables = encode_table(sections_entries + gathered.locals + gathered.globals, first_global)?
+  var index = [[0 for _ in unit.symbols] for unit in resolution.objects]
+  for owner, positions in gathered.local_position {
+    for symbol_index, position in positions {
+      if position >= 0 { index[owner][symbol_index] = base + position }
+    }
+  }
+  for owner, positions in gathered.global_position {
+    for symbol_index, position in positions {
+      if position >= 0 { index[owner][symbol_index] = first_global + position }
+    }
+  }
+  var weak: Map[Int] = {}
+  for owner, unit in resolution.objects {
+    for symbol_index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[symbol_index]
+      if symbol.place is object.Undefined and symbol.bind == abi.STB_WEAK {
+        if let Ok(position) = gathered.weak_position.get(symbol.name) { weak[symbol.name] = first_global + position }
+      }
+    }
+  }
+  Ok(Emitted(tables: tables, index: index, weak: weak))
 }

@@ -7,6 +7,7 @@ use src.contracts.request
 use src.emit.compressed
 use src.emit.late
 use src.emit.pack
+use src.emit.relocs
 use src.emit.sections
 use src.emit.symbols
 use src.reloc.apply
@@ -67,23 +68,31 @@ pure chunk_contents(resolution: plan.Resolution, layout: plan.Layout, chunk: pla
 ## Builds the whole output file. entry is the address of the first instruction. strip leaves out .symtab and .strtab.
 ## pie makes the file ET_DYN, as a static or dynamic PIE and a shared library are. debug_file leaves out the program
 ## headers and writes symbols whose sections are not loaded with their offset in the section. compression squeezes
-## .debug_* sections.
-export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain) -> Result[Bytes, failure.LinkError] {
+## .debug_* sections. emit_relocs adds the `.rela` sections and the section symbols they name.
+export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, emit_relocs: Bool = false) -> Result[Bytes, failure.LinkError] {
+  var base_layout = layout
+  var prepared: sections.Tables? = null
+  if emit_relocs {
+    if strip { return Err(failure.unsupported("--strip-all may not be used with --emit-relocs")) }
+    let ready = relocs.prepare(resolution, layout)?
+    base_layout = ready.layout
+    prepared = ready.tables
+  }
   var parts: List[Bytes] = []
-  let segment_count = if debug_file { 0 } else { layout.segments.len() }
+  let segment_count = if debug_file { 0 } else { base_layout.segments.len() }
   if !debug_file {
     for segment in layout.segments { parts += [program_header(segment)?] }
   }
   var cursor = HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count
   var chunks: List[plan.Chunk] = []
-  for chunk in layout.chunks {
+  for chunk in base_layout.chunks {
     if chunk.kind == abi.SHT_NOBITS {
       chunks += [chunk]
       continue
     }
     var packed = b""
     if compressed.eligible(compression, chunk.name, chunk.kind, chunk.flags, chunk.size) {
-      let raw = chunk_contents(resolution, layout, chunk)?
+      let raw = chunk_contents(resolution, base_layout, chunk)?
       let squeezed = compressed.encode(compression, raw, chunk.align, chunk.flags)?
       if squeezed != null { packed = squeezed }
     }
@@ -111,22 +120,22 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
       let section = resolution.objects[piece.object].sections[piece.section]
       let start = chunk.offset + piece.offset
       if start > cursor { parts += [pack.padding(start - cursor)?] }
-      let computed = late.contents(resolution, layout, piece)?
+      let computed = late.contents(resolution, base_layout, piece)?
       var contents = pack.padding(0)?
       if computed != null {
         contents = computed
       } else if section.kind == abi.SHT_NOBITS {
         contents = pack.padding(section.size)?
       } else {
-        contents = apply.relocated(resolution, layout, piece.object, piece.section)?
+        contents = apply.relocated(resolution, base_layout, piece.object, piece.section)?
       }
       parts += [contents]
       cursor = start + contents.len()
     }
   }
-  let sized = {...layout, chunks: chunks}
-  var tables: sections.Tables? = null
-  if !strip { tables = symbols.build(resolution, sized, debug_file)? }
+  let sized = {...base_layout, chunks: chunks}
+  var tables: sections.Tables? = prepared
+  if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file)? }
   let tail = sections.tail(sized, tables, cursor)?
   Ok(bytes.concat([file_header(machine, entry, segment_count, tail, pie)?] + parts + [tail.data]))
 }

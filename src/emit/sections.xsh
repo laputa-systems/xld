@@ -51,7 +51,7 @@ export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int) -> Res
   let strings = strtab.build(names)
   var headers = [Header(name: 0, kind: abi.SHT_NULL, flags: 0, address: 0, offset: 0, size: 0, link: 0, info: 0, align: 0, entry_size: 0)]
   for chunk in layout.chunks {
-    headers += [Header(name: strtab.offset(strings, chunk.name), kind: chunk.kind, flags: chunk.flags, address: chunk.address, offset: chunk.offset, size: chunk.size, link: 0, info: 0, align: chunk.align, entry_size: chunk.entry_size)]
+    headers += [Header(name: strtab.offset(strings, chunk.name), kind: chunk.kind, flags: chunk.flags, address: chunk.address, offset: chunk.offset, size: chunk.size, link: chunk.link, info: chunk.info, align: chunk.align, entry_size: chunk.entry_size)]
   }
   var parts: List[Bytes] = []
   var cursor = content_end
