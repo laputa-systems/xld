@@ -1,9 +1,12 @@
 # id	machine	mode
+donor/nostdlib	aarch64	native
 ladder/01-exit	aarch64	native
 ladder/01-exit	x86_64	emulated
 ladder/02-call	aarch64	native
 ladder/02-call	x86_64	emulated
+ladder/03-data	aarch64	native
 ladder/03-data	x86_64	emulated
+ladder/04-bss	aarch64	native
 ladder/04-bss	x86_64	emulated
 ladder/05-weak	x86_64	emulated
 ladder/06-undefined	aarch64	native
@@ -13,7 +16,15 @@ ladder/07-duplicate	x86_64	emulated
 ladder/08-overflow	x86_64	emulated
 ladder/09-malformed	aarch64	native
 ladder/09-malformed	x86_64	emulated
+ladder/11-sections	aarch64	native
 ladder/11-sections	x86_64	emulated
+ladder/12-relocations	aarch64	native
+ladder/12-relocations	x86_64	emulated
+ladder/16-common	aarch64	native
 ladder/16-common	x86_64	emulated
+ladder/19-linker-symbols	aarch64	native
+ladder/19-linker-symbols	x86_64	emulated
+ladder/20-init-array	aarch64	native
+ladder/20-init-array	x86_64	emulated
 ladder/21-start-stop	aarch64	native
 ladder/21-start-stop	x86_64	emulated
