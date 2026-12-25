@@ -74,7 +74,7 @@ pure linker_table(unit: object.Object, section: object.Section) -> Bool {
 pure admitted(unit: object.Object, section: object.Section, prepared: placement.Prepared) -> Result[Bool, failure.LinkError] {
   if placement.discarded(prepared, section.name) { return Ok(false) }
   if section.kind == SHT_LLVM_ADDRSIG { return Ok(false) }
-  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>") or section.kind == abi.SHT_SYMTAB or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
+  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>") or section.kind == abi.SHT_SYMTAB or section.kind == abi.SHT_SYMTAB_SHNDX or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
   if section.flags.word_and(abi.SHF_EXCLUDE) != 0 or section.name in DROPPED_NAMES { return Ok(false) }
   # An identifier from an earlier link is not this output's.
   if section.name == buildid.SECTION and unit.name != "<linker>" { return Ok(false) }

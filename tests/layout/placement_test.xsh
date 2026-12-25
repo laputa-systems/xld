@@ -117,6 +117,16 @@ test output_sections_merge_across_input_flags {
   assert chunk_named(layout, ".foobar").size == 12
 }
 
+test extended_section_numbering_tables_are_not_output_sections {
+  let unit = holder([
+    section(".text", abi.SHT_PROGBITS, 6, 1, 4),
+    section(".symtab_shndx", abi.SHT_SYMTAB_SHNDX, 0, 4, 16),
+  ])
+  let layout = laid_out(unit, placement.Settings())?
+  let names = [chunk.name for chunk in layout.chunks]
+  assert names == [".text"], names.join(",")
+}
+
 test an_unknown_section_type_is_refused_with_the_donor_wording {
   let unit = holder([section(".my_section", 2147483648, abi.SHF_ALLOC, 1, 4)])
   let message = failure_text(laid_out(unit, placement.Settings()))
