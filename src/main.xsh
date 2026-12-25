@@ -13,6 +13,9 @@ proc run_command(argv: List[Str]) -> Result[Unit, failure.LinkError] {
 }
 
 if let Err(problem) = run_command(args) {
-  eprint f"xld: error: {problem.message}"
+  match problem {
+    failure.LinkError.Report {lines: lines, ..} => { for line in lines { eprint f"xld: error: {line}" } }
+    else => eprint f"xld: error: {problem.message}"
+  }
   exit 1
 }

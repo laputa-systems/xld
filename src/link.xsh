@@ -23,6 +23,7 @@ use src.linker.got
 use src.linker.property
 use src.resolve.comdat
 use src.resolve.gc
+use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
 
@@ -78,9 +79,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
     Refusal(asked: !wanted.discard_locals, option: "--discard-none"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.icf != request.IcfOff, option: "--icf"),
-    Refusal(asked: wanted.print_icf_sections != null, option: "--print-icf-sections"),
-    Refusal(asked: wanted.ignore_data_address_equality, option: "--ignore-data-address-equality"),
     Refusal(asked: wanted.init != null, option: "--init"),
     Refusal(asked: wanted.fini != null, option: "--fini"),
     Refusal(asked: !wanted.undefined_globs.is_empty(), option: "--undefined-glob"),
@@ -179,8 +177,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   Ok(())
 }
 
-# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, and the lines `--print-gc-sections` reports.
-type Built = {image: Bytes, removed: List[Str], debug: Bytes? = null, warnings: List[Str] = []}
+# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, the lines `--print-gc-sections` reports, the groups `--print-icf-sections` reports and the warning lines a successful link reports.
+type Built = {image: Bytes, removed: List[Str], groups: List[icf.Group], debug: Bytes? = null, warnings: List[Str] = []}
 
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
@@ -196,7 +194,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   if effective.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits)?, removed: []))
+    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits)?, removed: [], groups: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
@@ -205,6 +203,12 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let collected = gc.collect(symbols.resolve(objects)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
+  }
+  var groups: List[icf.Group] = []
+  if effective.icf != request.IcfOff {
+    let folded = icf.fold(objects, effective)?
+    objects = folded.objects
+    groups = folded.groups
   }
   let merged = merge.merge(objects)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
@@ -221,7 +225,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
       errors += [diagnostic.message]
     }
   }
-  if !errors.is_empty() { return Err(failure.LinkError.Report(message: errors.join("\n"))) }
+  if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   let defined = symbols.resolve(objects)?
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective)?
   let resolved = symbols.resolve(objects + [linker_object])?
@@ -233,11 +237,11 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   if debug_path != null {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "")?
-    return Ok(Built(image: split.main, removed: removed, debug: split.debug, warnings: warnings))
+    return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings))
   }
   let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
-  Ok(Built(image: stamped, removed: removed, warnings: warnings))
+  Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
@@ -252,6 +256,9 @@ export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
   for message in built.warnings { eprint f"xld: warning: {message}" }
   if wanted.gc_sections {
     if let target = wanted.print_gc_sections { report.gc_sections(target, built.removed)? }
+  }
+  if wanted.icf != request.IcfOff {
+    if let target = wanted.print_icf_sections { report.icf_sections(target, built.groups)? }
   }
   let debug_path = separate_debug.path_of(wanted.output, wanted.separate_debug_file)
   if debug_path != null {
