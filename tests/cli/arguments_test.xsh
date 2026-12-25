@@ -289,6 +289,11 @@ test machine_selects_the_processor {
 test a_plain_static_link_is_let_through {
   assert refused_option(["-m", "elf_x86_64", "-static", "-o", "out", "a.o"]) == ""
   assert refused_option(["a.o"]) == ""
+  assert refused_option(["-r", "-o", "out.o", "a.o"]) == ""
+  assert refused_option(["-r", "--wrap=x", "a.o"]) == "--wrap"
+  assert refused_option(["-r", "-S", "a.o"]) == "-r with --strip-debug or --strip-all"
+  assert refused_option(["-r", "--build-id", "a.o"]) == "-r with --build-id"
+  assert refused_option(["-r", "--gc-sections", "a.o"]) == ""
   assert refused_option(["-static", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
 }
 
@@ -297,7 +302,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-pie"],
     ["-static", "-pie"],
     ["-shared"],
-    ["-r"],
     ["-I", "x"],
     ["-soname", "x"],
     ["-rpath", "x"],

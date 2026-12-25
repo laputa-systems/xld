@@ -281,6 +281,157 @@ Outcome: `src/elf/shared.xsh` reads a shared library as a link input.
 - Every offset and count is checked, as in `src/elf/object.xsh`. Reuse `src/elf/fields.xsh`.
 - The tests build a small library image in bytes. Also run it once over the lab's `libc.so` and state the counts in the commit body.
 
+## plt-code
+
+Outcome: `src/dynamic/plt.xsh` encodes the procedure linkage table for both processors, before anything links against a library.
+
+- Pure functions that take addresses and return bytes: the header (`.plt` entry 0), one lazy entry, one `.plt.got` entry (for a symbol that already has a GOT slot), and the initial contents of `.got.plt` (three reserved words, the first holding the address of `.dynamic`, then one word per entry that points back into the PLT). Export the sizes as constants.
+- Check every displacement: 32-bit PC-relative on x86_64, ADRP page range on arm64. Out of range is `failure.LinkError.Overflow`.
+- Donor: `write_plt_header`, `write_plt_entry`, `write_pltgot_entry` in `.work/src/mold/elf/arch/x86_64.rs` and `arm64.rs`, `chunks/gotplt.rs`. Use the donor's default forms (x86_64 entries carry `endbr64`; the donor's text says how many bytes). Leave `-z pac-plt`, `-z force-bti` to `pack-hardening`.
+- Tests compare exact bytes with entries disassembled from a donor output: link a small program in the lab with `.work/tools` mold as in `docs/hillclimb.md`, and record the bytes and addresses in the test.
+
+## version-tables
+
+Outcome: `src/dynamic/versions.xsh` builds the bytes of `.gnu.version`, `.gnu.version_r` and `.gnu.version_d`.
+
+- Pure. Input: the dynamic symbols in table order, each unversioned, defined with a version of this output (default or hidden), or needed as (library soname, version). Output: the three byte strings, the number of verneed and verdef records for DT_VERNEEDNUM and DT_VERDEFNUM, and the strings that `.dynstr` must hold. Take a function argument or a map for string offsets; do not build `.dynstr` here.
+- Indices: 0 local, 1 global, verdef from 2 with the base definition first, then verneed. Order is the donor's. Hash is the SysV hash in `src/dynamic/hash.xsh`.
+- Donor: `.work/src/mold/elf/chunks/versym.rs`, `verneed.rs`, `verdef.rs`.
+- Tests: decode the output back with a reader written in the test; empty tables; two libraries that share a version name; hidden bit; more than 32767 versions refused.
+
+## version-assign
+
+Outcome: `src/version/assign.xsh` decides the version and the visibility of every exported symbol from version scripts, dynamic lists and `@` suffixes.
+
+- Pure. Input: the parsed version scripts and dynamic lists of `src/version/`, the defined global names with their `@VERSION` or `@@VERSION` suffix if any, and a demangling function for `extern "C++"` blocks. Output per symbol: local, global unversioned, or a version index with a hidden bit; and the ordered version definitions with their parents.
+- Precedence is the donor's: exact names, then patterns, then `*`; `local:` against `global:`; later against earlier. Read `parse_version_script`, `apply_version_script` and `parse_symbol_version` in `.work/src/mold/elf/passes.rs`, and state the order found in a public doc comment.
+- An unknown version in a suffix is the donor's error text. A script name that matches no symbol matters for `--no-undefined-version`: report those names in the result.
+- Many symbols times many patterns must stay close to linear: look exact names up in a map.
+
+## relr
+
+Outcome: `src/dynamic/relr.xsh` packs relative relocation offsets as RELR (`-z pack-relative-relocs`, `--pack-dyn-relocs=relr`) and as Android packed relocations (`--pack-dyn-relocs=android`).
+
+- Pure: a sorted list of 8-byte aligned addresses gives the RELR words; the general case gives the `APS2` byte stream with signed LEB128 numbers. Return which addresses cannot be packed (unaligned).
+- Donor: `.work/src/mold/elf/chunks/relrdyn.rs` and `reldyn.rs`.
+- Tests decode the output with a decoder written in the test and compare with the input: empty, one, runs longer than one bitmap, gaps at the exact limits, addresses above 4 GiB.
+
+## script-inputs
+
+Outcome: a linker script given as an input file or found by `-l` is read as the inputs it names. The `libc.so` of glibc is such a script, so nearly every dynamic link on glibc needs this.
+
+- `src/io/inputs.xsh` refuses scripts today. Use `src/script/parse.xsh`: INPUT, GROUP, AS_NEEDED, SEARCH_DIR, OUTPUT_FORMAT as the donor treats them, `-l` names and paths inside scripts, the script's directory and the sysroot rule for absolute paths. `-T FILE` goes the same way.
+- Symbol assignments, PROVIDE and VERSION blocks go into typed fields for later units; if `src/linker/defsym.xsh` is on main, hand assignments to it. Otherwise refuse them by name.
+- Bound nesting (a script that names itself) and give the donor's message for a file that is neither ELF, archive nor script.
+- A shared object among the inputs stays refused by name until `dynamic-pie`; with AS_NEEDED and `-static` follow the donor.
+- Donor: `.work/src/mold/elf/linker_script.rs`, `reader.rs`, `driver.rs`.
+
+## map
+
+Outcome: `-Map=FILE`, `--print-map`, `--trace`, `--trace-symbol`, `--print-dependencies` and `--dependency-file` write the donor's text.
+
+- Pure functions in `src/report/` turn the resolution and the layout into lines; `src/link.xsh` prints or writes them. The map is written after the output is laid out.
+- Donor: `.work/src/mold/elf/mapfile.rs`, `print_dependencies` and `write_dependency_file` in `passes.rs`, and the trace lines where files and symbols are read.
+- Compare with the donor on a static link of two objects and an archive in the lab, for both processors.
+
+## symbol-table-options
+
+Outcome: `--discard-all`, `--discard-locals`, `--discard-none`, `--retain-symbols-file`, `--strip-debug`, `--strip-all`, `--zero-to-bss` and `-z nosectionheader` shape the output as the donor does.
+
+- The symbol table is `src/emit/symbols.xsh`. Match the donor's rules for section symbols, `.L` names, file symbols, and symbols of discarded sections: `.work/src/mold/elf/chunks/symtab.rs` and `input_files.rs`.
+- `.comment`: the donor's text and merging, see its test `comment.sh`.
+- Compare the donor's and this linker's `readelf -sW` on static links in the lab, for both processors.
+
+## icf
+
+Outcome: `--icf=all`, `--icf=safe`, `--ignore-data-address-equality` and `--print-icf-sections` fold identical functions on static links.
+
+- `src/resolve/icf.xsh`, pure, called after garbage collection: partition refinement over content, flags, relocations and the unwind data of each function, until stable; then map every folded section to its leader. Symbols of a folded section keep their names and move to the leader. Iteration is bounded.
+- `safe` reads `.llvm_addrsig`, or without it treats every address-taken function as significant, as the donor does.
+- `.eh_frame` records of folded functions are dropped; exception tables take part in the comparison.
+- Donor: `.work/src/mold/elf/icf.rs`.
+- Determinism: the leader is the first in input order. Test two equal chains, recursion between equal functions, equal code with different targets, and different unwind data.
+
+## section-placement
+
+Outcome: `--image-base`, `--physical-image-base`, `-Ttext-segment`, `--section-start` and `-Ttext`, `--section-align`, `--section-order`, `--discard-section`, `--shuffle-sections`, `--reverse-sections`, `--unique`, `--filler` and `-z keep-text-section-prefix` work on static links.
+
+- Layout is `src/layout/arrange.xsh`; put each feature in its own file under `src/layout/` and keep the edit in `arrange.xsh` small, because `segment-options` and `thunks` edit it too.
+- Shuffling is seeded: the same seed gives the same file. Without a seed the donor picks a random one; do that at the effect boundary in `src/link.xsh`.
+- Donor: `passes.rs` (`sort_output_sections`, `set_osec_offsets`, `shuffle_sections`, section order parsing in `cmdline.rs`).
+- Overlapping or descending placements give the donor's error.
+
+## segment-options
+
+Outcome: `-z max-page-size`, `-z separate-code` and its variants, `-z execstack`, `-z execstack-if-needed`, `-z stack-size`, `--no-rosegment`, `--execute-only`, `-N`, `-n`, `--spare-program-headers`, `--oformat=binary` and `--error-rwx-segments` shape the segments of static links as the donor does.
+
+- Layout is `src/layout/arrange.xsh`; put the policy (which sections share a segment, page size, flags) in `src/layout/segments.xsh` and keep the edit in `arrange.xsh` small, because `section-placement` and `thunks` edit it too.
+- The stack flag comes from `.note.GNU-stack` of the inputs and the options; warn as the donor does.
+- Donor: `create_phdrs`, `to_phdr_flags` and `set_osec_offsets` in `.work/src/mold/elf/passes.rs` and `chunks/mod.rs`.
+- Compare `readelf -lW` with the donor on static links in the lab, for both processors.
+
+## thunks
+
+Outcome: an arm64 static link whose calls reach further than 128 MiB works.
+
+- Connect `src/layout/thunks.xsh` to layout: thunk groups become pieces of `.text` that the linker owns; `src/reloc/apply.xsh` sends an out-of-range CALL26 or JUMP26 to its entry. Without such a call the output bytes do not change.
+- Thunk symbols in the symbol table as the donor names them (`NAME$thunk`): see `.work/src/mold/elf/thunks.rs` and `chunks/symtab.rs`.
+- Put the glue in a new file and keep the edit in `arrange.xsh` small: `section-placement` and `segment-options` edit it too.
+- Test with NOBITS-like sizes in memory where possible. A real file over 128 MiB takes long: at most one such run in the lab, not in the native tests.
+
+## compressed-debug
+
+Outcome: compressed debug sections are read, and `--compress-debug-sections=zlib|zstd` (with `:LEVEL`) writes them.
+
+- XSH has no compression library. Write in `src/codec/`, pure: inflate, zstd decompression, Adler-32, a deflate writer (fixed Huffman with a hash-chain match finder is enough), and a zstd writer (raw and RLE blocks are valid; compressed blocks if the size matters to a donor case). Every size read from the input is bounded by the section's declared size and the request's limits; damaged input is `failure.malformed`, never a runtime error.
+- Inputs: SHF_COMPRESSED sections with an `Elf64_Chdr`, decompressed before merging and relocation. Output: `Chdr` with the original size and alignment; keep the plain form when compression does not make it smaller, as the donor does.
+- Donor: `.work/src/mold/elf/chunks/compressed.rs`, `input_sections.rs`. Formats: RFC 1950, RFC 1951, RFC 8878.
+- Test round trips, vectors produced by `llvm-objcopy --compress-debug-sections` in the lab, and every truncation of a small stream.
+
+## separate-debug
+
+Outcome: `--separate-debug-file[=PATH]` writes the debug sections and the symbol table to a second file and links it with `.gnu_debuglink`.
+
+- The main file has `.gnu_debuglink` (name, padding, CRC-32 of the debug file) and no debug sections; the debug file has the section headers of the loaded sections as SHT_NOBITS, and the same build ID.
+- Publish both files so that a failure leaves neither half replaced silently: write both staged files before either rename.
+- Donor: `.work/src/mold/elf/chunks/gnu_debuglink.rs` and `separate_debug` in `passes.rs` and `driver.rs`.
+
+## emit-relocs
+
+Outcome: `--emit-relocs` keeps the relocations of a static link in `.rela.*` sections.
+
+- Offsets are output addresses, symbols are output symbol table indices, and addends against section symbols, merged strings and `.eh_frame` are adjusted to the output.
+- A relaxed instruction gets the relocation that describes what was written, or R_*_NONE, as the donor does.
+- Relocations against discarded sections follow the donor: see `.work/src/mold/elf/chunks/reloc.rs`, `eh_frame_reloc.rs`.
+- With `--strip-all` follow the donor's test `emit-relocs-strip-all.sh`.
+
+## gdb-index
+
+Outcome: `--gdb-index` writes `.gdb_index` version 7 as the donor does.
+
+- `src/debug/`, pure: read `.debug_info` unit headers, `.debug_abbrev`, `.debug_ranges`, `.debug_rnglists`, `.debug_addr` and the GNU pubnames and pubtypes sections of the linked output, for DWARF 2 to 5, 32-bit and 64-bit. Then write the CU list, the address areas, the hash table and the constant pool.
+- Every offset and count read from the input is checked. Damaged input follows the donor (warning or error with its text), never a runtime error.
+- Donor: `.work/src/mold/elf/gdb_index.rs`. Leave `--compact-debug` refused.
+- Compare the bytes of the section with the donor's in the lab on static links of two C++ files, for DWARF 4 and 5.
+
+## symbol-options
+
+Outcome: `--wrap`, `--allow-multiple-definition`, `--unresolved-symbols`, `--warn-unresolved-symbols`, `--noinhibit-exec`, `--require-defined`, `--undefined-glob`, `--init` and `--fini` work on static links.
+
+- `defsym` implements `--defsym` and `-u` at the same time: leave those two, and expect to merge with it in `src/link.xsh` and archive selection.
+- `--wrap` renames references only, also for archive selection, and treats `__real_` names as the donor does.
+- Undefined and duplicate symbol messages: the donor's text with every reference up to its limit, collected in input order, all symbols in one failure.
+- Donor: `passes.rs` (`claim_unresolved_symbols`, `report_undef_errors`, `check_duplicate_symbols`), `symbol.rs`, `input_files.rs`.
+
+## gnu-property
+
+Outcome: the `.note.gnu.property` notes of the inputs are merged into one, as the donor does, and `-z ibt`, `-z shstk`, `-z force-bti`, `-z cet-report`, `-z bti-report`, `-z gcs`, `-z gcs-report` and `-z x86-64-vN` act on it.
+
+- `src/linker/property.xsh`, a `linker.Part`: AND features are kept only when every object has them, OR features are combined; the input notes are discarded. PT_GNU_PROPERTY covers the output note.
+- Reports are a warning or an error with the donor's text.
+- PLT code under these options belongs to `pack-hardening`: refuse nothing on static links, which have no PLT, but keep the refusal for other output kinds.
+- Donor: `.work/src/mold/elf/chunks/note_property.rs`.
+
 ## dynamic-pie
 
 Outcome: a dynamic PIE runs under the musl loader. Later dynamic units build on this design.
