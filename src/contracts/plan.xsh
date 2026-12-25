@@ -18,7 +18,8 @@ export type Site = {object: Int, symbol: Int}
 ## allow_undefined lets a reference that nothing defines link, as `--nodefaultlib`-style policies ask.
 ## localized names the symbols a version script made local, which .symtab writes as local symbols.
 ## plts names the procedure linkage table entry of each symbol a call reaches through it, keyed by the symbol name.
-export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}, imports: Map[Bool] = {}, plts: Map[Site] = {}, output_kind: request.OutputKind = request.Static, allow_undefined: Bool = false, localized: Map[Bool] = {}}
+## relax permits a GOT load whose target is linked into this output to be rewritten to a direct reference.
+export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}, imports: Map[Bool] = {}, plts: Map[Site] = {}, output_kind: request.OutputKind = request.Static, allow_undefined: Bool = false, localized: Map[Bool] = {}, relax: Bool = true}
 
 ## One input section at an offset inside its output section.
 export type Piece = {object: Int, section: Int, offset: Int}
