@@ -38,20 +38,6 @@ const HIGH32 = 4294967296
 const R_X86_64_GLOB_DAT = 6
 const R_AARCH64_GLOB_DAT = 1025
 
-## The public definitions of the shared libraries the command line named, first library first.
-export pure library_definitions(libraries: List[inputs.DynamicInput]) -> Map[elfshared.Symbol] {
-  var defs: Map[elfshared.Symbol] = {}
-  for input in libraries {
-    for symbol in input.library.symbols {
-      if symbol.undefined or symbol.hidden { continue }
-      if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
-      if symbol.bind != abi.STB_GLOBAL and symbol.bind != abi.STB_WEAK { continue }
-      if symbol.name not in defs { defs[symbol.name] = symbol }
-    }
-  }
-  defs
-}
-
 ## The global names a reference may leave undefined: every public definition of a shared library, and for a shared
 ## output every undefined name its objects mention, which the loader resolves.
 export pure external_names(objects: List[object.Object], libraries: List[inputs.DynamicInput], kind: request.OutputKind) -> Map[Bool] {
@@ -341,6 +327,14 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
     if section.flags.word_and(abi.SHF_EXCLUDE) != 0 { continue }
     for entry in unit.relocations[section_index] {
       let meaning = got.reference(machine, entry.kind)
+      let narrow = relocpie.narrow_absolute(machine, entry.kind)
+      if narrow != null {
+        let target = unit.symbols[entry.symbol]
+        if !(target.place is object.Absolute) {
+          let label = if target.name == "" { "a local symbol" } else { target.name }
+          return Err(failure.unsupported(f"{unit.name}:({section.name}): {narrow} relocation against {label} needs a copy relocation or -fPIC"))
+        }
+      }
       if entry.kind == absolute {
         let writable = section.flags.word_and(SHF_WRITE) != 0
         let target = unit.symbols[entry.symbol]
@@ -366,6 +360,12 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
           Absent => ()
         }
         continue
+      }
+      if meaning is relocation.Address and entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
+        let target = unit.symbols[entry.symbol]
+        if !(target.place is object.Absolute) and target.name not in sites and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) {
+          return Err(failure.unsupported(f"{unit.name}:({section.name}): relocation type {entry.kind} against undefined symbol {target.name} needs a copy relocation or -fPIC"))
+        }
       }
       if meaning is relocation.Descriptor or meaning is relocation.ModuleSlot {
         if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
@@ -506,7 +506,6 @@ pure build_rela_plt(machine: request.Machine, names: List[Str], gotplt_index: In
 export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int]) -> Result[List[linker.Part], failure.LinkError] {
   let kind = wanted.output_kind
   let objects_len = objects.len()
-  let defined_by = library_definitions(libraries)
   let import_set = external_names(objects, libraries, kind)
   let got_index = got_section(base)
   let names = plt_names(objects, sites, import_set, machine)
