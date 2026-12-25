@@ -116,6 +116,7 @@ pure linktime_site(resolution: plan.Resolution, object_index: Int, entry: object
   let unit = resolution.objects[chosen.object]
   let symbol = unit.symbols[chosen.symbol]
   if symbol.kind == STT_GNU_IFUNC { return Ok(null) }
+  if symbol.place is object.Absolute and (resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.StaticPie) { return Ok(null) }
   if resolution.output_kind == request.Shared {
     let visible = symbol.visibility == 0 or symbol.visibility == 3
     if (symbol.bind == abi.STB_GLOBAL or symbol.bind == abi.STB_WEAK) and visible { return Ok(null) }
