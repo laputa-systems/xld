@@ -7,18 +7,24 @@ use src.contracts.request
 export type Site = {object: Int, symbol: Int}
 
 ## The result of symbol resolution. sites maps each global name that is defined to its definition.
+## `allow_undefined` lets an undefined reference without a definition resolve to null instead of failing.
+## slots numbers the symbols that have a global offset table slot, in order of first reference. src/linker/got.xsh
+## builds the keys: "g:" and the name for a global, "l:", the object's index, ":" and the index for a local symbol.
+## The result of symbol resolution. sites maps each global name that is defined to its definition.
 ## slots numbers the symbols that have a global offset table slot, in order of first reference. src/linker/got.xsh
 ## builds the keys: "g:" and the name for a global, "l:", the object's index, ":" and the index for a local symbol.
 ## imports names the global symbols a shared library supplies, so a reference to one is not undefined.
 ## output_kind tells relocation which output it is patching, so dynamic TLS keeps its dynamic form.
-export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}, imports: Map[Bool] = {}, output_kind: request.OutputKind = request.Static}
+## allow_undefined lets a reference that nothing defines link, as `--nodefaultlib`-style policies ask.
+export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}, imports: Map[Bool] = {}, output_kind: request.OutputKind = request.Static, allow_undefined: Bool = false}
 
 ## One input section at an offset inside its output section.
 export type Piece = {object: Int, section: Int, offset: Int}
 
 ## One output section. entry_size is the size of a table's entries, else 0. NOBITS sections have a file offset but no file contents.
-## contents is the section's literal bytes when no input section holds them, as for `.gnu_debuglink`.
-export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int, offset: Int, size: Int, pieces: List[Piece], entry_size: Int = 0, contents: Bytes? = null}
+## contents is the section's literal bytes when no input section holds them, as for `.gnu_debuglink`. link and info are the
+## section header's sh_link and sh_info: a relocation section names its symbol table and the section it relocates.
+export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int, offset: Int, size: Int, pieces: List[Piece], entry_size: Int = 0, contents: Bytes? = null, link: Int = 0, info: Int = 0}
 
 ## One program header.
 export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}

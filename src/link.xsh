@@ -4,6 +4,9 @@ use src.contracts.failure
 use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
+use src.debug.dwarf
+use src.debug.index as debug_index
+use src.debug.inputs as debug_inputs
 use src.emit.digest
 use src.emit.image
 use src.emit.relocatable
@@ -23,12 +26,15 @@ use src.linker.dynamicout
 use src.linker.ehframe
 use src.linker.got
 use src.linker.property
+use src.report.dependencies as report_dependencies
 use src.report.mapfile as report_map
+use src.report.trace as report_trace
 use src.resolve.comdat
 use src.resolve.gc
 use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
+use src.resolve.unresolved
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
   let first = objects[0].machine
@@ -76,21 +82,11 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !dynamic_output and !wanted.rpaths.is_empty(), option: "--rpath"),
     Refusal(asked: !dynamic_output and !wanted.enable_new_dtags, option: "--disable-new-dtags"),
     Refusal(asked: (wanted.output_kind == request.Static or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
-    Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
+    Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
+    Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.init != null, option: "--init"),
-    Refusal(asked: wanted.fini != null, option: "--fini"),
-    Refusal(asked: !wanted.undefined_globs.is_empty(), option: "--undefined-glob"),
-    Refusal(asked: !wanted.require_defined.is_empty(), option: "--require-defined"),
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
-    Refusal(asked: !wanted.wrap.is_empty(), option: "--wrap"),
-    Refusal(asked: !wanted.trace_symbols.is_empty(), option: "--trace-symbol"),
-    Refusal(asked: wanted.trace, option: "--trace"),
-    Refusal(asked: wanted.allow_multiple_definition, option: "--allow-multiple-definition"),
-    Refusal(asked: wanted.report_undefined == false, option: "--unresolved-symbols=ignore-all"),
-    Refusal(asked: !wanted.error_unresolved, option: "--warn-unresolved-symbols"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
-    Refusal(asked: wanted.noinhibit_exec, option: "--noinhibit-exec"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
     Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
     Refusal(asked: dynamic and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
@@ -132,9 +128,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
-    Refusal(asked: wanted.gdb_index, option: "--gdb-index"),
-    Refusal(asked: wanted.print_dependencies, option: "--print-dependencies"),
-    Refusal(asked: wanted.dependency_file != null, option: "--dependency-file"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: wanted.z_execstack, option: "-z execstack"),
@@ -173,8 +166,19 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   Ok(())
 }
 
-# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, the lines `--print-gc-sections` reports, the groups `--print-icf-sections` reports, the warning lines a successful link reports and the map file's lines.
-type Built = {image: Bytes, removed: List[Str], groups: List[icf.Group], debug: Bytes? = null, warnings: List[Str] = [], map_lines: List[Str]}
+# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, the lines `--print-gc-sections` reports, the groups `--print-icf-sections` reports, the warning lines a successful link reports, and the report lines the other options ask for.
+type Built = {
+  image: Bytes,
+  removed: List[Str],
+  groups: List[icf.Group],
+  debug: Bytes? = null,
+  warnings: List[Str] = [],
+  trace_lines: List[Str] = [],
+  unresolved_lines: List[Str] = [],
+  dependency_lines: List[Str] = [],
+  dependency_file_lines: List[Str] = [],
+  map_lines: List[Str] = [],
+}
 
 proc read_retained(path: Str) -> Result[List[Str], failure.LinkError] {
   match fp"{path}".read_bytes() {
@@ -196,21 +200,43 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
   let defined_names = defsym.names(effective)
   let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
-  var objects = selection.select_with(sources, defsym.references(effective), defined_names, effective.limits)?
+  let referenced = defsym.references(effective) + effective.require_defined
+  let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
+  var objects = selected.objects
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
+  var trace_lines: List[Str] = []
+  if effective.trace { trace_lines += report_trace.file_lines(sources)? }
+  if !effective.trace_symbols.is_empty() {
+    let rooted = [effective.entry] + defsym.references(effective) + effective.require_defined
+    trace_lines += report_trace.symbol_lines(objects, selected.roots, effective.trace_symbols, rooted)
+  }
   if effective.output_kind == request.Relocatable {
-    let combined = if effective.strip != request.KeepAll { discard.strip_debug(objects) } else { objects }
-    return Ok(Built(image: relocatable.combine(combined, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], map_lines: []))
+    var relocatable_objects = objects
+    if effective.gdb_index { relocatable_objects = debug_inputs.scan(objects)?.objects }
+    if effective.strip != request.KeepAll { relocatable_objects = discard.strip_debug(relocatable_objects) }
+    return Ok(Built(image: relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], trace_lines: trace_lines))
   }
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
+  var warnings: List[Str] = []
+  let repeated = symbols.duplicates(objects)
+  if !repeated.is_empty() and !effective.allow_multiple_definition {
+    if effective.noinhibit_exec { warnings += repeated } else { return Err(failure.LinkError.Report(lines: repeated)) }
+  }
+  let multiple = effective.allow_multiple_definition or effective.noinhibit_exec
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
   if effective.zero_to_bss { objects = discard.zero_to_bss(objects) }
+  var debug_units: debug_inputs.Units? = null
+  if effective.gdb_index {
+    let scanned = debug_inputs.scan(objects)?
+    objects = scanned.objects
+    debug_units = debug_inputs.read_units(scanned.files)?
+  }
   var removed: List[Str] = []
   if effective.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects, imports)?, {...effective, undefined: defsym.references(effective)})?
+    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple, imports: imports)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
   }
@@ -225,7 +251,6 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let properties = property.construct(framed.objects, machine, effective)
   objects = properties.objects
   var errors: List[Str] = []
-  var warnings: List[Str] = []
   for diagnostic in properties.diagnostics {
     if diagnostic.warning {
       if !effective.no_warnings {
@@ -236,26 +261,50 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
-  let defined = symbols.resolve(objects, imports)?
+  let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots)?
-  let resolved = symbols.resolve(objects + [linker_object], imports)?
-  let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind}
+  let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
+  let missing = unresolved.policy(effective)
+  let required = unresolved.require_defined(resolved.sites, effective)
+  if !required.errors.is_empty() { return Err(failure.LinkError.Report(lines: required.errors)) }
+  warnings += required.warnings
+  let undefined = unresolved.references(resolved, effective, missing)
+  if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
+  warnings += undefined.warnings
+  let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
+  let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
+  var gdb_index_bytes: Bytes? = null
+  if effective.gdb_index {
+    let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
+    let index = debug_index.prepare_index(units)?
+    let sections = dwarf.RangeSections(
+      info: image.section_bytes(resolution, layout, ".debug_info")?,
+      abbrev: image.section_bytes(resolution, layout, ".debug_abbrev")?,
+      ranges: image.section_bytes(resolution, layout, ".debug_ranges")?,
+      addr: image.section_bytes(resolution, layout, ".debug_addr")?,
+      rnglists: image.section_bytes(resolution, layout, ".debug_rnglists")?,
+    )
+    gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
+  }
   let pie = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
   let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll, rules)? } else { [] }
+  let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }
+  let dependency_lines = if effective.print_dependencies { report_dependencies.lines(resolution) } else { [] }
+  let dependency_file_lines = if effective.dependency_file != null { report_dependencies.dependency_file(effective.output, loaded.opened) } else { [] }
   if debug_path != null {
-    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules)?
-    return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, map_lines: map_lines))
+    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules, gdb_index_bytes)?
+    return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules)?
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
-  Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, map_lines: map_lines))
+  Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
@@ -268,20 +317,26 @@ export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
   let mode = if wanted.output_kind == request.Relocatable { 0o644 } else { 0o755 }
   let built = build_report(wanted)?
   for message in built.warnings { eprint f"xld: warning: {message}" }
+  if !built.trace_lines.is_empty() { report.publish_text(request.ToStdout, built.trace_lines.join("\n"))? }
   if wanted.gc_sections {
     if let target = wanted.print_gc_sections { report.gc_sections(target, built.removed)? }
   }
   if wanted.icf != request.IcfOff {
     if let target = wanted.print_icf_sections { report.icf_sections(target, built.groups)? }
   }
-  if wanted.map != null {
-    let target = wanted.map
-    report.publish_text(target, built.map_lines.join("\n"))?
-  }
+  if !built.unresolved_lines.is_empty() { report.publish_text(request.ToStdout, built.unresolved_lines.join("\n"))? }
+  if !built.dependency_lines.is_empty() { report.publish_text(request.ToStdout, built.dependency_lines.join("\n"))? }
   let debug_path = separate_debug.path_of(wanted.output, wanted.separate_debug_file)
   if debug_path != null {
     files.publish_pair(wanted.output, built.image, mode, debug_path ?? "", built.debug ?? b"", 0o644)
   } else {
     files.publish(wanted.output, built.image, mode)
+  }
+  if let target = wanted.dependency_file {
+    report.publish_text(target, built.dependency_file_lines.join("\n"))?
+  }
+  if wanted.map != null {
+    let target = wanted.map
+    report.publish_text(target, built.map_lines.join("\n"))?
   }
 }

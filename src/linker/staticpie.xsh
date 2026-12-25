@@ -26,13 +26,17 @@ pure array_sections(objects: List[object.Object]) -> Map[Bool] {
 ## The parts to join after the others. base is the object the others make, which the parts refer to by section.
 export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request) -> Result[List[linker.Part], failure.LinkError] {
   let table = relative.part(objects, base, [dynamic.TABLE_SYMBOL], sites, machine, wanted.z_text)?
+  let init_name = wanted.init ?? "_init"
+  let fini_name = wanted.fini ?? "_fini"
   let facts = dynamic.Facts(
     relocations: table.count,
     arrays: array_sections(objects),
-    init: "_init" in sites,
-    fini: "_fini" in sites,
+    init: init_name in sites,
+    fini: fini_name in sites,
     now: wanted.z_now ?? false,
     spare: wanted.spare_dynamic_tags,
+    init_name: init_name,
+    fini_name: fini_name,
   )
   let section = dynamic.part(dynamic.static_pie_entries(facts), machine, "_DYNAMIC" in sites)?
   Ok([table.part, section])

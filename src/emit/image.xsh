@@ -7,6 +7,7 @@ use src.contracts.request
 use src.emit.compressed
 use src.emit.late
 use src.emit.pack
+use src.emit.relocs
 use src.emit.sections
 use src.emit.symbols
 use src.reloc.apply
@@ -64,69 +65,98 @@ pure chunk_contents(resolution: plan.Resolution, layout: plan.Layout, chunk: pla
   Ok(bytes.concat(parts))
 }
 
+## The relocated bytes of the output section named name, before compression, or empty when there is none.
+export pure section_bytes(resolution: plan.Resolution, layout: plan.Layout, name: Str) -> Result[Bytes, failure.LinkError] {
+  for chunk in layout.chunks {
+    if chunk.name == name { return Ok(chunk_contents(resolution, layout, chunk)?) }
+  }
+  Ok(b"")
+}
+
+pure aligned(value: Int, align: Int) -> Int {
+  if align <= 1 { value } else { (value + align - 1) / align * align }
+}
+
+# Loaded chunks keep their layout offset; a section after the loaded contents may move when compression changes a size.
+pure chunk_offset(chunk: plan.Chunk, cursor: Int) -> Int {
+  if chunk.flags.word_and(abi.SHF_ALLOC) != 0 or chunk.offset >= cursor { chunk.offset } else { aligned(cursor, chunk.align) }
+}
+
 ## Builds the whole output file. entry is the address of the first instruction. strip leaves out .symtab and .strtab.
 ## pie makes the file ET_DYN, as a static or dynamic PIE and a shared library are. debug_file leaves out the program
 ## headers and writes symbols whose sections are not loaded with their offset in the section. compression squeezes
-## .debug_* sections. rules shape the symbol table and whether a section header table is written.
-export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, rules: symbols.Rules = symbols.Rules()) -> Result[Bytes, failure.LinkError] {
+## .debug_* sections. rules shape the symbol table and whether a section header table is written; emit_relocs adds the
+## `.rela` sections and the section symbols they name; gdb_index appends an index section when given.
+export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, rules: symbols.Rules = symbols.Rules(), gdb_index: Bytes? = null, emit_relocs: Bool = false) -> Result[Bytes, failure.LinkError] {
+  var base_layout = layout
+  var prepared: sections.Tables? = null
+  if emit_relocs {
+    if strip { return Err(failure.unsupported("--strip-all may not be used with --emit-relocs")) }
+    let ready = relocs.prepare(resolution, layout, rules)?
+    base_layout = ready.layout
+    prepared = ready.tables
+  }
   var parts: List[Bytes] = []
-  let segment_count = if debug_file { 0 } else { layout.segments.len() }
+  let segment_count = if debug_file { 0 } else { base_layout.segments.len() }
   if !debug_file {
     for segment in layout.segments { parts += [program_header(segment)?] }
   }
   var cursor = HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count
   var chunks: List[plan.Chunk] = []
-  for chunk in layout.chunks {
+  for chunk in base_layout.chunks {
     if chunk.kind == abi.SHT_NOBITS {
       chunks += [chunk]
       continue
     }
     var packed = b""
     if compressed.eligible(compression, chunk.name, chunk.kind, chunk.flags, chunk.size) {
-      let raw = chunk_contents(resolution, layout, chunk)?
+      let raw = chunk_contents(resolution, base_layout, chunk)?
       let squeezed = compressed.encode(compression, raw, chunk.align, chunk.flags)?
       if squeezed != null { packed = squeezed }
     }
     if packed.len() > 0 {
-      let start = chunk.offset
+      let start = chunk_offset(chunk, cursor)
       if start < cursor { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} overlaps earlier output")) }
       if start > cursor { parts += [pack.padding(start - cursor)?] }
       parts += [packed]
       cursor = start + packed.len()
-      chunks += [{...chunk, flags: compressed.compressed_flags(chunk.flags), align: 1, size: packed.len()}]
+      chunks += [{...chunk, offset: start, flags: compressed.compressed_flags(chunk.flags), align: 1, size: packed.len()}]
       continue
     }
-    chunks += [chunk]
     if chunk.contents != null {
       let literal = chunk.contents ?? b""
       if literal.len() != chunk.size { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} has {literal.len()} bytes where its size is {chunk.size}")) }
-      let start = chunk.offset
+      let start = chunk_offset(chunk, cursor)
       if start < cursor { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} overlaps earlier output")) }
       if start > cursor { parts += [pack.padding(start - cursor)?] }
       parts += [literal]
       cursor = start + literal.len()
+      chunks += [{...chunk, offset: start}]
       continue
     }
+    let base = chunk_offset(chunk, cursor)
+    if base < cursor { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} overlaps earlier output")) }
+    chunks += [{...chunk, offset: base}]
     for piece in chunk.pieces {
       let section = resolution.objects[piece.object].sections[piece.section]
-      let start = chunk.offset + piece.offset
+      let start = base + piece.offset
       if start > cursor { parts += [pack.padding(start - cursor)?] }
-      let computed = late.contents(resolution, layout, piece)?
+      let computed = late.contents(resolution, base_layout, piece)?
       var contents = pack.padding(0)?
       if computed != null {
         contents = computed
       } else if section.kind == abi.SHT_NOBITS {
         contents = pack.padding(section.size)?
       } else {
-        contents = apply.relocated(resolution, layout, piece.object, piece.section)?
+        contents = apply.relocated(resolution, base_layout, piece.object, piece.section)?
       }
       parts += [contents]
       cursor = start + contents.len()
     }
   }
-  let sized = {...layout, chunks: chunks}
-  var tables: sections.Tables? = null
-  if !strip { tables = symbols.build(resolution, sized, debug_file, rules)? }
-  let tail = sections.tail(sized, tables, cursor, rules.headers)?
+  let sized = {...base_layout, chunks: chunks}
+  var tables: sections.Tables? = prepared
+  if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file, rules)? }
+  let tail = sections.tail(sized, tables, cursor, rules.headers, gdb_index)?
   Ok(bytes.concat([file_header(machine, entry, segment_count, tail, pie)?] + parts + [tail.data]))
 }

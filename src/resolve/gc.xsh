@@ -11,6 +11,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.elf.fields
 use src.linker.boundaries
+use src.resolve.unresolved
 
 ## The objects with their unreachable sections discarded, and one `FILE:(SECTION)` line for each of them in input order.
 export type Collected = {objects: List[object.Object], removed: List[Str]}
@@ -129,12 +130,14 @@ pure frames_of(resolution: plan.Resolution, object_index: Int, section_index: In
   Ok(Frames(roots: roots, later: later))
 }
 
-## Marks every section reachable from the roots and discards the rest. The roots are the entry symbol, `-u` symbols,
-## sections that are retained or run by the runtime, and the CIEs of `.eh_frame`. A `.eh_frame` FDE keeps what it
-## refers to besides its function alive only while the function is. A reference to `__start_NAME` or `__stop_NAME`
-## that nothing defines keeps every loaded section of that name alive. Undefined symbols are not reported here.
+## Marks every section reachable from the roots and discards the rest. The roots are the entry symbol, `-u`,
+## `--require-defined`, `--undefined-glob` and `--init`/`--fini` symbols, sections that are retained or run by the
+## runtime, and the CIEs of `.eh_frame`. A `.eh_frame` FDE keeps what it refers to besides its function alive only while
+## the function is. A reference to `__start_NAME` or `__stop_NAME` that nothing defines keeps every loaded section of that
+## name alive. Undefined symbols are not reported here.
 export pure collect(resolution: plan.Resolution, wanted: request.Request) -> Result[Collected, failure.LinkError] {
   let objects = resolution.objects
+  let compiled_globs = unresolved.globs(wanted.undefined_globs)?
   var live: List[List[Bool]] = []
   var named: Map[List[Ref]] = {}
   var queue: List[Ref] = []
@@ -162,9 +165,17 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request) -> Res
     }
   }
   var symbol_roots = wanted.undefined
-  symbol_roots += [wanted.entry]
+  symbol_roots += wanted.require_defined
+  symbol_roots += [wanted.entry, wanted.init ?? "_init", wanted.fini ?? "_fini"]
   for name in symbol_roots {
     if let Ok(site) = resolution.sites.get(name) {
+      let target = section_of(resolution, site.object, site.symbol)
+      if target != null { roots += [target] }
+    }
+  }
+  if !compiled_globs.is_empty() {
+    for {key: name, value: site} in resolution.sites {
+      if !unresolved.matches(compiled_globs, name) { continue }
       let target = section_of(resolution, site.object, site.symbol)
       if target != null { roots += [target] }
     }

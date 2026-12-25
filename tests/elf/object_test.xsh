@@ -4,6 +4,7 @@ use src.contracts.object
 use src.contracts.request
 use src.elf.names
 use src.elf.object as reader
+use src.codec.zstd_writer
 use tests.elf.build
 
 pure limits() -> request.Limits {
@@ -181,6 +182,19 @@ test expands_a_compressed_section {
   assert unit.sections[3].flags == 0
 }
 
+test expands_a_zstd_compressed_section {
+  let spec = build.sample_spec(false)
+  let frame = zstd_writer.compress(3, b"hello stored")?
+  let packed = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, align: 8, data: compressed(2, 12, 8, frame))
+  let unit = parse(build.file(replaced(spec, 2, packed)))?
+  assert unit.sections[3].data == b"hello stored"
+  assert unit.sections[3].size == 12
+  assert unit.sections[3].align == 8
+  assert unit.sections[3].flags == 0
+  let flat = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(2, 12, 0, frame))
+  assert parse(build.file(replaced(spec, 2, flat)))?.sections[3].align == 1
+}
+
 test refuses_compressed_section_defects {
   let spec = build.sample_spec(false)
   let wrong_size = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(1, 11, 1, HELLO))
@@ -193,14 +207,20 @@ test refuses_compressed_section_defects {
   assert refuses(build.file(replaced(spec, 2, short)), "lies outside its data")
   let loaded = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED + abi.SHF_ALLOC, data: compressed(1, 12, 1, HELLO))
   assert refuses(build.file(replaced(spec, 2, loaded)), "is compressed and is not a plain section")
+  let bad_zstd = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(2, 12, 1, b"x"))
+  assert refuses(build.file(replaced(spec, 2, bad_zstd)), "zstd stream")
+  let odd_align = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(2, 12, 3, zstd_writer.compress(3, b"hello stored")?))
+  assert refuses(build.file(replaced(spec, 2, odd_align)), "has alignment 3")
+  let wrong_zstd = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(2, 1000000000, 1, zstd_writer.compress(3, b"hello stored")?))
+  assert refuses(build.file(replaced(spec, 2, wrong_zstd)), "shorter than it says")
+  let huge_zstd = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(2, 5000000000, 1, zstd_writer.compress(3, b"hello stored")?))
+  assert refuses(build.file(replaced(spec, 2, huge_zstd)), "claims 5000000000 bytes")
 }
 
 test refuses_what_it_cannot_read_by_name {
   let spec = build.sample_spec(false)
   let rel = build.Section(name: b".rel.text", kind: abi.SHT_REL, align: 8, entry_size: 16, link: 5, info: 1)
   assert refusal(build.file(replaced(spec, 1, rel))) == "unsupported: t.o: relocations without addends"
-  let zstd = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(2, 4, 1, b"x"))
-  assert refusal(build.file(replaced(spec, 2, zstd))) == "unsupported: t.o: zstd compressed section .debug"
   assert refusal(build.file({...spec, machine: 3})) == "unsupported: t.o: machine 3"
 }
 

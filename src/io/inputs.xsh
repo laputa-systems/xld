@@ -23,17 +23,21 @@ type Walk = {
   total: Int,
   sources: List[selection.Source],
   libraries: List[DynamicInput],
+  opened: List[Str],
   scripts: Int,
   found: scripts.Contents,
 }
 
-## What a read of the inputs gives: the files, the shared libraries, and what linker scripts among them carry besides files.
+## What a read of the inputs gives: the files, the shared libraries, what linker scripts among them carry besides
+## files, and the paths of the top-level files opened (`--dependency-file` lists them; archive members are not
+## separate files).
 export type Loaded = {
   sources: List[selection.Source],
   provides: List[scripts.Provision],
   assignments: List[scripts.Assignment],
   versions: List[scripts.VersionBlock],
   libraries: List[DynamicInput] = [],
+  opened: List[Str] = [],
 }
 
 # Scripts may name scripts. The donor does not bound that; a script that names itself would never end.
@@ -111,6 +115,7 @@ pure kind_of(path: Str, data: Bytes) -> Kind {
 # Adds one input file, with the files a thin archive's members name, or the files a linker script names in its place.
 proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int) -> Result[Walk, failure.LinkError] {
   var next = walk
+  next.opened += [path]
   let data = read_file(path, next, wanted.limits)?
   next.total += data.len()
   match kind_of(path, data) {
@@ -136,6 +141,7 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int) -> Res
     let base = fp"{path}".parent()
     for member in reader.members(path, data)? {
       let at = if member.name.starts_with("/") { fp"{member.name}" } else { base / member.name }
+      next.opened += [at.display()]
       let contents = read_file(at.display(), next, wanted.limits)?
       next.total += contents.len()
       external[member.name] = contents
@@ -191,7 +197,7 @@ pure change(walk: Walk, state: request.InputState) -> Walk {
 ## nothing: selection does not depend on order.
 export proc load_all(wanted: request.Request) -> Result[Loaded, failure.LinkError] {
   var walk = Walk(
-    state: State(whole: false, is_static: false), saved: [], in_lib: false, total: 0, sources: [], libraries: [], scripts: 0,
+    state: State(whole: false, is_static: false), saved: [], in_lib: false, total: 0, sources: [], libraries: [], opened: [], scripts: 0,
     found: scripts.Contents(files: [], provides: [], assignments: [], versions: []),
   )
   for input in wanted.inputs {
@@ -204,7 +210,7 @@ export proc load_all(wanted: request.Request) -> Result[Loaded, failure.LinkErro
       request.State(state) => walk = change(walk, state)
     }
   }
-  Ok(Loaded(sources: walk.sources, provides: walk.found.provides, assignments: walk.found.assignments, versions: walk.found.versions, libraries: walk.libraries))
+  Ok(Loaded(sources: walk.sources, provides: walk.found.provides, assignments: walk.found.assignments, versions: walk.found.versions, libraries: walk.libraries, opened: walk.opened))
 }
 
 ## Reads every input in order, as `select.select` takes them. What no stage applies yet is refused by name.

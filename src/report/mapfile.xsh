@@ -9,6 +9,7 @@ use src.emit.sections
 use src.emit.strtab
 use src.emit.symbols
 use src.layout.arrange
+use src.report.paths
 
 const HEADER = "               VMA       Size Align Out     In      Symbol"
 const ELF_HEADER_SIZE = 64
@@ -89,9 +90,11 @@ pure piece_lines(resolution: plan.Resolution, layout: plan.Layout, chunk: plan.C
     let unit = resolution.objects[piece.object]
     if unit.name == LINKER { continue }
     let section = unit.sections[piece.section]
+    # A merged section's members are fragments, not input sections, so the donor's map lists none of them.
+    if section.flags.word_and(abi.SHF_MERGE) != 0 { continue }
     let addr = if alloc { chunk.address + piece.offset } else { 0 }
     let align = if section.align > 0 { section.align } else { 1 }
-    lines += [f"{address(addr)}{field(section.size, 11)}{field(align, 6)}         {unit.name}:({section.name})"]
+    lines += [f"{address(addr)}{field(section.size, 11)}{field(align, 6)}         {paths.label(unit.name)}:({section.name})"]
     for mark in marks(resolution, piece.object, piece.section) {
       let sym_addr = symbol_address(resolution, layout, piece.object, mark.index, mark.value, alloc)?
       lines += [f"{address(sym_addr)}          0     0                 {mark.name}"]
