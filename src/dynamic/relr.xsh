@@ -3,6 +3,7 @@
 ##! The encodings follow the donor's `relrdyn` and `reldyn` chunks (MIT, mold).
 
 use src.contracts.failure
+use src.emit.pack
 
 const WORD = 8
 const BITMAP_SPAN = 504
@@ -32,11 +33,6 @@ pure from_bytes_values(values: List[Int]) -> Bytes {
   }
 }
 
-# A 64-bit word that may have its top bit set, so it is cut into bytes with logical shifts.
-pure word_bytes(value: Int) -> Bytes {
-  from_bytes_values([value.word_shr(i * 8).word_and(255) for i in range(8)])
-}
-
 ## Packs ascending 8-byte aligned addresses into RELR words: a start address, then bitmaps of the
 ## 63 words after it, as many as the addresses need. An address that is not 8-byte aligned cannot
 ## be expressed and is returned in `unpacked` for an ordinary relocation. Input that is not ascending
@@ -53,7 +49,7 @@ export pure relr(addresses: List[Int]) -> Result[Relr, failure.LinkError] {
   var i = 0
   while i < count {
     let first = aligned[i]
-    parts += [word_bytes(first)]
+    parts += [pack.word(first)]
     var base = first + WORD
     i += 1
     var more = true
@@ -72,7 +68,7 @@ export pure relr(addresses: List[Int]) -> Result[Relr, failure.LinkError] {
       if bits == 0 {
         more = false
       } else {
-        parts += [word_bytes(bits.word_shl(1).word_or(1))]
+        parts += [pack.word(bits.word_shl(1).word_or(1))]
         base += BITMAP_SPAN
       }
     }

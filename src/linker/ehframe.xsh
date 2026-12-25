@@ -164,6 +164,19 @@ pure discarded(section: object.Section) -> object.Section {
   {...section, kind: abi.SHT_NULL, size: 0, data: b""}
 }
 
+# A symbol that points into a discarded .eh_frame section names the output .eh_frame's start or end, as the donor maps
+# those CRT and section symbols; any other name there is refused.
+pure frame_symbol(unit: object.Object, symbol: object.Symbol) -> Result[object.Symbol, failure.LinkError] {
+  let name = symbol.name
+  if symbol.kind == abi.STT_SECTION or name.starts_with("__EH_FRAME_BEGIN__") or name.starts_with("__EH_FRAME_LIST__") or name.starts_with(".eh_frame_seg") or name == "$d" or name.starts_with("$d.") {
+    return Ok({...symbol, value: 0, place: object.ChunkStart(SECTION_NAME)})
+  }
+  if name.starts_with("__FRAME_END__") or name.starts_with("__EH_FRAME_LIST_END__") {
+    return Ok({...symbol, value: 0, place: object.ChunkEnd(SECTION_NAME)})
+  }
+  Err(failure.unsupported(f"{unit.name}: symbol referring to .eh_frame is not supported: {name}"))
+}
+
 # Parses every .eh_frame section of every object into CIE classes and live FDEs.
 type Found = {cies: List[Item], fdes: List[Item], objects: List[object.Object]}
 
@@ -219,9 +232,15 @@ pure scan(objects: List[object.Object], machine: request.Machine) -> Result[Foun
       if next < entries.len() { return Err(failure.malformed(unit.name, f"a relocation in .eh_frame at {entries[next].offset} lies after its last record")) }
       var sections = rewritten[unit_index].sections
       sections[section_index] = discarded(section)
+      var symbols = rewritten[unit_index].symbols
+      for symbol_index, symbol in unit.symbols {
+        if let object.InSection(target) = symbol.place {
+          if target == section_index { symbols[symbol_index] = frame_symbol(unit, symbol)? }
+        }
+      }
       var relocations = rewritten[unit_index].relocations
       relocations[section_index] = []
-      rewritten[unit_index] = {...rewritten[unit_index], sections: sections, relocations: relocations}
+      rewritten[unit_index] = {...rewritten[unit_index], sections: sections, symbols: symbols, relocations: relocations}
     }
   }
   Ok(Found(cies: cies, fdes: fdes, objects: rewritten))

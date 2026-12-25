@@ -187,6 +187,37 @@ test the_search_table_is_sized_for_every_live_fde {
   assert built.part.relocations[1].is_empty()
 }
 
+test symbols_in_the_consumed_eh_frame_name_its_edges {
+  let base = plain("a.o")
+  let locals = [
+    symbol("", abi.STB_LOCAL, abi.STT_SECTION, object.InSection(FRAMES)),
+    symbol("__FRAME_END__", abi.STB_LOCAL, 0, object.InSection(FRAMES)),
+    symbol("$d.1", abi.STB_LOCAL, 0, object.InSection(FRAMES)),
+  ]
+  let with_symbols = {
+    ...base,
+    symbols: [base.symbols[0], base.symbols[1], base.symbols[2]] + locals + [base.symbols[3], symbol("__EH_FRAME_BEGIN__", abi.STB_GLOBAL, 0, object.InSection(FRAMES))],
+    first_global: 3 + locals.len() + 1,
+  }
+  let built = ehframe.construct([with_symbols], request.Amd64, false)?
+  let mapped = built.objects[0].symbols
+  assert mapped[3].place == object.ChunkStart(".eh_frame")
+  assert mapped[4].place == object.ChunkEnd(".eh_frame")
+  assert mapped[5].place == object.ChunkStart(".eh_frame")
+  assert mapped[7].place == object.ChunkStart(".eh_frame")
+  assert mapped[7].name == "__EH_FRAME_BEGIN__"
+}
+
+test an_unrelated_symbol_in_the_consumed_eh_frame_is_refused {
+  let base = plain("a.o")
+  let with_symbols = {
+    ...base,
+    symbols: [base.symbols[0], base.symbols[1], base.symbols[2], symbol("unrelated", abi.STB_LOCAL, 0, object.InSection(FRAMES)), base.symbols[3]],
+    first_global: 4,
+  }
+  assert is_unsupported(ehframe.construct([with_symbols], request.Amd64, false))
+}
+
 test no_input_frames_means_no_part {
   var bare = plain("a.o")
   bare = {...bare, sections: [bare.sections[0], bare.sections[1], {...bare.sections[2], name: ".note.other"}]}

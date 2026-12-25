@@ -294,7 +294,7 @@ pure global_entry(item: Global) -> Entry {
 pure encode_symbol(entry: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
   Ok(bytes.concat([
     pack.field(strtab.offset(strings, entry.name), 4)?, pack.field(entry.info, 1)?, pack.field(entry.other, 1)?, pack.field(entry.shndx, 2)?,
-    pack.field(entry.value, 8)?, pack.field(entry.size, 8)?,
+    pack.word(entry.value), pack.field(entry.size, 8)?,
   ]))
 }
 

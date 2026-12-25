@@ -69,7 +69,7 @@ pure entry(symbol: object.Symbol, bind: Int, at: Placement) -> Entry {
 pure encode(item: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
   Ok(bytes.concat([
     pack.field(strtab.offset(strings, item.name), 4)?, pack.field(item.info, 1)?, pack.field(0, 1)?, pack.field(item.shndx, 2)?,
-    pack.field(item.value, 8)?, pack.field(item.size, 8)?,
+    pack.word(item.value), pack.field(item.size, 8)?,
   ]))
 }
 

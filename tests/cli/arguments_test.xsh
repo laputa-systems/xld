@@ -182,10 +182,33 @@ test numbers_and_addresses {
   assert values.c_number("-0x20") == -32
   assert values.c_number("0xffffffffffffffff") == -1
   assert values.c_number("9223372036854775807") == 9223372036854775807
-  for text in ["", " ", "+", "08", "0x", "0x+1", "1 ", "1x", "0x10000000000000000", "9223372036854775808"] {
+  assert values.c_number("9223372036854775808") == -9223372036854775807 - 1
+  assert values.c_number("18446744073709551615") == -1
+  for text in ["", " ", "+", "08", "0x", "0x+1", "1 ", "1x", "0x10000000000000000", "18446744073709551616"] {
     assert values.c_number(text) == null, text
   }
   assert (values.number("t", "-8") ?? 0) == -8
+}
+
+test defsym_takes_the_full_unsigned_64_bit_range {
+  let wanted = parsed([
+    "--defsym=max_dec=18446744073709551615", "--defsym=max_hex=0xffffffffffffffff", "--defsym=zero=0",
+    "--defsym=neg_dec=-1", "--defsym=neg_hex=-0x1", "--defsym=pos_dec=+1",
+  ])
+  assert wanted.defsyms == [
+    request.Defsym(name: "max_dec", value: request.DefsymAddress(-1)),
+    request.Defsym(name: "max_hex", value: request.DefsymAddress(-1)),
+    request.Defsym(name: "zero", value: request.DefsymAddress(0)),
+    request.Defsym(name: "neg_dec", value: request.DefsymAddress(-1)),
+    request.Defsym(name: "neg_hex", value: request.DefsymAddress(-1)),
+    request.Defsym(name: "pos_dec", value: request.DefsymAddress(1)),
+  ]
+  assert parsed(["--defsym=min_neg=-9223372036854775808"]).defsyms == [
+    request.Defsym(name: "min_neg", value: request.DefsymAddress(-9223372036854775807 - 1)),
+  ]
+  for value in ["18446744073709551616", "99999999999999999999999999999999999999", "0x10000000000000000", "-18446744073709551616", "-0x10000000000000000"] {
+    assert parse_failure([f"--defsym=overflow={value}"]) == f"-defsym: not a number: {value}", value
+  }
 }
 
 test section_order_and_package_metadata {
@@ -294,7 +317,9 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-r", "-S", "a.o"]) == "-r with --strip-debug or --strip-all"
   assert refused_option(["-r", "--build-id", "a.o"]) == "-r with --build-id"
   assert refused_option(["-r", "--gc-sections", "a.o"]) == ""
-  assert refused_option(["-static", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
+  assert refused_option(["-static", "-Bsymbolic", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
+  assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
+  assert refused_option(["-r", "-Bsymbolic", "a.o"]) == "-Bsymbolic"
 }
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
@@ -328,7 +353,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--noinhibit-exec"],
     ["--error-rwx-segments"],
     ["-E"],
-    ["-Bsymbolic"],
+    ["-shared", "-Bsymbolic"],
     ["--version-script=v"],
     ["--dynamic-list=d"],
     ["--dynamic-list-data"],
@@ -417,7 +442,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
 }
 
 test a_static_pie_honors_what_it_implements_and_refuses_the_rest {
-  assert refused_option(["-static", "-pie", "--no-dynamic-linker", "-z", "text", "-z", "now", "-z", "relro", "--hash-style=gnu", "--spare-dynamic-tags=1"]) == ""
+  assert refused_option(["-static", "-pie", "--no-dynamic-linker", "-z", "text", "-z", "now", "-z", "relro", "-Bsymbolic", "--hash-style=gnu", "--spare-dynamic-tags=1"]) == ""
   assert refused_option(["-static", "-pie", "-z", "norelro"]) == "-z norelro"
   assert refused_option(["-pie", "--spare-dynamic-tags=1"]) == "-pie"
   assert refused_option(["-static", "--spare-dynamic-tags=1"]) == "--spare-dynamic-tags"
