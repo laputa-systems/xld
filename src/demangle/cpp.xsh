@@ -10,7 +10,7 @@ const MAX_LITERAL = 40
 export error CppError = Malformed(message: Str)
 
 # How a type's declarator wraps it. A hole sits between l and r where a pointer or name goes.
-enum Shape { Plain, Function, Array, Declarator, Returning }
+enum Shape { Plain, Function, Array, Declarator, Returning, Pack }
 
 # A type as text: l, then any declarator, then r. pack holds the elements of a template argument pack.
 type Ty = {l: Str, r: Str, shape: Shape, pack: List[Str]}
@@ -106,6 +106,7 @@ pure show(ty: Ty) -> Str {
     Plain => ty.l + ty.r
     Declarator => ty.l + ty.r
     Returning => ty.l + ty.r
+    Pack => ty.l + ty.r
     else => ty.l + " " + ty.r
   }
 }
@@ -185,7 +186,7 @@ pure wrap(ty: Ty, mark: Str) -> Ty {
     Function => Ty(l: ty.l + " (" + mark, r: ")" + ty.r, shape: Declarator, pack: [])
     Array => Ty(l: ty.l + " (" + mark, r: ") " + ty.r, shape: Declarator, pack: [])
     Declarator => {...ty, l: ty.l + mark}
-    Plain => plain(ty.l + ty.r + mark)
+    else => plain(ty.l + ty.r + mark)
   }
 }
 
@@ -276,7 +277,7 @@ pure template_param(st: St) -> Result[PT, CppError] {
   }
   if index >= st.targs.len() { return Err(bad()) }
   let target = st.targs[index]
-  if target.pack.is_empty() { return Ok(PT(st: after, ty: target)) }
+  if target.shape != Pack { return Ok(PT(st: after, ty: target)) }
   if st.pidx >= 0 {
     if st.pidx >= target.pack.len() { return Err(bad()) }
     return Ok(PT(st: after, ty: plain(target.pack[st.pidx])))
@@ -508,9 +509,9 @@ pure template_arg(st: St) -> Result[PT, CppError] {
       if cur.i >= cur.n { return Err(bad()) }
       let item = template_arg(cur)?
       cur = item.st
-      if item.ty.pack.is_empty() { items += [show(item.ty)] } else { items += item.ty.pack }
+      if item.ty.shape == Pack { items += item.ty.pack } else { items += [show(item.ty)] }
     }
-    return Ok(PT(st: advance(cur, 1), ty: Ty(l: joined(items), r: "", shape: Plain, pack: items)))
+    return Ok(PT(st: advance(cur, 1), ty: Ty(l: joined(items), r: "", shape: Pack, pack: items)))
   }
   read_type(st)
 }
@@ -525,7 +526,7 @@ pure template_args(st: St, save: Bool) -> Result[PA, CppError] {
     let item = template_arg(cur)?
     cur = item.st
     found += [item.ty]
-    if item.ty.pack.is_empty() { items += [show(item.ty)] } else { items += item.ty.pack }
+    if item.ty.shape == Pack { items += item.ty.pack } else { items += [show(item.ty)] }
   }
   cur = {...cur, i: cur.i + 1, args: st.args}
   let kept = if save and !st.locked and st.args == 0 { {...cur, targs: found} } else { cur }
@@ -593,6 +594,10 @@ pure expression_body(st: St) -> Result[PT, CppError] {
   let c = peek(st)
   if c == "L" { return primary(st) }
   if c == "T" { return template_param(st) }
+  if digit_of(c) >= 0 {
+    let found = source_name(st)?
+    return Ok(PT(st: found.st, ty: plain(found.text)))
+  }
   if st.i + 2 > st.n { return Err(bad()) }
   let code = st.s.byte_slice(st.i, 2)
   let after = advance(st, 2)
@@ -834,7 +839,7 @@ pure unqualified(st: St, owner: Str) -> Result[Un, CppError] {
     let tagged = with_tags(found.st, found.text)?
     return Ok(Un(st: tagged.st, text: tagged.text, last: found.text, retless: false))
   }
-  if c == "L" { return unqualified(advance(st, 1), owner) }
+  if c == "L" or (c == "M" and (next == "U" or digit_of(next) >= 0)) { return unqualified(advance(st, 1), owner) }
   if c == "C" and (digit_of(next) >= 0 or next == "I") {
     if owner.is_empty() { return Err(bad()) }
     var cur = advance(st, 2)
