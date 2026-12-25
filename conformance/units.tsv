@@ -33,7 +33,7 @@ version-tables	cheap	tables	landed	src/dynamic/versions.xsh,tests/dynamic/versio
 version-assign	strong	version-script-parser	landed	src/version/assign.xsh,tests/version/assign_test.xsh,+src/version/	xsht test tests/version/assign_test.xsh
 relr	cheap	skeleton	landed	src/dynamic/relr.xsh,tests/dynamic/relr_test.xsh	xsht test tests/dynamic/relr_test.xsh
 script-inputs	strong	inputs,script-parser	landed	+src/,+tests/	xsht test tests/io/script_test.xsh
-map	cheap	inputs	pending	+src/,+tests/	xsht test tests/report
+map	cheap	inputs	landed	+src/,+tests/	xsht test tests/report
 symbol-table-options	cheap	symtab,inputs	pending	+src/,+tests/	xsht test tests/emit/symbol_options_test.xsh
 icf	strong	gc,eh-frame	landed	+src/,+tests/	xsht test tests/resolve/icf_test.xsh
 section-placement	strong	skeleton	pending	+src/,+tests/	xsht test tests/layout/placement_test.xsh
