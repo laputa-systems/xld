@@ -1,6 +1,7 @@
 ##! Joins every feature's Part into the linker's own object, which later stages place, relocate and write like any input.
 
 use src.contracts.abi
+use src.contracts.failure
 use src.contracts.linker
 use src.contracts.object
 use src.contracts.plan
@@ -8,7 +9,9 @@ use src.contracts.request
 use src.linker.boundaries
 use src.linker.buildid
 use src.linker.commons
+use src.linker.defsym
 use src.linker.got
+use src.linker.staticpie
 
 pure shifted(symbol: object.Symbol, base: Int) -> object.Symbol {
   match symbol.place {
@@ -47,15 +50,22 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
   object.Object(name: "<linker>", machine: machine, sections: sections, symbols: locals + globals, first_global: locals.len(), relocations: relocations)
 }
 
-## The linker's object, given the names the inputs define.
+## The linker's object, given the names the inputs define. The symbols of `--defsym` replace what the linker would define
+## under their names. A static PIE also gets its dynamic relocations and dynamic section, which depend on what the other
+## parts hold, so they are made from a first join of those.
 ## merged goes first: src/layout/merge.xsh numbers its sections from FIRST_SECTION.
-export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, id: request.BuildId) -> object.Object {
-  join([
+export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, wanted: request.Request) -> Result[object.Object, failure.LinkError] {
+  let edges = boundaries.part(objects + [defsym.target_references(wanted.defsyms, machine)], sites)
+  let aliases = defsym.part(objects, sites, edges.symbols, wanted.defsyms)?
+  let parts = [
     merged,
     frames,
     commons.part(objects, sites),
-    buildid.part(id),
-    boundaries.part(objects, sites),
+    buildid.part(wanted.build_id),
+    defsym.unshadowed(edges, aliases),
     got.part(objects, sites, machine),
-  ], machine)
+    aliases,
+  ]
+  if wanted.output_kind != request.StaticPie { return Ok(join(parts, machine)) }
+  Ok(join(parts + staticpie.parts(objects, join(parts, machine), sites, machine, wanted)?, machine))
 }

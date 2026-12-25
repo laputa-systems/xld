@@ -103,6 +103,8 @@ for {key, value} in donor {
     "vacuous: passes with a linker that writes a stub"
   } else if "-flto" in script or "lto" in id {
     "link-time optimization is out of scope"
+  } else if "-run" in options {
+    "-run starts another program, which is out of scope"
   } else {
     ""
   }

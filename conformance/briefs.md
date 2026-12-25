@@ -383,7 +383,7 @@ Outcome: an arm64 static link whose calls reach further than 128 MiB works.
 
 Outcome: compressed debug sections are read, and `--compress-debug-sections=zlib|zstd` (with `:LEVEL`) writes them.
 
-- XSH has no compression library. Write in `src/codec/`, pure: inflate, zstd decompression, Adler-32, a deflate writer (fixed Huffman with a hash-chain match finder is enough), and a zstd writer (raw and RLE blocks are valid; compressed blocks if the size matters to a donor case). Every size read from the input is bounded by the section's declared size and the request's limits; damaged input is `failure.malformed`, never a runtime error.
+- XSH has no compression library. `src/elf/inflate.xsh` already reads zlib for input sections: move it to `src/codec/` rather than writing a second one, and measure it on a large section, because it goes bit by bit over lists. Write beside it, pure: zstd decompression, Adler-32, a deflate writer (fixed Huffman with a hash-chain match finder is enough), and a zstd writer (raw and RLE blocks are valid; compressed blocks if the size matters to a donor case). Every size read from the input is bounded by the section's declared size and the request's limits; damaged input is `failure.malformed`, never a runtime error.
 - Inputs: SHF_COMPRESSED sections with an `Elf64_Chdr`, decompressed before merging and relocation. Output: `Chdr` with the original size and alignment; keep the plain form when compression does not make it smaller, as the donor does.
 - Donor: `.work/src/mold/elf/chunks/compressed.rs`, `input_sections.rs`. Formats: RFC 1950, RFC 1951, RFC 8878.
 - Test round trips, vectors produced by `llvm-objcopy --compress-debug-sections` in the lab, and every truncation of a small stream.
@@ -464,14 +464,6 @@ If a few cases remain that need a feature far from this pack, commit what passes
 Outcome: the donor's cases for archives and undefined symbols pass.
 
 List them: `awk -v want=pack-archives -f dev/packs.awk conformance/packs.tsv conformance/cases.tsv`. Take them in groups by cause, not one by one; `docs/hillclimb.md` says how to read a failure. Commit after each group.
-
-If a few cases remain that need a feature far from this pack, commit what passes, and report those cases with the reason. The coordinator then narrows the pack.
-
-## pack-run
-
-Outcome: the donor's cases for the `-run` mode, which runs a command with this linker substituted. Refusing it by name is right until the owner admits it: report rather than implement pass.
-
-List them: `awk -v want=pack-run -f dev/packs.awk conformance/packs.tsv conformance/cases.tsv`. Take them in groups by cause, not one by one; `docs/hillclimb.md` says how to read a failure. Commit after each group.
 
 If a few cases remain that need a feature far from this pack, commit what passes, and report those cases with the reason. The coordinator then narrows the pack.
 
