@@ -1,5 +1,7 @@
 ##! String tables. Equal whole strings share one entry; suffixes are not shared.
 
+use src.elf.names as elfn
+
 ## The table's bytes, and where each distinct non-empty name starts. The empty name is offset 0.
 export type Table = {offsets: Map[Int], data: Bytes}
 
@@ -10,7 +12,7 @@ export pure build(names: List[Str]) -> Table {
   var size = 1
   for name in names {
     if name == "" or name in offsets { continue }
-    let encoded = bytes.from_text(name)
+    let encoded = elfn.encode(name)
     offsets[name] = size
     parts += [encoded, b"\0"]
     size += encoded.len() + 1

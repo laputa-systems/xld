@@ -38,6 +38,7 @@ use src.report.trace as report_trace
 use src.resolve.comdat
 use src.resolve.gc
 use src.resolve.icf
+use src.resolve.needed
 use src.resolve.select as selection
 use src.resolve.symbols
 use src.resolve.unresolved
@@ -57,7 +58,7 @@ pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Res
 pure entry_address(wanted: request.Request, resolution: plan.Resolution, layout: plan.Layout) -> Result[Int, failure.LinkError] {
   match resolution.sites.get(wanted.entry) {
     Ok(site) => arrange.symbol_address(resolution, layout, site)
-    Err(_) => Err(failure.LinkError.Undefined(symbol: wanted.entry, input: "", message: f"undefined symbol: {wanted.entry}: the entry point"))
+    Err(_) => Ok(0)
   }
 }
 
@@ -111,13 +112,9 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
+    Refusal(asked: wanted.allow_shlib_undefined == false, option: "--no-allow-shlib-undefined"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
-    Refusal(asked: !wanted.filters.is_empty(), option: "--filter"),
-    Refusal(asked: !wanted.auxiliaries.is_empty(), option: "--auxiliary"),
-    Refusal(asked: !wanted.audit.is_empty(), option: "--audit"),
-    Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
     Refusal(asked: dynamic_output and wanted.z_relro == false, option: "-z norelro"),
@@ -131,15 +128,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
-    Refusal(asked: wanted.z_origin, option: "-z origin"),
-    Refusal(asked: wanted.z_nodefaultlib, option: "-z nodefaultlib"),
-    Refusal(asked: wanted.z_global, option: "-z global"),
-    Refusal(asked: wanted.z_initfirst, option: "-z initfirst"),
-    Refusal(asked: wanted.z_interpose, option: "-z interpose"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
-    Refusal(asked: !wanted.z_dump, option: "-z nodump"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
-    Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
     Refusal(asked: !static_link and wanted.z_ibt, option: "-z ibt"),
@@ -202,7 +192,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
       if name not in referenced { referenced += [name] }
     }
   }
-  let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
+  let library_claims = needed.claims(loaded.libraries)
+  let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs, library_claims: library_claims)?
   var objects = [version_names.normalize(unit) for unit in selected.objects]
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
@@ -222,8 +213,6 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     if effective.strip != request.KeepAll { relocatable_objects = discard.strip_debug(relocatable_objects) }
     return Ok(Built(image: relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], trace_lines: trace_lines))
   }
-  var imports: Map[Bool] = {}
-  if dynamic_output { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   let chosen_provides = provides.choose(loaded.provides, objects, effective)
   let provided = provides.part(chosen_provides)
@@ -252,7 +241,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   var removed: List[Str] = []
   if effective.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple, imports: imports)?, {...effective, undefined: defsym.references(effective)})?
+    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
   }
@@ -278,6 +267,10 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null)
+  let object_sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
+  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries)
+  var imports: Map[Bool] = {}
+  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
   let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
@@ -291,7 +284,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, applied, provided)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   let missing = unresolved.policy(effective)
@@ -302,7 +295,21 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
-  var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized, relax: effective.relax}
+  var plt_sites: Map[plan.Site] = {}
+  let linker_index = resolved.objects.len() - 1
+  let linker_unit = resolved.objects[linker_index]
+  for index in range(linker_unit.first_global, linker_unit.symbols.len()) {
+    let symbol = linker_unit.symbols[index]
+    match symbol.place {
+      contract.InSection(section) => {
+        if section < linker_unit.sections.len() and linker_unit.sections[section].name == ".plt" {
+          plt_sites[symbol.name] = plan.Site(object: linker_index, symbol: index)
+        }
+      }
+      else => ()
+    }
+  }
+  var resolution = {...resolved, slots: dynamic_slots, imports: imports, plt: plt_sites, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized, relax: effective.relax}
   let bind_now = effective.z_now ?? false
   var settings = placement.settings_of(effective)
   if settings.shuffle is request.ShuffledRandomly {
@@ -345,7 +352,11 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let pie_kind = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.StaticPie
   # -Ttext-segment makes a PIE or static PIE a fixed-address ET_EXEC while keeping its PIE dynamic flags.
   let pie = pie_kind and !(effective.ttext_segment != null and (effective.output_kind is request.Pie or effective.output_kind is request.StaticPie))
-  let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
+  let absent_entry = effective.entry not in resolution.sites
+  if absent_entry and !(effective.output_kind == request.Shared and effective.entry == "_start") and !effective.no_warnings {
+    warnings += [f"entry symbol is not defined: {effective.entry}"]
+  }
+  let entry = if absent_entry { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
