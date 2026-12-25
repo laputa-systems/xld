@@ -21,9 +21,10 @@ pure file_header(machine: request.Machine, entry: Int, segment_count: Int, tail:
     request.Arm64 => 183
   }
   let file_type = if pie { ET_DYN } else { ET_EXEC }
+  let table = if segment_count == 0 { 0 } else { HEADER_SIZE }
   Ok(bytes.concat([
     b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0",
-    pack.field(file_type, 2)?, pack.field(code, 2)?, pack.field(1, 4)?, pack.field(entry, 8)?, pack.field(HEADER_SIZE, 8)?, pack.field(tail.table_offset, 8)?, pack.field(0, 4)?,
+    pack.field(file_type, 2)?, pack.field(code, 2)?, pack.field(1, 4)?, pack.field(entry, 8)?, pack.field(table, 8)?, pack.field(tail.table_offset, 8)?, pack.field(0, 4)?,
     pack.field(HEADER_SIZE, 2)?, pack.field(PROGRAM_HEADER_SIZE, 2)?, pack.field(segment_count, 2)?, pack.field(64, 2)?, pack.field(tail.count, 2)?, pack.field(tail.names_index, 2)?,
   ]))
 }
@@ -37,12 +38,21 @@ pure program_header(segment: plan.Segment) -> Result[Bytes, failure.LinkError] {
 
 ## Builds the whole output file. entry is the address of the first instruction. strip leaves out .symtab and .strtab.
 ## pie makes the file ET_DYN, as a static or dynamic PIE and a shared library are.
-export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false) -> Result[Bytes, failure.LinkError] {
+export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, in_file: Bool = false) -> Result[Bytes, failure.LinkError] {
   var parts: List[Bytes] = []
   for segment in layout.segments { parts += [program_header(segment)?] }
   var cursor = HEADER_SIZE + PROGRAM_HEADER_SIZE * layout.segments.len()
   for chunk in layout.chunks {
     if chunk.kind == abi.SHT_NOBITS { continue }
+    if chunk.contents != null {
+      let literal = chunk.contents ?? b""
+      if literal.len() != chunk.size { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} has {literal.len()} bytes where its size is {chunk.size}")) }
+      let start = chunk.offset
+      if start > cursor { parts += [pack.padding(start - cursor)?] }
+      parts += [literal]
+      cursor = start + literal.len()
+      continue
+    }
     for piece in chunk.pieces {
       let section = resolution.objects[piece.object].sections[piece.section]
       let start = chunk.offset + piece.offset
@@ -61,7 +71,7 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
     }
   }
   var tables: sections.Tables? = null
-  if !strip { tables = symbols.build(resolution, layout)? }
+  if !strip { tables = symbols.build(resolution, layout, in_file)? }
   let tail = sections.tail(layout, tables, cursor)?
   Ok(bytes.concat([file_header(machine, entry, layout.segments.len(), tail, pie)?] + parts + [tail.data]))
 }
