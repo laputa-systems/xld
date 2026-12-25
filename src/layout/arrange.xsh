@@ -13,7 +13,9 @@ use src.linker.ehframe
 const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
 const PROGRAM_HEADER_SIZE = 56
-const MERGED_NAMES = [".text", ".rodata", ".data", ".bss"]
+const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss"]
+# The section flags that an output section takes from its inputs.
+const CHUNK_FLAGS = 1031
 const DROPPED_NAMES = [".note.GNU-stack"]
 const SHT_LLVM_ADDRSIG = 1879002115
 const NOT_LOADED = 4
@@ -39,13 +41,29 @@ pure output_name(name: Str, kind: Int) -> Str {
   name
 }
 
+pure is_tls(flags: Int) -> Bool {
+  flags.word_and(abi.SHF_TLS) != 0
+}
+
+# The zero-filled part of the thread-local template. It has addresses in the template but takes none of the address space.
+pure is_tbss(kind: Int, flags: Int) -> Bool {
+  is_tls(flags) and kind == abi.SHT_NOBITS
+}
+
 # Sections with equal rank share a segment. The order is read-only, code, data, zero-filled data, and last the sections
-# that are in the file but not in memory.
+# that are in the file but not in memory. Thread-local sections are data: .tdata and .tbss lead the data segment, and
+# .tbss is not zero-filled memory.
 pure rank(kind: Int, flags: Int) -> Int {
   if flags.word_and(abi.SHF_ALLOC) == 0 { return NOT_LOADED }
   if flags.word_and(abi.SHF_EXECINSTR) != 0 { return 1 }
   if flags.word_and(abi.SHF_WRITE) == 0 { return 0 }
-  if kind == abi.SHT_NOBITS { 3 } else { 2 }
+  if kind == abi.SHT_NOBITS and !is_tls(flags) { 3 } else { 2 }
+}
+
+# The order of output sections: by rank, and within the data rank .tdata, then .tbss, then the rest.
+pure order(kind: Int, flags: Int) -> Int {
+  let sub_order = if !is_tls(flags) { 2 } else if kind == abi.SHT_NOBITS { 1 } else { 0 }
+  rank(kind, flags) * 4 + sub_order
 }
 
 pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, failure.LinkError] {
@@ -58,7 +76,6 @@ pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, fail
     if section.kind != abi.SHT_PROGBITS or section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind} that is not loaded")) }
     return Ok(true)
   }
-  if section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: thread-local section {section.name}")) }
   if section.flags.word_and(abi.SHF_WRITE) != 0 and section.flags.word_and(abi.SHF_EXECINSTR) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} that is writable and executable")) }
   if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and initfini.output_name(section.name, section.kind) == null and section.name != ".eh_frame" { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind}")) }
   Ok(true)
@@ -79,7 +96,7 @@ pure gather(objects: List[object.Object]) -> Result[List[plan.Chunk], failure.Li
       }
       let at = known.get(key) ?? 0
       let offset = align_up(chunks[at].size, section.align)
-      chunks[at].flags = chunks[at].flags.word_or(section.flags.word_and(7))
+      chunks[at].flags = chunks[at].flags.word_or(section.flags.word_and(CHUNK_FLAGS))
       chunks[at].align = if section.align > chunks[at].align { section.align } else { chunks[at].align }
       chunks[at].size = offset + section.size
       chunks[at].pieces += [plan.Piece(object: object_index, section: section_index, offset: offset)]
@@ -87,7 +104,7 @@ pure gather(objects: List[object.Object]) -> Result[List[plan.Chunk], failure.Li
     }
   }
   let ordered = [initfini.ordered(chunk, objects) for chunk in chunks]
-  Ok(ordered |> sort-by { |chunk| rank(chunk.kind, chunk.flags) })
+  Ok(ordered |> sort-by { |chunk| order(chunk.kind, chunk.flags) })
 }
 
 pure segment_flags(section_rank: Int) -> Int {
@@ -96,18 +113,41 @@ pure segment_flags(section_rank: Int) -> Int {
   abi.PF_R + abi.PF_W
 }
 
-## Lays out a static executable. Segments with different permissions never share a page.
+# The PT_TLS segment: from the first thread-local chunk through the last. .tdata is its file contents, .tbss its tail.
+pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment {
+  let members = [chunk for chunk in chunks if is_tls(chunk.flags)]
+  let first = members[0]
+  var end = first.address
+  var contents = 0
+  var align = 1
+  for chunk in members {
+    if chunk.address + chunk.size > end { end = chunk.address + chunk.size }
+    if !is_tbss(chunk.kind, chunk.flags) { contents = chunk.address + chunk.size - first.address }
+    if chunk.align > align { align = chunk.align }
+  }
+  plan.Segment(kind: abi.PT_TLS, flags: abi.PF_R, offset: first.offset, address: first.address, file_size: contents, memory_size: end - first.address, align: align)
+}
+
+## Lays out a static executable. Segments with different permissions never share a page. Thread-local sections form a
+## PT_TLS segment inside the data segment.
 export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits) -> Result[plan.Layout, failure.LinkError] {
   let page = page_size(machine)
   var chunks = gather(resolution.objects)?
   var ranks: List[Int] = [0]
-  for chunk in chunks {
+  var template_align = 0
+  var first_thread_local = -1
+  for index, chunk in chunks {
     if rank(chunk.kind, chunk.flags) == NOT_LOADED { continue }
     let group = if rank(chunk.kind, chunk.flags) == 3 { 2 } else { rank(chunk.kind, chunk.flags) }
     if group not in ranks { ranks += [group] }
+    if !is_tls(chunk.flags) { continue }
+    if first_thread_local < 0 { first_thread_local = index }
+    if chunk.align > template_align { template_align = chunk.align }
   }
+  # The template starts at its own alignment, so that each thread's copy can be aligned the same way.
+  if first_thread_local >= 0 { chunks[first_thread_local].align = template_align }
   let table = chunks |> where .name == ehframe.HEADER_NAME
-  let extra = if table.is_empty() { 1 } else { 2 }
+  let extra = (if table.is_empty() { 1 } else { 2 }) + (if first_thread_local >= 0 { 1 } else { 0 })
   let headers = HEADER_SIZE + PROGRAM_HEADER_SIZE * (ranks.len() + extra + notes.segments(chunks).len())
   var segments: List[plan.Segment] = [plan.Segment(kind: abi.PT_LOAD, flags: abi.PF_R, offset: 0, address: IMAGE_BASE, file_size: headers, memory_size: headers, align: page)]
   var addresses: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
@@ -137,17 +177,20 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       segments += [plan.Segment(kind: abi.PT_LOAD, flags: segment_flags(group), offset: offset, address: address, file_size: 0, memory_size: 0, align: page)]
     }
     let start = align_up(address, chunk.align)
-    if own_rank != 3 { offset += start - address }
-    address = start + chunk.size
+    let beyond = is_tbss(chunk.kind, chunk.flags)
+    if own_rank != 3 and !beyond { offset += start - address }
+    # The section after .tbss starts where .tdata ended: only the template, not the address space, has room for .tbss.
+    if !beyond { address = start + chunk.size }
     chunks[index].address = start
     chunks[index].offset = offset
     for piece in chunk.pieces { addresses[piece.object][piece.section] = start + piece.offset }
-    if own_rank != 3 { offset += chunk.size }
+    if own_rank != 3 and !beyond { offset += chunk.size }
     if offset > limits.output_bytes { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes")) }
     let last = segments.len() - 1
     segments[last].file_size = offset - segments[last].offset
     segments[last].memory_size = address - segments[last].address
   }
+  if first_thread_local >= 0 { segments += [template_segment(chunks)] }
   segments += notes.segments(chunks)
   if !table.is_empty() {
     let found = chunks |> where .name == ehframe.HEADER_NAME
@@ -170,7 +213,7 @@ pure edges(layout: plan.Layout, name: Str) -> Result[Edges, failure.LinkError] {
 pure image_edge(layout: plan.Layout, required: Int, contents: Bool) -> Int {
   var edge = layout.segments[0].address + layout.segments[0].memory_size
   for chunk in layout.chunks {
-    if chunk.flags.word_and(abi.SHF_ALLOC) == 0 or chunk.flags.word_and(required) != required or (contents and chunk.kind == abi.SHT_NOBITS) { continue }
+    if chunk.flags.word_and(abi.SHF_ALLOC) == 0 or chunk.flags.word_and(required) != required or (contents and chunk.kind == abi.SHT_NOBITS) or is_tbss(chunk.kind, chunk.flags) { continue }
     if chunk.address + chunk.size > edge { edge = chunk.address + chunk.size }
   }
   edge
@@ -178,7 +221,7 @@ pure image_edge(layout: plan.Layout, required: Int, contents: Bool) -> Int {
 
 # The first zero-filled chunk's address; with none, where the contents end.
 pure bss_start(layout: plan.Layout) -> Int {
-  let zero = layout.chunks |> where .kind == abi.SHT_NOBITS
+  let zero = [chunk for chunk in layout.chunks if chunk.kind == abi.SHT_NOBITS and !is_tbss(chunk.kind, chunk.flags)]
   if zero.is_empty() { image_edge(layout, 0, true) } else { zero[0].address }
 }
 

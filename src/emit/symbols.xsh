@@ -8,6 +8,7 @@ use src.emit.pack
 use src.emit.sections
 use src.emit.strtab
 use src.layout.arrange
+use src.layout.tls as thread
 
 const VISIBILITY_INTERNAL = 1
 const VISIBILITY_HIDDEN = 2
@@ -39,7 +40,11 @@ pure edge_of_image(resolution: plan.Resolution, layout: plan.Layout, site: plan.
 
 pure in_section(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site, owner: Int, section: Int) -> Result[Placement?, failure.LinkError] {
   if layout.addresses[owner][section] == null { return Ok(null) }
-  Ok(Placement(shndx: shndx[owner][section], value: arrange.symbol_address(resolution, layout, site)?))
+  let address = arrange.symbol_address(resolution, layout, site)?
+  # A thread-local symbol's value is its offset in the template, not an address.
+  let template = thread.segment(layout)
+  let thread_local = resolution.objects[site.object].symbols[site.symbol].kind == abi.STT_TLS
+  Ok(Placement(shndx: shndx[owner][section], value: if thread_local and template != null { address - thread.block_start(template) } else { address }))
 }
 
 # Where a defined symbol is in the output, or null when it has no place there: its section was discarded or never loaded.
