@@ -3,6 +3,7 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.request
 use src.emit.image
+use src.emit.symbols as emit_symbols
 use src.layout.arrange
 use src.layout.merge
 use src.linker.assemble
@@ -75,7 +76,7 @@ pure link_fixture(units: List[object.Object], machine: request.Machine, strip: B
   let resolved = symbols.resolve(inputs + [linker])?
   let resolution = {...resolved, slots: got.slots(inputs, machine)}
   let layout = arrange.arrange(resolution, machine, request.Limits(), request.Static)?
-  image.image(resolution, layout, machine, 0, strip, false, compression: request.DebugPlain, emit_relocs: emit, discard_locals: discard_locals)
+  image.image(resolution, layout, machine, 0, strip, false, compression: request.DebugPlain, rules: emit_symbols.Rules(discard_locals: discard_locals), emit_relocs: emit)
 }
 
 pure u16(data: Bytes, at: Int) -> Int {
@@ -275,10 +276,14 @@ test without_emit_relocs_the_output_is_unchanged {
   let rows = sections_of(image)
   let symbols = symbols_of(image, rows)
   assert section_index(rows, ".rela.text") < 0
-  assert symbols.len() == 4
-  assert symbols[1].name == "helper"
-  assert symbols[2].name == "main"
-  assert symbols[3].name == "value"
+  assert symbols.len() == 1 + (rows.len() - 1) + 1 + 2
+  for index in range(1, rows.len()) {
+    assert symbols[index].info % 16 == STT_SECTION
+    assert symbols[index].shndx == index
+  }
+  assert symbols[symbol_index(symbols, "helper")].info / 16 == abi.STB_LOCAL
+  assert symbols[symbol_index(symbols, "main")].name == "main"
+  assert symbols[symbol_index(symbols, "value")].name == "value"
 }
 
 test emits_nothing_for_an_output_section_without_relocations {

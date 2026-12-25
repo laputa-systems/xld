@@ -8,6 +8,7 @@ use src.contracts.request
 use src.emit.digest
 use src.emit.image
 use src.emit.pack
+use src.emit.symbols
 use src.linker.buildid
 
 ## The section the main file links its debug file with.
@@ -150,13 +151,13 @@ export pure share_build_id(main: Bytes, layout: plan.Layout, debug: Bytes) -> Re
 }
 
 ## Links the main image and writes the debug file it links to. The debug file's CRC-32 goes into `.gnu_debuglink`.
-export pure split(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, id: request.BuildId, random: Bytes, pie: Bool, strip_all: Bool, debug_path: Str, compression: request.DebugCompression = request.DebugPlain, gdb_index: Bytes? = null) -> Result[Split, failure.LinkError] {
+export pure split(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, id: request.BuildId, random: Bytes, pie: Bool, strip_all: Bool, debug_path: Str, compression: request.DebugCompression = request.DebugPlain, rules: symbols.Rules = symbols.Rules(), gdb_index: Bytes? = null) -> Result[Split, failure.LinkError] {
   let name = base_name(debug_path)
   if name == "" { return Err(failure.LinkError.Usage(message: f"--separate-debug-file: {debug_path} names no file")) }
   let main_layout = with_debuglink(without_debug(layout), name)?
-  let main_zero = image.image(resolution, main_layout, machine, entry, true, pie, compression: compression)?
+  let main_zero = image.image(resolution, main_layout, machine, entry, true, pie, compression: compression, rules: rules)?
   let main_stamped = digest.stamp(id, resolution, main_layout, main_zero, random)?
-  let debug_plain = image.image(resolution, debug_file_layout(layout), machine, entry, strip_all, pie, debug_file: true, compression: compression, gdb_index: gdb_index)?
+  let debug_plain = image.image(resolution, debug_file_layout(layout), machine, entry, strip_all, pie, debug_file: true, compression: compression, rules: rules, gdb_index: gdb_index)?
   let debug = share_build_id(main_stamped, main_layout, debug_plain)?
   let contents = link_contents(name, hash.crc32(debug))?
   let main = write_chunk(main_stamped, main_layout, LINK_NAME, contents)?

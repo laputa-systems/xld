@@ -97,23 +97,33 @@ test symbol_table_orders_locals_then_globals_with_final_addresses {
   let tables = symbols.build(fixture(), layout_of())?
   let table = tables.symtab
   let names = [name_at(tables.strtab, word(table, index, 0, 4)) for index in range(table.len() / 24)]
+  # The null symbol is followed by section symbols for both .text, .data and the three tables.
   # The hidden global is written local, after the object's own locals.
-  assert names == ["", "a.c", "helper", "internal_only", "helper", "main", "missing", "shared", "required"], names.join(",")
-  assert tables.first_global == 5
+  assert names == ["", "", "", "", "", "", "a.c", "helper", "internal_only", "helper", "main", "missing", "shared", "required"], names.join(",")
+  assert tables.first_global == 10
   assert word(table, 0, 0, 8) == 0
-  assert word(table, 1, 6, 2) == abi.SHN_ABS
-  assert word(table, 2, 8, 8) == 4100
-  assert word(table, 2, 6, 2) == 1
-  assert word(table, 3, 8, 8) == 8200
-  assert word(table, 3, 4, 1) == 1
-  assert word(table, 4, 8, 8) == 4116
-  assert word(table, 5, 8, 8) == 4096
-  assert word(table, 5, 4, 1) == 18
-  assert word(table, 6, 6, 2) == 0
-  assert word(table, 6, 4, 1) == 32
-  assert word(table, 7, 6, 2) == 2
-  assert word(table, 7, 8, 8) == 8208
-  assert word(table, 8, 8, 8) == 4120
+  for index in range(5) {
+    assert word(table, 1 + index, 4, 1) == abi.STT_SECTION
+    assert word(table, 1 + index, 6, 2) == 1 + index
+  }
+  assert word(table, 1, 8, 8) == 4096
+  assert word(table, 2, 8, 8) == 8192
+  assert word(table, 3, 8, 8) == 0
+  assert word(table, 4, 8, 8) == 0
+  assert word(table, 5, 8, 8) == 0
+  assert word(table, 6, 6, 2) == abi.SHN_ABS
+  assert word(table, 7, 8, 8) == 4100
+  assert word(table, 7, 6, 2) == 1
+  assert word(table, 8, 8, 8) == 8200
+  assert word(table, 8, 4, 1) == 1
+  assert word(table, 9, 8, 8) == 4116
+  assert word(table, 10, 8, 8) == 4096
+  assert word(table, 10, 4, 1) == 18
+  assert word(table, 11, 6, 2) == 0
+  assert word(table, 11, 4, 1) == 32
+  assert word(table, 12, 6, 2) == 2
+  assert word(table, 12, 8, 8) == 8208
+  assert word(table, 13, 8, 8) == 4120
 }
 
 test section_header_table_names_every_chunk_and_the_tables {
@@ -148,9 +158,9 @@ test an_absolute_symbol_above_2_63_keeps_its_word_bits {
   let resolved = plan.Resolution(objects: [one], sites: {high: plan.Site(object: 0, symbol: 1)})
   let layout = plan.Layout(chunks: [], segments: [], addresses: [[]], file_size: 0)
   let tables = symbols.build(resolved, layout)?
-  assert tables.symtab.len() == 48
-  assert tables.symtab.slice(24 + 8, length: 8) == b"\xff\xff\xff\xff\xff\xff\xff\xff"
-  assert word(tables.symtab, 1, 8, 8) == -1
+  assert tables.symtab.len() == 120
+  assert tables.symtab.slice(4 * 24 + 8, length: 8) == b"\xff\xff\xff\xff\xff\xff\xff\xff"
+  assert word(tables.symtab, 4, 8, 8) == -1
 }
 
 test stripping_leaves_only_the_name_table {

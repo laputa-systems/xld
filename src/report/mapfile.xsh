@@ -111,8 +111,9 @@ pure shstrtab_size(layout: plan.Layout, stripped: Bool) -> Int {
   strings.data.len()
 }
 
-## The lines of a map file, without line endings. stripped leaves .symtab and .strtab out, as the image does.
-export pure lines(resolution: plan.Resolution, layout: plan.Layout, stripped: Bool) -> Result[List[Str], failure.LinkError] {
+## The lines of a map file, without line endings. stripped leaves .symtab and .strtab out, as the image does. rules
+## shapes the symbol table it sizes and whether section headers are listed.
+export pure lines(resolution: plan.Resolution, layout: plan.Layout, stripped: Bool, rules: symbols.Rules = symbols.Rules()) -> Result[List[Str], failure.LinkError] {
   var out = [HEADER]
   let loads = layout.segments |> where .kind == abi.PT_LOAD
   let base = if loads.is_empty() { 0 } else { loads[0].address }
@@ -124,14 +125,18 @@ export pure lines(resolution: plan.Resolution, layout: plan.Layout, stripped: Bo
     out += piece_lines(resolution, layout, chunk)?
   }
   var tables: sections.Tables? = null
-  if !stripped { tables = symbols.build(resolution, layout)? }
-  let tail = sections.tail(layout, tables, layout.file_size)?
+  if !stripped { tables = symbols.build(resolution, layout, false, rules)? }
+  let tail = sections.tail(layout, tables, layout.file_size, rules.headers)?
   let zero = address(0)
-  out += [f"{zero}{field(shstrtab_size(layout, stripped), 11)}{field(1, 6)} .shstrtab"]
+  if rules.headers {
+    out += [f"{zero}{field(shstrtab_size(layout, stripped), 11)}{field(1, 6)} .shstrtab"]
+  }
   if tables != null {
     out += [f"{zero}{field(tables.strtab.len(), 11)}{field(1, 6)} .strtab"]
     out += [f"{zero}{field(tables.symtab.len(), 11)}{field(8, 6)} .symtab"]
   }
-  out += [f"{zero}{field(SECTION_HEADER_SIZE * tail.count, 11)}{field(8, 6)} SHDR"]
+  if rules.headers {
+    out += [f"{zero}{field(SECTION_HEADER_SIZE * tail.count, 11)}{field(8, 6)} SHDR"]
+  }
   Ok(out)
 }

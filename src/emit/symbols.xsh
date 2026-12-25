@@ -1,4 +1,5 @@
-##! The output symbol table. Order: the null symbol, each object's local symbols in input order, then the global symbols.
+##! The output symbol table. Order: the null symbol, one section symbol per output section and table, each object's local
+##! symbols in input order, then the global symbols.
 
 use src.contracts.abi
 use src.contracts.failure
@@ -12,6 +13,15 @@ use src.layout.tls as thread
 
 const VISIBILITY_INTERNAL = 1
 const VISIBILITY_HIDDEN = 2
+
+## What the symbol table keeps: --discard-all, --discard-locals, --retain-symbols-file, and whether the image has a
+## section header table, which decides both section symbols and the .shstrtab symbol.
+export type Rules = {
+  discard_all: Bool = false,
+  discard_locals: Bool = true,
+  retained: List[Str]? = null,
+  headers: Bool = true,
+}
 
 type Entry = {name: Str, info: Int, shndx: Int, value: Int, size: Int}
 
@@ -38,11 +48,18 @@ pure edge_of_image(resolution: plan.Resolution, layout: plan.Layout, site: plan.
   Ok(Placement(shndx: found, value: address))
 }
 
+pure placed_in_file(layout: plan.Layout, owner: Int, section: Int) -> Int? {
+  if owner >= layout.positions.len() { return null }
+  let row = layout.positions[owner]
+  if section >= row.len() { return null }
+  row[section]
+}
+
 pure in_section(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site, owner: Int, section: Int, in_file: Bool) -> Result[Placement?, failure.LinkError] {
-  var base = layout.addresses[owner][section]
-  if base == null and in_file { base = layout.positions[owner][section] }
-  if base == null { return Ok(null) }
-  let address = if in_file { arrange.symbol_in_file(resolution, layout, site)? } else { arrange.symbol_address(resolution, layout, site)? }
+  let loaded = layout.addresses[owner][section]
+  let placed = placed_in_file(layout, owner, section)
+  if loaded == null and placed == null { return Ok(null) }
+  let address = if loaded == null or in_file { arrange.symbol_in_file(resolution, layout, site)? } else { arrange.symbol_address(resolution, layout, site)? }
   # A thread-local symbol's value is its offset in the template, not an address.
   let template = thread.segment(layout)
   let thread_local = resolution.objects[site.object].symbols[site.symbol].kind == abi.STT_TLS
@@ -81,27 +98,65 @@ type Collected = {locals: List[Entry], globals: List[Entry], local_position: Lis
 ## symbol at index i, followed by the locals and then the globals.
 export type Emitted = {tables: sections.Tables, index: List[List[Int]], weak: Map[Int]}
 
-pure mergeable_place(resolution: plan.Resolution, owner: Int, symbol: object.Symbol) -> Bool {
+## The names of --retain-symbols-file: one per line, spaces and tabs trimmed, empty lines dropped.
+export pure retained_names(data: Bytes) -> List[Str] {
+  var names: List[Str] = []
+  var start = 0
+  while start <= data.len() {
+    let end = data.find(b"\n", start: start) ?? data.len()
+    var first = start
+    var last = end
+    while first < last and ((data.byte_at(first) ?? 0) == 32 or (data.byte_at(first) ?? 0) == 9) { first += 1 }
+    while last > first and ((data.byte_at(last - 1) ?? 0) == 32 or (data.byte_at(last - 1) ?? 0) == 9) { last -= 1 }
+    if last > first { names += [data[first..last].utf8() ?? data[first..last].decode_lossy()] }
+    if end == data.len() { break }
+    start = end + 1
+  }
+  names
+}
+
+pure section_entry(index: Int, value: Int) -> Entry {
+  Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, shndx: index, value: value, size: 0)
+}
+
+# A section symbol for every output section, then .symtab, .strtab and, when headers exist, .shstrtab. Without a header
+# table the donor still numbers and lists .strtab and .symtab in that order.
+pure section_symbols(layout: plan.Layout, headers: Bool) -> List[Entry] {
+  var entries: List[Entry] = []
+  for position, chunk in layout.chunks {
+    entries += [section_entry(position + 1, chunk.address)]
+  }
+  let first = layout.chunks.len() + 1
+  let count = if headers { 3 } else { 2 }
+  for offset in range(count) {
+    entries += [section_entry(first + offset, 0)]
+  }
+  entries
+}
+
+pure temporary(name: Str) -> Bool {
+  name.starts_with(".L") or bytes.from_text(name) == b"L0\x01"
+}
+
+pure mergeable(resolution: plan.Resolution, unit: object.Object, symbol: object.Symbol) -> Bool {
   match symbol.place {
-    object.InSection(section) => resolution.objects[owner].sections[section].flags.word_and(abi.SHF_MERGE) != 0
-    object.InObject(other, section) => resolution.objects[other].sections[section].flags.word_and(abi.SHF_MERGE) != 0
+    object.InSection(index) => unit.sections[index].flags.word_and(abi.SHF_MERGE) != 0
+    object.InObject(owner, index) => resolution.objects[owner].sections[index].flags.word_and(abi.SHF_MERGE) != 0
     else => false
   }
 }
 
-pure skipped_local(resolution: plan.Resolution, owner: Int, symbol: object.Symbol, discard_locals: Bool) -> Bool {
-  if symbol.kind == abi.STT_SECTION or symbol.place is object.Undefined { return true }
-  if !symbol.name.starts_with(".L") { return false }
-  if discard_locals { return true }
-  mergeable_place(resolution, owner, symbol)
-}
-
-# Collects the local and global symbol entries of every object. Section and discarded-symbol locals are left out; a
-# .L name is kept only when discard_locals is false and it is in an ordinary section. An undefined symbol that nothing
-# defines is written once with its binding, and a weak one gets its index for --emit-relocs. Global symbols with hidden
-# or internal visibility are written local, as the donor does.
-pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool, discard_locals: Bool) -> Result[Collected, failure.LinkError] {
+# Collects the local and global symbol entries of every object under the rules. Section and discarded-symbol locals are
+# left out; a .L name is kept only when rules.discard_locals is false and it is in an ordinary section. An undefined
+# symbol that nothing defines is written once with its binding, and a weak one gets its index for --emit-relocs.
+pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool, rules: Rules) -> Result[Collected, failure.LinkError] {
   let shndx = sections.indices(resolution, layout)
+  var kept: Map[Bool] = {}
+  var filter = false
+  if let names = rules.retained {
+    filter = true
+    for name in names { kept[name] = true }
+  }
   var locals: List[Entry] = []
   var globals: List[Entry] = []
   var undefined_seen: Map[Bool] = {}
@@ -111,7 +166,9 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
   for owner, unit in resolution.objects {
     for index, symbol in unit.symbols {
       if index < unit.first_global {
-        if skipped_local(resolution, owner, symbol, discard_locals) { continue }
+        if rules.discard_all or filter { continue }
+        if symbol.kind == abi.STT_SECTION or symbol.place is object.Undefined { continue }
+        if temporary(symbol.name) and (rules.discard_locals or mergeable(resolution, unit, symbol)) { continue }
         let at = placement(resolution, layout, shndx, plan.Site(object: owner, symbol: index), in_file)?
         if at != null {
           local_position[owner][index] = locals.len()
@@ -120,6 +177,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         continue
       }
       if symbol.place is object.Undefined {
+        if filter and symbol.name not in kept { continue }
         if symbol.name not in resolution.sites and symbol.name not in undefined_seen {
           undefined_seen[symbol.name] = true
           if symbol.bind == abi.STB_WEAK { weak_position[symbol.name] = globals.len() }
@@ -130,6 +188,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       let defining = resolution.sites.get(symbol.name)
       guard let site = defining else { continue }
       if site.object != owner or site.symbol != index { continue }
+      if filter and symbol.name not in kept { continue }
       let at = placement(resolution, layout, shndx, site, in_file)?
       if at == null { continue }
       if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL {
@@ -151,27 +210,24 @@ pure encode_table(entries: List[Entry], first_global: Int) -> Result[sections.Ta
   Ok(sections.Tables(symtab: bytes.concat(parts), strtab: strings.data, first_global: first_global))
 }
 
-## Builds .symtab and .strtab from a resolved and laid-out link. Left out: section symbols, .L names unless discard_locals is
-## false (and a .L name in a mergeable section is left out either way), and symbols of sections that are not in the output.
-## An undefined symbol that nothing defines is written once with its binding. Global symbols with hidden or internal
-## visibility are written local, as the donor does.
-export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false, discard_locals: Bool = true) -> Result[sections.Tables, failure.LinkError] {
-  let gathered = collect_entries(resolution, layout, in_file, discard_locals)?
-  encode_table(gathered.locals + gathered.globals, 1 + gathered.locals.len())
+## Builds .symtab and .strtab from a resolved and laid-out link. The null symbol comes first, then one section symbol per
+## output section and table. Input section symbols are replaced by those. Locals follow: --discard-all drops them;
+## --retain-symbols-file keeps only the named globals; .L names are left out under --discard-locals and always in
+## mergeable sections; symbols of sections not in the output are left out. Then the global symbols, hidden or internal
+## visibility ones written local, as the donor does. An undefined symbol that nothing defines is written once with its
+## binding.
+export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false, rules: Rules = Rules()) -> Result[sections.Tables, failure.LinkError] {
+  let gathered = collect_entries(resolution, layout, in_file, rules)?
+  let sections_entries = section_symbols(layout, rules.headers)
+  encode_table(sections_entries + gathered.locals + gathered.globals, 1 + sections_entries.len() + gathered.locals.len())
 }
 
-## Builds the symbol table of an output with --emit-relocs. Every section header, including .symtab, .strtab and
-## .shstrtab, has a section symbol at its own index, so a relocation can name a section by its index; index and weak map
-## each input symbol to its entry, with 0 for a symbol that has none. discard_locals is as in build.
-export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false, discard_locals: Bool = true) -> Result[Emitted, failure.LinkError] {
-  let gathered = collect_entries(resolution, layout, in_file, discard_locals)?
-  var sections_entries: List[Entry] = []
-  for position, chunk in layout.chunks {
-    sections_entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, shndx: position + 1, value: chunk.address, size: 0)]
-  }
-  for offset in range(3) {
-    sections_entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, shndx: layout.chunks.len() + 1 + offset, value: 0, size: 0)]
-  }
+## Builds the symbol table of an output with --emit-relocs. Every section header, including .symtab, .strtab and, when
+## headers exist, .shstrtab, has a section symbol at its own index, so a relocation can name a section by its index;
+## index and weak map each input symbol to its entry, with 0 for a symbol that has none. rules are as in build.
+export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false, rules: Rules = Rules()) -> Result[Emitted, failure.LinkError] {
+  let gathered = collect_entries(resolution, layout, in_file, rules)?
+  let sections_entries = section_symbols(layout, rules.headers)
   let base = 1 + sections_entries.len()
   let first_global = base + gathered.locals.len()
   let tables = encode_table(sections_entries + gathered.locals + gathered.globals, first_global)?

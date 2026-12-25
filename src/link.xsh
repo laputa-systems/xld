@@ -11,6 +11,7 @@ use src.emit.digest
 use src.emit.image
 use src.emit.relocatable
 use src.emit.separate_debug
+use src.emit.symbols as symtab
 use src.io.entropy
 use src.io.files
 use src.io.inputs
@@ -81,11 +82,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !dynamic_output and !wanted.rpaths.is_empty(), option: "--rpath"),
     Refusal(asked: !dynamic_output and !wanted.enable_new_dtags, option: "--disable-new-dtags"),
     Refusal(asked: (wanted.output_kind == request.Static or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
-    Refusal(asked: wanted.discard_all, option: "--discard-all"),
-    Refusal(asked: wanted.retain_symbols_file != null, option: "--retain-symbols-file"),
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
-    Refusal(asked: !wanted.discard_locals and !wanted.emit_relocs, option: "--discard-none"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
@@ -126,7 +124,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.oformat_binary, option: "--oformat=binary"),
     Refusal(asked: !wanted.rosegment, option: "--no-rosegment"),
     Refusal(asked: wanted.execute_only, option: "--execute-only"),
-    Refusal(asked: wanted.zero_to_bss, option: "--zero-to-bss"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
     Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
@@ -149,7 +146,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.z_separate_code != request.PagesOverlap, option: "-z separate-code"),
     Refusal(asked: wanted.z_stack_size != 0, option: "-z stack-size"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
-    Refusal(asked: !wanted.z_sectionheader, option: "-z nosectionheader"),
     Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
@@ -184,8 +180,17 @@ type Built = {
   map_lines: List[Str] = [],
 }
 
+proc read_retained(path: Str) -> Result[List[Str], failure.LinkError] {
+  match fp"{path}".read_bytes() {
+    Ok(data) => Ok(symtab.retained_names(data))
+    Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}"))
+  }
+}
+
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
+  var retained: List[Str]? = null
+  if let path = wanted.retain_symbols_file { retained = read_retained(path)? }
   let loaded = inputs.load_all(wanted)?
   inputs.refuse_unapplied(loaded)?
   let sources = loaded.sources
@@ -222,6 +227,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   let multiple = effective.allow_multiple_definition or effective.noinhibit_exec
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
+  if effective.zero_to_bss { objects = discard.zero_to_bss(objects) }
   var debug_units: debug_inputs.Units? = null
   if effective.gdb_index {
     let scanned = debug_inputs.scan(objects)?
@@ -240,7 +246,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     objects = folded.objects
     groups = folded.groups
   }
-  let merged = merge.merge(objects)?
+  let merged = merge.merge(objects, merge.COMMENT_VERSION)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
   let properties = property.construct(framed.objects, machine, effective)
   objects = properties.objects
@@ -286,16 +292,17 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let pie = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
   let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
+  let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
-  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll)? } else { [] }
+  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll, rules)? } else { [] }
   let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }
   let dependency_lines = if effective.print_dependencies { report_dependencies.lines(resolution) } else { [] }
   let dependency_file_lines = if effective.dependency_file != null { report_dependencies.dependency_file(effective.output, loaded.opened) } else { [] }
   if debug_path != null {
-    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, gdb_index_bytes)?
+    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules, gdb_index_bytes)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, discard_locals: effective.discard_locals)?
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
 }

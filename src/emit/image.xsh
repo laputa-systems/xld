@@ -27,7 +27,7 @@ pure file_header(machine: request.Machine, entry: Int, segment_count: Int, tail:
   Ok(bytes.concat([
     b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0",
     pack.field(file_type, 2)?, pack.field(code, 2)?, pack.field(1, 4)?, pack.field(entry, 8)?, pack.field(table, 8)?, pack.field(tail.table_offset, 8)?, pack.field(0, 4)?,
-    pack.field(HEADER_SIZE, 2)?, pack.field(PROGRAM_HEADER_SIZE, 2)?, pack.field(segment_count, 2)?, pack.field(64, 2)?, pack.field(tail.count, 2)?, pack.field(tail.names_index, 2)?,
+    pack.field(HEADER_SIZE, 2)?, pack.field(PROGRAM_HEADER_SIZE, 2)?, pack.field(segment_count, 2)?, pack.field(tail.header_size, 2)?, pack.field(tail.count, 2)?, pack.field(tail.names_index, 2)?,
   ]))
 }
 
@@ -85,14 +85,14 @@ pure chunk_offset(chunk: plan.Chunk, cursor: Int) -> Int {
 ## Builds the whole output file. entry is the address of the first instruction. strip leaves out .symtab and .strtab.
 ## pie makes the file ET_DYN, as a static or dynamic PIE and a shared library are. debug_file leaves out the program
 ## headers and writes symbols whose sections are not loaded with their offset in the section. compression squeezes
-## .debug_* sections. emit_relocs adds the `.rela` sections and the section symbols they name; discard_locals is as in
-## src/emit/symbols.xsh; gdb_index appends an index section when given.
-export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, gdb_index: Bytes? = null, emit_relocs: Bool = false, discard_locals: Bool = true) -> Result[Bytes, failure.LinkError] {
+## .debug_* sections. rules shape the symbol table and whether a section header table is written; emit_relocs adds the
+## `.rela` sections and the section symbols they name; gdb_index appends an index section when given.
+export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, rules: symbols.Rules = symbols.Rules(), gdb_index: Bytes? = null, emit_relocs: Bool = false) -> Result[Bytes, failure.LinkError] {
   var base_layout = layout
   var prepared: sections.Tables? = null
   if emit_relocs {
     if strip { return Err(failure.unsupported("--strip-all may not be used with --emit-relocs")) }
-    let ready = relocs.prepare(resolution, layout, discard_locals)?
+    let ready = relocs.prepare(resolution, layout, rules)?
     base_layout = ready.layout
     prepared = ready.tables
   }
@@ -156,7 +156,7 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
   }
   let sized = {...base_layout, chunks: chunks}
   var tables: sections.Tables? = prepared
-  if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file, discard_locals)? }
-  let tail = sections.tail(sized, tables, cursor, gdb_index)?
+  if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file, rules)? }
+  let tail = sections.tail(sized, tables, cursor, rules.headers, gdb_index)?
   Ok(bytes.concat([file_header(machine, entry, segment_count, tail, pie)?] + parts + [tail.data]))
 }

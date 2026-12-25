@@ -28,6 +28,7 @@ type Progress = {
   saved_static: List[Bool] = [],
   libraries: List[Str] = [],
   version_shown: Bool = false,
+  strip_debug_seen: Bool = false,
 }
 
 pure usage(message: Str) -> failure.LinkError {
@@ -422,7 +423,10 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
       r.wanted.discard_locals = false
     }
     "strip-all" => r.wanted.strip = request.StripAll
-    "strip-debug" => r.wanted.strip = request.StripDebug
+    "strip-debug" => {
+      if r.wanted.strip != request.StripAll { r.wanted.strip = request.StripDebug }
+      r.strip_debug_seen = true
+    }
     "warn-unresolved-symbols" => r.wanted.error_unresolved = false
     "error-unresolved-symbols" => r.wanted.error_unresolved = true
     "rpath" => r.wanted.rpaths = with_once(r.wanted.rpaths, value)
@@ -499,6 +503,12 @@ pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
   } else {
     r.output_kind = request.Static
   }
+  if r.retain_symbols_file != null {
+    if r.strip == request.StripAll {
+      r.strip = if progress.strip_debug_seen { request.StripDebug } else { request.KeepAll }
+    }
+    r.discard_all = false
+  }
   if !progress.shared and !r.filters.is_empty() {
     return Err(usage("-filter may not be used without -shared"))
   }
@@ -526,6 +536,8 @@ pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
   if is_static or (progress.shared and !progress.pie) { r.dynamic_linker = null }
   if progress.relocatable {
     r.gc_sections = false
+    r.discard_all = false
+    r.discard_locals = false
     if r.strip == request.StripAll { r.strip = request.StripDebug }
   }
   if r.separate_debug_file == "" { r.separate_debug_file = r.output + ".dbg" }

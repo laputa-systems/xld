@@ -16,8 +16,10 @@ const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
 const PROGRAM_HEADER_SIZE = 56
 const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss"]
-# The section flags that an output section takes from its inputs.
+# The section flags an ordinary output section takes from its inputs: write, alloc, exec and TLS.
 const CHUNK_FLAGS = 1031
+# A merged section of the linker's object keeps merge and strings too.
+const MERGED_CHUNK_FLAGS = 1079
 const DROPPED_NAMES = [".note.GNU-stack"]
 const SHT_LLVM_ADDRSIG = 1879002115
 const NOT_LOADED = 4
@@ -118,14 +120,17 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool) -> Result[L
       let name = output_name(section.name, section.kind)
       let section_rank = rank(section.kind, section.flags)
       let key = f"{section_rank} {name}"
+      let merged = unit.name == "<linker>" and section.flags.word_and(abi.SHF_MERGE) != 0
       if key not in known {
         known[key] = chunks.len()
-        let entry_size = if linker_table(unit, section) { section.entry_size } else { 0 }
+        let entry_size = if linker_table(unit, section) or merged { section.entry_size } else { 0 }
         chunks += [plan.Chunk(name: name, kind: section.kind, flags: 0, align: 1, address: 0, offset: 0, size: 0, pieces: [], entry_size: entry_size)]
       }
       let at = known.get(key) ?? 0
       let offset = align_up(chunks[at].size, section.align)
-      chunks[at].flags = chunks[at].flags.word_or(section.flags.word_and(CHUNK_FLAGS))
+      let taken = if merged { MERGED_CHUNK_FLAGS } else { CHUNK_FLAGS }
+      chunks[at].flags = chunks[at].flags.word_or(section.flags.word_and(taken))
+      if merged and chunks[at].entry_size == 0 { chunks[at].entry_size = section.entry_size }
       chunks[at].align = if section.align > chunks[at].align { section.align } else { chunks[at].align }
       chunks[at].size = offset + section.size
       chunks[at].pieces += [plan.Piece(object: object_index, section: section_index, offset: offset)]
