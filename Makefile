@@ -40,7 +40,7 @@ brief:
 claim:
 	@sh dev/claim.sh "$(UNIT)"
 land:
-	sh dev/land.sh "$(UNIT)"
+	sh dev/land.sh $(UNIT)
 vectors:
 	sh dev/lab.sh sh dev/lab/vectors.sh x86_64
 	sh dev/lab.sh sh dev/lab/vectors.sh aarch64
