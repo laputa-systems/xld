@@ -63,17 +63,17 @@ pack-weak	cheap	shared-library,symbol-options	pending	+src/,+tests/	sh dev/cases
 pack-gdb-index	strong	debug,dynamic-pie,gdb-index	pending	+src/,+tests/	sh dev/cases.sh @pack-gdb-index
 pack-strip	cheap	symtab,dynamic-pie,symbol-table-options	pending	+src/,+tests/	sh dev/cases.sh @pack-strip
 pack-copyrel-plt	strong	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-copyrel-plt
-pack-symbol-versions	strong	shared-library,version-script-parser,version-tables,script-inputs	pending	+src/,+tests/	sh dev/cases.sh @pack-symbol-versions
+pack-symbol-versions	strong	shared-library,version-script-parser,version-tables,script-inputs	landed	+src/,+tests/	sh dev/cases.sh @pack-symbol-versions
 pack-section-order	strong	dynamic-pie,section-placement	pending	+src/,+tests/	sh dev/cases.sh @pack-section-order
 pack-hardening	strong	shared-library,segment-options,gnu-property	pending	+src/,+tests/	sh dev/cases.sh @pack-hardening
-pack-scripts	strong	script-parser,shared-library,script-inputs	landed	+src/,+tests/	sh dev/cases.sh @pack-scripts
+pack-scripts	strong	script-parser,shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-scripts
 pack-exports	strong	shared-library,version-script-parser,version-assign	pending	+src/,+tests/	sh dev/cases.sh @pack-exports
 pack-files	cheap	dynamic-pie,response-files,map	pending	+src/,+tests/	sh dev/cases.sh @pack-files
 pack-tls	strong	shared-library,script-inputs	pending	+src/,+tests/	sh dev/cases.sh @pack-tls
 pack-needed	cheap	shared-library,script-inputs	pending	+src/,+tests/	sh dev/cases.sh @pack-needed
 pack-relocatable	strong	relocatable,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-relocatable
 pack-diagnostics	cheap	demangle,shared-library,symbol-options	pending	+src/,+tests/	sh dev/cases.sh @pack-diagnostics
-pack-version-scripts	strong	version-script-parser,shared-library,version-assign	landed	+src/,+tests/	sh dev/cases.sh @pack-version-scripts
+pack-version-scripts	strong	version-script-parser,shared-library,version-assign	accepted	+src/,+tests/	sh dev/cases.sh @pack-version-scripts
 pack-dynamic	strong	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 static-gate	coordinator	pack-static,pack-archives,merge-strings,eh-frame,build-id,response-files,defsym	pending	+src/,+tests/,+docs/	sh dev/cases.sh @pack-static
 dynamic-gate	coordinator	static-gate,pack-archives-dynamic,shared-library,pack-map,pack-relr,pack-emit-relocs,pack-thunks,pack-gc,pack-debug-sections,pack-separate-debug,pack-icf,pack-weak,pack-gdb-index,pack-strip,pack-copyrel-plt,pack-symbol-versions,pack-section-order,pack-hardening,pack-scripts,pack-exports,pack-files,pack-tls,pack-needed,pack-relocatable,pack-diagnostics,pack-version-scripts,pack-dynamic	pending	+src/,+tests/,+docs/	make score
