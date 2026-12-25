@@ -289,15 +289,18 @@ test machine_selects_the_processor {
 test a_plain_static_link_is_let_through {
   assert refused_option(["-m", "elf_x86_64", "-static", "-o", "out", "a.o"]) == ""
   assert refused_option(["a.o"]) == ""
+  assert refused_option(["-r", "-o", "out.o", "a.o"]) == ""
+  assert refused_option(["-r", "--wrap=x", "a.o"]) == "--wrap"
+  assert refused_option(["-r", "-S", "a.o"]) == "-r with --strip-debug or --strip-all"
+  assert refused_option(["-r", "--build-id", "a.o"]) == "-r with --build-id"
+  assert refused_option(["-r", "--gc-sections", "a.o"]) == ""
   assert refused_option(["-static", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
 }
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-pie"],
-    ["-static", "-pie"],
     ["-shared"],
-    ["-r"],
     ["-I", "x"],
     ["-soname", "x"],
     ["-rpath", "x"],
@@ -350,7 +353,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--section-order=.x"],
     ["--discard-section=.x"],
     ["--filler=0"],
-    ["--spare-dynamic-tags=1"],
     ["--spare-program-headers=1"],
     ["-N"],
     ["-n"],
@@ -374,7 +376,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--chroot=d"],
     ["-z", "execstack"],
     ["-z", "execstack-if-needed"],
-    ["-z", "text"],
     ["-z", "origin"],
     ["-z", "nodefaultlib"],
     ["-z", "global"],
@@ -414,6 +415,13 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["-S"]) == ""
   assert refused_option(["--gc-sections", "--print-gc-sections"]) == ""
   assert refused_option(["-l", "c"]) == ""
+}
+
+test a_static_pie_honors_what_it_implements_and_refuses_the_rest {
+  assert refused_option(["-static", "-pie", "--no-dynamic-linker", "-z", "text", "-z", "now", "-z", "relro", "--hash-style=gnu", "--spare-dynamic-tags=1"]) == ""
+  assert refused_option(["-static", "-pie", "-z", "norelro"]) == "-z norelro"
+  assert refused_option(["-pie", "--spare-dynamic-tags=1"]) == "-pie"
+  assert refused_option(["-static", "--spare-dynamic-tags=1"]) == "--spare-dynamic-tags"
 }
 
 test options_that_matter_only_to_other_output_kinds_are_refused_there {

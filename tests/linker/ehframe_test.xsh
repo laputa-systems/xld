@@ -279,7 +279,7 @@ pure link_frames(objects: List[object.Object]) -> Result[Linked, failure.LinkErr
   let built = ehframe.construct(objects, request.Amd64, true)?
   let inputs = symbols.resolve(built.objects)?
   let none = linker.Part(sections: [], symbols: [], relocations: [])
-  let resolution = symbols.resolve(built.objects + [assemble.linker_object(built.objects, inputs.sites, request.Amd64, none, built.part, request.NoId)])?
+  let resolution = symbols.resolve(built.objects + [assemble.linker_object(built.objects, inputs.sites, request.Amd64, none, built.part, request.Request(inputs: [], limits: request.Limits()))?])?
   let limits = request.Limits()
   let layout = arrange.arrange(resolution, request.Amd64, limits)?
   Ok(Linked(layout: layout, file: image.image(resolution, layout, request.Amd64, 0, true)?))
