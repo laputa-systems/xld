@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "status": "planning: source commits verified via GitHub; executable digests and secondary tool pins required in B0",
+  "sources": [
+    {
+      "name": "mold",
+      "repo": "https://github.com/rui314/mold",
+      "tag": "v3.1.0",
+      "commit": "8293c8b8f50c0fddb35cfb02ec1af445732841c0",
+      "license": "MIT",
+      "role": "frozen donor and primary differential oracle"
+    },
+    {
+      "name": "xsh",
+      "repo": "https://github.com/laputa-systems/xsh",
+      "commit": "375bafb2724aec366a0239b931fe727b291d627f",
+      "role": "initial runtime/checker inspection anchor"
+    },
+    {
+      "name": "crabc",
+      "repo": "https://github.com/joshuarli/crabc",
+      "commit": "f430b7967054eaf073f2402f92323d7525dde83f",
+      "role": "initial ABI/sysroot inspection anchor, not qualification"
+    },
+    {
+      "name": "buildlib",
+      "repo": "https://github.com/laputa-systems/buildlib",
+      "commit": "0e235f04aacc8d1cf4100e912587e3d214368e52",
+      "role": "task/tool/integration anchor"
+    },
+    {
+      "name": "laputa",
+      "repo": "https://github.com/laputa-systems/laputa",
+      "commit": "e353d2f83ec326ec65871dc9b84652678b7c18c8",
+      "role": "future consumer"
+    },
+    {
+      "name": "usr",
+      "repo": "https://github.com/joshuarli/usr",
+      "commit": "6d9a1df955b5c229d9985721278147aae0a3e634",
+      "role": "orchestration"
+    },
+    {
+      "name": "xsqlite",
+      "repo": "https://github.com/laputa-systems/xsqlite",
+      "commit": "21c1ed290bee55946b04a473d855e98b3ca80c51",
+      "role": "hillclimb pattern"
+    },
+    {
+      "name": "xts",
+      "repo": "https://github.com/laputa-systems/xts",
+      "commit": "e95b40a6059e8b34be07d07812b63254ca196cd2",
+      "role": "hillclimb pattern"
+    }
+  ],
+  "required_before_evidence": [
+    "xsh and xsht executable SHA256",
+    "mold executable SHA256",
+    "lld and GNU ld exact versions and SHA256",
+    "compiler/assembler and readelf pins",
+    "musl and optional crabc installed sysroot manifest and SHA256",
+    "architecture psABI references and upstream test manifests"
+  ]
+}
