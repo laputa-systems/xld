@@ -33,7 +33,10 @@ const EM_AARCH64 = 183
 
 ## Whether a file is there. A directory is not a file the linker reads.
 export proc present(path: Path) -> Bool {
-  path.is_file() ?? false
+  match path.kind(follow_symlinks: true) {
+    Ok(kind) => kind == "file"
+    Err(_) => false
+  }
 }
 
 # Whether the file starts like an ELF object of another machine than the link's. The donor skips such a file while it

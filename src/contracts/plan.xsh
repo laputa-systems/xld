@@ -1,6 +1,7 @@
 ##! The link between parsing and writing: which definition each reference uses, and where everything goes.
 
 use src.contracts.object
+use src.contracts.request
 
 ## The symbol that defines a name: symbols[symbol] of objects[object].
 export type Site = {object: Int, symbol: Int}
@@ -8,7 +9,9 @@ export type Site = {object: Int, symbol: Int}
 ## The result of symbol resolution. sites maps each global name that is defined to its definition.
 ## slots numbers the symbols that have a global offset table slot, in order of first reference. src/linker/got.xsh
 ## builds the keys: "g:" and the name for a global, "l:", the object's index, ":" and the index for a local symbol.
-export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}}
+## imports names the global symbols a shared library supplies, so a reference to one is not undefined.
+## output_kind tells relocation which output it is patching, so dynamic TLS keeps its dynamic form.
+export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}, imports: Map[Bool] = {}, output_kind: request.OutputKind = request.Static}
 
 ## One input section at an offset inside its output section.
 export type Piece = {object: Int, section: Int, offset: Int}
