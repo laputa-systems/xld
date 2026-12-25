@@ -21,6 +21,13 @@
           "build_commit": "546452484976e727f83d326bd576ef500108c30e",
           "sha256": "a9f5b11450dc11abbe408d8392b6ea9de78d5ec031cda66307b9521bf1bdeb10",
           "note": "fork build descended from the donor commit; not the donor revision"
+        },
+        {
+          "name": "xsht",
+          "version": "0.0.1",
+          "source_commit": "375bafb2724aec366a0239b931fe727b291d627f",
+          "sha256": "198f731943fb1d02f4f4a5db8242941b9cf61d6b21bff6f5c11817b6ce962e5e",
+          "note": "built from the xsh pin; pair with the xsh entry above"
         }
       ]
     },
@@ -80,7 +87,7 @@
     }
   },
   "pending": [
-    "xsh/xsht pair for the xsh pin (darwin xsht 0701d5d does not match xsh 375bafb; pair build in progress) and a Linux pair",
+    "Linux xsh/xsht pair built from the xsh pin (darwin pair is built; the earlier 0701d5d xsht is not the pin)",
     "mold 3.1.0 donor build at 8293c8b8f50c0fddb35cfb02ec1af445732841c0",
     "musl and crabc sysroot manifests",
     "arm64 Linux host",
