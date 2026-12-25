@@ -20,6 +20,7 @@ use src.linker.assemble
 use src.linker.defsym
 use src.linker.ehframe
 use src.linker.got
+use src.linker.property
 use src.resolve.comdat
 use src.resolve.gc
 use src.resolve.select as selection
@@ -58,6 +59,7 @@ pure kind_option(kind: request.OutputKind) -> Str {
 ## The unit that implements a field deletes its line.
 export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failure.LinkError] {
   let elsewhere = wanted.output_kind != request.Static
+  let static_link = wanted.output_kind == request.Static
   let static_pie = wanted.output_kind == request.StaticPie
   # What only a dynamic output has: a static PIE has no dynamic symbols, so no hash table either.
   let dynamic = elsewhere and !static_pie
@@ -160,16 +162,16 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
-    Refusal(asked: wanted.z_ibt, option: "-z ibt"),
-    Refusal(asked: wanted.z_shstk, option: "-z shstk"),
-    Refusal(asked: wanted.z_force_bti, option: "-z force-bti"),
-    Refusal(asked: wanted.z_pac_plt, option: "-z pac-plt"),
-    Refusal(asked: wanted.z_gcs != request.GcsImplicit, option: "-z gcs"),
-    Refusal(asked: wanted.z_cet_report != request.ReportNone, option: "-z cet-report"),
-    Refusal(asked: (wanted.z_bti_report ?? request.ReportNone) != request.ReportNone, option: "-z bti-report"),
-    Refusal(asked: (wanted.z_gcs_report ?? request.ReportNone) != request.ReportNone, option: "-z gcs-report"),
+    Refusal(asked: !static_link and wanted.z_ibt, option: "-z ibt"),
+    Refusal(asked: !static_link and wanted.z_shstk, option: "-z shstk"),
+    Refusal(asked: !static_link and wanted.z_force_bti, option: "-z force-bti"),
+    Refusal(asked: !static_link and wanted.z_pac_plt, option: "-z pac-plt"),
+    Refusal(asked: !static_link and wanted.z_gcs != request.GcsImplicit, option: "-z gcs"),
+    Refusal(asked: !static_link and wanted.z_cet_report != request.ReportNone, option: "-z cet-report"),
+    Refusal(asked: !static_link and (wanted.z_bti_report ?? request.ReportNone) != request.ReportNone, option: "-z bti-report"),
+    Refusal(asked: !static_link and (wanted.z_gcs_report ?? request.ReportNone) != request.ReportNone, option: "-z gcs-report"),
     Refusal(asked: (wanted.z_gcs_report_dynamic ?? request.ReportNone) != request.ReportNone, option: "-z gcs-report-dynamic"),
-    Refusal(asked: wanted.z_x86_64_isa_level != 0, option: "-z x86-64-v"),
+    Refusal(asked: !static_link and wanted.z_x86_64_isa_level != 0, option: "-z x86-64-v"),
   ]
   for refusal in refusals {
     if refusal.asked { return Err(failure.unsupported(refusal.option)) }
@@ -178,7 +180,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
 }
 
 # The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, and the lines `--print-gc-sections` reports.
-type Built = {image: Bytes, removed: List[Str], debug: Bytes? = null}
+type Built = {image: Bytes, removed: List[Str], debug: Bytes? = null, warnings: List[Str] = []}
 
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
@@ -206,9 +208,22 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   let merged = merge.merge(objects)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
-  objects = framed.objects
+  let properties = property.construct(framed.objects, machine, effective)
+  objects = properties.objects
+  var errors: List[Str] = []
+  var warnings: List[Str] = []
+  for diagnostic in properties.diagnostics {
+    if diagnostic.warning {
+      if !effective.no_warnings {
+        if effective.fatal_warnings { errors += [diagnostic.message] } else { warnings += [diagnostic.message] }
+      }
+    } else {
+      errors += [diagnostic.message]
+    }
+  }
+  if !errors.is_empty() { return Err(failure.LinkError.Report(message: errors.join("\n"))) }
   let defined = symbols.resolve(objects)?
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, effective)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective)?
   let resolved = symbols.resolve(objects + [linker_object])?
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind)?
@@ -218,11 +233,11 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   if debug_path != null {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "")?
-    return Ok(Built(image: split.main, removed: removed, debug: split.debug))
+    return Ok(Built(image: split.main, removed: removed, debug: split.debug, warnings: warnings))
   }
   let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
-  Ok(Built(image: stamped, removed: removed))
+  Ok(Built(image: stamped, removed: removed, warnings: warnings))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
@@ -234,6 +249,7 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
 export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
   let mode = if wanted.output_kind == request.Relocatable { 0o644 } else { 0o755 }
   let built = build_report(wanted)?
+  for message in built.warnings { eprint f"xld: warning: {message}" }
   if wanted.gc_sections {
     if let target = wanted.print_gc_sections { report.gc_sections(target, built.removed)? }
   }

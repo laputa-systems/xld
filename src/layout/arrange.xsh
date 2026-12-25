@@ -10,6 +10,7 @@ use src.layout.notes
 use src.layout.relro
 use src.linker.buildid
 use src.linker.ehframe
+use src.linker.property
 
 const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
@@ -79,6 +80,7 @@ pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, fail
   if section.flags.word_and(abi.SHF_EXCLUDE) != 0 or section.name in DROPPED_NAMES { return Ok(false) }
   # An identifier from an earlier link is not this output's.
   if section.name == buildid.SECTION and unit.name != "<linker>" { return Ok(false) }
+  if section.name == property.SECTION and unit.name != "<linker>" { return Ok(false) }
   if section.flags.word_and(abi.SHF_ALLOC) == 0 {
     if section.kind != abi.SHT_PROGBITS or section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind} that is not loaded")) }
     return Ok(true)
@@ -173,11 +175,12 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   # The template starts at its own alignment, so that each thread's copy can be aligned the same way.
   if first_thread_local >= 0 { chunks[first_thread_local].align = template_align }
   let table = chunks |> where .name == ehframe.HEADER_NAME
+  let has_property = chunks |> any { |chunk| chunk.name == property.SECTION }
   let has_dynamic = pie and (chunks |> any { |chunk| chunk.name == ".dynamic" })
   let has_relro = pie and (chunks |> any { |chunk| rank(chunk.kind, chunk.flags) == 2 and in_region(chunk) and !is_tbss(chunk.kind, chunk.flags) })
   let dynamic_segments = (if pie { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 })
   let extra = (if table.is_empty() { 1 } else { 2 }) + (if first_thread_local >= 0 { 1 } else { 0 }) + dynamic_segments
-  let segment_count = ranks.len() + extra + notes.segments(chunks).len()
+  let segment_count = ranks.len() + extra + notes.segments(chunks).len() + (if has_property { 1 } else { 0 })
   let headers = HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count
   var segments: List[plan.Segment] = [plan.Segment(kind: abi.PT_LOAD, flags: abi.PF_R, offset: 0, address: base, file_size: headers, memory_size: headers, align: page)]
   var addresses: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
@@ -255,6 +258,10 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   if !table.is_empty() {
     let found = chunks |> where .name == ehframe.HEADER_NAME
     segments += [plan.Segment(kind: abi.PT_GNU_EH_FRAME, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: 4)]
+  }
+  if has_property {
+    let found = chunks |> where .name == property.SECTION
+    segments += [plan.Segment(kind: abi.PT_GNU_PROPERTY, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: found[0].align)]
   }
   if relro_start != null and relro_end != null {
     let size = relro_end - relro_start
