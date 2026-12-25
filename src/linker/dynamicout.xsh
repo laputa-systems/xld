@@ -89,9 +89,11 @@ pure protected_by_bsymbolic(symbol: object.Symbol, wanted: request.Request) -> B
 pure preemptible(symbol: object.Symbol, wanted: request.Request, applied: versioning.Applied?, name: Str) -> Bool {
   if !bindable(symbol) { return false }
   if let settings = applied {
-    if !(settings.exported.get(name) ?? false) { return false }
-    if protected_by_bsymbolic(symbol, wanted) and !(settings.listed.get(name) ?? false) { return false }
-    return true
+    if let Ok(exported) = settings.exported.get(name) {
+      if !exported { return false }
+      if protected_by_bsymbolic(symbol, wanted) and !(settings.listed.get(name) ?? false) { return false }
+      return true
+    }
   }
   !protected_by_bsymbolic(symbol, wanted)
 }
@@ -650,8 +652,12 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     var seen: Map[Bool] = {}
     for item in exports { seen[item.name] = true }
     for symbol in extra {
-      if !bindable(symbol) or symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
-      if kind != request.Shared and !wanted.export_dynamic { continue }
+      if !bindable(symbol) or symbol.place is object.Undefined or symbol.place is object.Common { continue }
+      var take = kind == request.Shared or wanted.export_dynamic
+      if let settings = applied {
+        if settings.listed.get(symbol.name) ?? false { take = true }
+      }
+      if !take { continue }
       if symbol.name in seen { continue }
       seen[symbol.name] = true
       exports += [Export(name: symbol.name, symbol: symbol)]
