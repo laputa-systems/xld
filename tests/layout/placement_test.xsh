@@ -7,6 +7,7 @@ use src.layout.arrange
 use src.layout.placement
 use src.layout.segments
 use src.linker.boundaries
+use src.resolve.symbols
 
 const LIMITS = request.Limits()
 
@@ -343,4 +344,27 @@ test high_image_base_with_separate_code_aligns_pages_twos_complement {
   let loads = [segment for segment in layout.segments if segment.kind == abi.PT_LOAD]
   assert loads[0].address == -2147483648
   assert loads[1].address == -2147479552, f"{loads[1].address}"
+}
+
+test section_start_thunks_a_far_arm64_branch_into_the_callers_chunk {
+  let code = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, 4)
+  let fn1 = section(".fn1", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, 4)
+  let fn2 = section(".fn2", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, 4)
+  let unit = object.Object(
+    name: "t.o", machine: request.Arm64,
+    sections: [section("", abi.SHT_NULL, 0, 1, 0), fn1, fn2, code],
+    symbols: [object.Symbol(name: "target", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1))],
+    first_global: 0,
+    relocations: [[], [], [object.Relocation(offset: 0, kind: 283, symbol: 0, addend: 0)], []],
+  )
+  let resolution = symbols.resolve([unit])?
+  let settings = placement.Settings(section_start: {".fn1": 268435456, ".fn2": 536870912})
+  let layout = arrange.arrange(resolution, request.Arm64, LIMITS, request.Static, false, segments.Options(), settings)?
+  let callers = chunk_named(layout, ".fn2")
+  let target = layout.addresses[0][1] ?? -1
+  assert layout.thunks.len() == 1, f"{layout.thunks.len()}"
+  assert layout.thunks[0].target == target
+  assert layout.thunks[0].chunk == 1
+  assert layout.thunks[0].address == callers.address + layout.thunks[0].offset
+  assert layout.thunks[0].name == "target$thunk0", layout.thunks[0].name
 }

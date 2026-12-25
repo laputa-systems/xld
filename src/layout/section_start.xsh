@@ -8,6 +8,7 @@ use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
 use src.layout.notes
+use src.layout.placed_thunks
 use src.layout.placement
 use src.layout.segments as segs
 use src.linker.ehframe
@@ -177,16 +178,27 @@ pure placed_once(resolution: plan.Resolution, chunks: List[plan.Chunk], machine:
   Ok(plan.Layout(chunks: placed, segments: segments, addresses: addresses, file_size: offset, positions: positions, ordered: false, ehdr_address: base, phdr_address: base + HEADER_SIZE, phdr_offset: HEADER_SIZE, ehdr_alloc: true, phdr_alloc: true))
 }
 
-## Lays out chunks with --section-start. The program header count affects the headers' size, so the layout repeats
-## until the count agrees with the segment list it produced.
+## Lays out chunks with --section-start. The program header count affects the headers' size, and thunk groups change
+## output section sizes, so the layout repeats until both agree with the result it produced.
 export pure layout(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared, policy: segs.Policy) -> Result[plan.Layout, failure.LinkError] {
   var guess = 1
   var result = placed_once(resolution, chunks, machine, limits, kind, base, prepared, policy, guess)?
-  for _ in range(16) {
-    if result.segments.len() == guess { break }
+  var current = result.chunks
+  for _ in range(24) {
+    if result.segments.len() != guess {
+      guess = result.segments.len()
+      result = placed_once(resolution, current, machine, limits, kind, base, prepared, policy, guess)?
+      continue
+    }
+    let planned = placed_thunks.adjust(result, resolution, machine)?
+    if !planned.changed {
+      placement.check_overlaps(result.chunks)?
+      let thunks = placed_thunks.finish(planned.entries, result.chunks)?
+      return Ok({...result, thunks: thunks})
+    }
+    current = planned.chunks
     guess = result.segments.len()
-    result = placed_once(resolution, chunks, machine, limits, kind, base, prepared, policy, guess)?
+    result = placed_once(resolution, current, machine, limits, kind, base, prepared, policy, guess)?
   }
-  placement.check_overlaps(result.chunks)?
-  Ok(result)
+  Err(failure.malformed("thunk layout", "--section-start thunk placement did not converge"))
 }

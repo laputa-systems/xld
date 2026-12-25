@@ -24,6 +24,7 @@ use src.layout.discard
 use src.layout.merge
 use src.layout.segments as segs
 use src.linker.assemble
+use src.linker.boundaries
 use src.linker.defsym
 use src.linker.dynamicout
 use src.linker.ehframe
@@ -275,6 +276,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   placement.validate_sections(objects, machine, effective.discard_sections)?
+  objects = boundaries.overridden(objects, effective.physical_image_base != null)
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
   if !applied.warnings.is_empty() {
