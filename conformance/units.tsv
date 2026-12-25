@@ -1,5 +1,5 @@
 unit	depends	state	owner_path
-B0	-	active	contracts,harness,locks
+B0	-	landed	contracts,harness,locks
 P1	B0	pending	src/io,src/elf/read
 R1	B0	pending	src/resolve
 L1	B0	pending	src/layout,src/emit

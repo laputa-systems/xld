@@ -75,4 +75,4 @@ Seed stage 0 = externally built pinned XSH/xsht, compiler/assembler and mold/lld
 
 ## Status
 
-B0 active: tool pins, donor manifest and typed ID contracts landed; no linker code. All units pending. Immediate next: B0. Source pins in sources.lock.json are inspection anchors, not verified binary locks. Exact mold donor revision is frozen. No claimed performance, crabc support or fleet changes.
+B0 landed: tool pins, donor manifest triaged into gates, oracle capture and replay, controls and typed ID contracts; no linker code. All other units pending.

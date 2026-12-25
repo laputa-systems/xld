@@ -18,3 +18,5 @@ Status: B0 bootstrap in progress (tool pins, donor manifest, typed ID contracts)
 Linux host: `threadripper` (Alpine x86_64) is the host for all Linux progress; macOS arm64 is the local development host. Tool pins: [conformance/tool-lock.json](conformance/tool-lock.json).
 
 Setup: `make setup` fetches the digest-pinned xsh/xsht pair and the donor mold; `make check` runs xsht check, xsht test and the manifest check; `make controls` proves the manifest check rejects tampering.
+
+Oracle: `make oracle` on the Linux host replays the committed donor-mold records in conformance/oracle and proves a tampered record is rejected (donor binary built with cargo into .work/donor-target).

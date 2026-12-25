@@ -13,7 +13,7 @@ cmp -s .work/tmp/cases.regenerated conformance/cases.tsv || fail "conformance/ca
 awk -F '\t' '
     /^#/ { next }
     NF != 7 { printf "check: cases.tsv line %d has %d fields\n", NR, NF > "/dev/stderr"; bad = 1; next }
-    $6 !~ /^(unclassified|required|conditional|excluded)$/ { printf "check: cases.tsv line %d has disposition %s\n", NR, $6 > "/dev/stderr"; bad = 1 }
+    $6 !~ /^(candidate-static|candidate-dynamic|required|conditional|excluded)$/ { printf "check: cases.tsv line %d has disposition %s\n", NR, $6 > "/dev/stderr"; bad = 1 }
     ($6 == "excluded" || $6 == "conditional") && $7 == "" { printf "check: cases.tsv line %d lacks a reason\n", NR > "/dev/stderr"; bad = 1 }
     ($1 in seen) { printf "check: duplicate id %s\n", $1 > "/dev/stderr"; bad = 1 }
     { seen[$1] = 1 }
