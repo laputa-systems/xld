@@ -5,6 +5,7 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
+use src.layout.initfini
 
 const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
@@ -24,7 +25,9 @@ export pure align_up(value: Int, align: Int) -> Int {
   (value + align - 1) / align * align
 }
 
-pure output_name(name: Str) -> Str {
+pure output_name(name: Str, kind: Int) -> Str {
+  let array = initfini.output_name(name, kind)
+  if array != null { return array }
   for base in MERGED_NAMES {
     if name == base or name.starts_with(base + ".") { return base }
   }
@@ -44,7 +47,7 @@ pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, fail
   if section.flags.word_and(abi.SHF_ALLOC) == 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} that is not loaded")) }
   if section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: thread-local section {section.name}")) }
   if section.flags.word_and(abi.SHF_WRITE) != 0 and section.flags.word_and(abi.SHF_EXECINSTR) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} that is writable and executable")) }
-  if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and section.name != ".eh_frame" { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind}")) }
+  if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and initfini.output_name(section.name, section.kind) == null and section.name != ".eh_frame" { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind}")) }
   Ok(true)
 }
 
@@ -54,7 +57,7 @@ pure gather(objects: List[object.Object]) -> Result[List[plan.Chunk], failure.Li
   for object_index, unit in objects {
     for section_index, section in unit.sections {
       if !admitted(unit, section)? { continue }
-      let name = output_name(section.name)
+      let name = output_name(section.name, section.kind)
       let section_rank = rank(section.kind, section.flags)
       let key = f"{section_rank} {name}"
       if key not in known {
@@ -70,7 +73,8 @@ pure gather(objects: List[object.Object]) -> Result[List[plan.Chunk], failure.Li
       if section.kind != abi.SHT_NOBITS { chunks[at].kind = section.kind }
     }
   }
-  Ok(chunks |> sort-by { |chunk| rank(chunk.kind, chunk.flags) })
+  let ordered = [initfini.ordered(chunk, objects) for chunk in chunks]
+  Ok(ordered |> sort-by { |chunk| rank(chunk.kind, chunk.flags) })
 }
 
 pure segment_flags(section_rank: Int) -> Int {
@@ -130,6 +134,22 @@ pure edges(layout: plan.Layout, name: Str) -> Result[Edges, failure.LinkError] {
   Ok(Edges(start: named[0].address, end: last.address + last.size))
 }
 
+# The end of the last chunk that has every flag in required and, when contents is set, file contents. With none, the end of the headers.
+pure image_edge(layout: plan.Layout, required: Int, contents: Bool) -> Int {
+  var edge = layout.segments[0].address + layout.segments[0].memory_size
+  for chunk in layout.chunks {
+    if chunk.flags.word_and(required) != required or (contents and chunk.kind == abi.SHT_NOBITS) { continue }
+    if chunk.address + chunk.size > edge { edge = chunk.address + chunk.size }
+  }
+  edge
+}
+
+# The first zero-filled chunk's address; with none, where the contents end.
+pure bss_start(layout: plan.Layout) -> Int {
+  let zero = layout.chunks |> where .kind == abi.SHT_NOBITS
+  if zero.is_empty() { image_edge(layout, 0, true) } else { zero[0].address }
+}
+
 pure section_address(resolution: plan.Resolution, layout: plan.Layout, owner: Int, index: Int, symbol: object.Symbol) -> Result[Int, failure.LinkError] {
   let base = layout.addresses[owner][index]
   let unit = resolution.objects[owner]
@@ -149,5 +169,10 @@ export pure symbol_address(resolution: plan.Resolution, layout: plan.Layout, sit
     object.Common => Err(failure.unsupported(f"{unit.name}: common symbol {symbol.name} used as a definition"))
     object.ChunkStart(name) => Ok(edges(layout, name)?.start)
     object.ChunkEnd(name) => Ok(edges(layout, name)?.end)
+    object.ImageStart => Ok(layout.segments[0].address)
+    object.ImageEnd => Ok(image_edge(layout, 0, false))
+    object.TextEnd => Ok(image_edge(layout, abi.SHF_EXECINSTR, false))
+    object.DataEnd => Ok(image_edge(layout, 0, true))
+    object.BssStart => Ok(bss_start(layout))
   }
 }
