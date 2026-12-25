@@ -21,5 +21,5 @@ test chooses_a_two_byte_content_size {
 test splits_large_inputs_into_blocks {
   let data = bytes.from_ints([9 for _ in range(70000)])?
   let frame = zstd_writer.compress(3, data)?
-  assert frame == b"\x28\xb5\x2f\xfd\xa0\x70\x11\x01\x00\x02\x00\x08\x07\x83\x8b\x00\x07"
+  assert frame == b"\x28\xb5\x2f\xfd\xa0\x70\x11\x01\x00\x02\x00\x08\x09\x83\x8b\x00\x09"
 }
