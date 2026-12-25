@@ -6,6 +6,7 @@ use src.contracts.plan
 use src.contracts.relocation
 use src.contracts.request
 use src.layout.arrange
+use src.linker.got
 use src.reloc.amd64
 use src.reloc.arm64
 use src.reloc.tombstone
@@ -23,6 +24,17 @@ pure encoded(machine: request.Machine, kind: Int, before: Bytes, operands: reloc
     request.Amd64 => amd64.encode(kind, before, operands)
     request.Arm64 => arm64.encode(kind, before, operands)
   }
+}
+
+# The operand S: the symbol's address, its slot's address, the table's, or the symbol's distance from the table.
+pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
+  let meaning = got.reference(resolution.objects[object_index].machine, entry.kind)
+  if meaning is relocation.GotBase { return got.base(resolution, layout) }
+  let site = symbols.definition(resolution, object_index, entry.symbol)?
+  if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
+  let target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
+  if meaning is relocation.GotOffset { return Ok(target - got.base(resolution, layout)?) }
+  Ok(target)
 }
 
 ## The final contents of a loaded input section that has file contents.
@@ -44,20 +56,20 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
     if width == 0 { continue }
     if entry.offset < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
     if entry.offset + width > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
-    let site = symbols.definition(resolution, object_index, entry.symbol)?
     var target = 0
     var addend = entry.addend
-    if site != null and loaded != null {
-      target = arrange.symbol_address(resolution, layout, site)?
-    } else if site != null {
-      if tombstone.in_debug(section.name) and tombstone.is_dead(resolution, layout, site) {
+    if loaded != null {
+      target = operand(resolution, layout, object_index, entry)?
+    } else {
+      let site = symbols.definition(resolution, object_index, entry.symbol)?
+      if site != null and tombstone.in_debug(section.name) and tombstone.is_dead(resolution, layout, site) {
         # Other relocation kinds take S as 0, as the donor does.
         let mark = tombstone.value(unit.machine, entry.kind, section.name)
         if mark != null {
           target = mark
           addend = 0
         }
-      } else {
+      } else if site != null {
         target = arrange.symbol_in_file(resolution, layout, site)?
       }
     }

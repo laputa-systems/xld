@@ -1,0 +1,126 @@
+##! The global offset table: one 8-byte slot for each symbol that a relocation reaches through it.
+##! Each slot holds an absolute relocation against its symbol, so the normal relocation pass fills it.
+
+use src.contracts.abi
+use src.contracts.failure
+use src.contracts.linker
+use src.contracts.object
+use src.contracts.plan
+use src.contracts.relocation
+use src.contracts.request
+use src.reloc.amd64
+use src.reloc.arm64
+
+const SLOT_SIZE = 8
+const TABLE_SYMBOL = "_GLOBAL_OFFSET_TABLE_"
+const TABLE_SECTION = ".got"
+const STV_HIDDEN = 2
+
+## What the operand S of a relocation of the processor stands for.
+export pure reference(machine: request.Machine, kind: Int) -> relocation.Reference {
+  match machine {
+    request.Amd64 => amd64.reference(kind)
+    request.Arm64 => arm64.reference(kind)
+  }
+}
+
+pure absolute_64(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => amd64.R_X86_64_64
+    request.Arm64 => arm64.R_AARCH64_ABS64
+  }
+}
+
+## The key of a symbol in plan.Resolution.slots. A local symbol and a global name never share one.
+export pure key(unit: object.Object, object_index: Int, symbol_index: Int) -> Str {
+  if symbol_index < unit.first_global { f"l:{object_index}:{symbol_index}" } else { f"g:{unit.symbols[symbol_index].name}" }
+}
+
+# A slot's symbol in the linker's object: a global is referred to by name and may be undefined and weak,
+# a local symbol is a symbol of the linker's object that points into the section of its own object.
+pure slot_symbol(unit: object.Object, object_index: Int, symbol_index: Int) -> object.Symbol {
+  let symbol = unit.symbols[symbol_index]
+  if symbol_index >= unit.first_global {
+    return object.Symbol(name: symbol.name, value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)
+  }
+  match symbol.place {
+    object.InSection(section) => {...symbol, visibility: 0, place: object.InObject(object_index, section)}
+    else => {...symbol, visibility: 0}
+  }
+}
+
+# The symbols that have a slot in order of first reference, and whether the table's address is needed.
+type Table = {slots: Map[Int], symbols: List[object.Symbol], base_needed: Bool}
+
+pure collect(objects: List[object.Object], machine: request.Machine) -> Table {
+  var table = Table(slots: {}, symbols: [], base_needed: false)
+  for object_index, unit in objects {
+    for section_index, entries in unit.relocations {
+      if unit.sections[section_index].flags.word_and(abi.SHF_ALLOC) == 0 { continue }
+      for entry in entries {
+        let meaning = reference(machine, entry.kind)
+        if meaning is relocation.GotBase or meaning is relocation.GotOffset { table.base_needed = true }
+        if !(meaning is relocation.Slot) { continue }
+        let name = key(unit, object_index, entry.symbol)
+        if name in table.slots { continue }
+        table.slots[name] = table.symbols.len()
+        table.symbols += [slot_symbol(unit, object_index, entry.symbol)]
+      }
+    }
+  }
+  table
+}
+
+## The slot number of every symbol that has one.
+export pure slots(objects: List[object.Object], machine: request.Machine) -> Map[Int] {
+  collect(objects, machine).slots
+}
+
+pure refers_to_table(objects: List[object.Object], sites: Map[plan.Site]) -> Bool {
+  if TABLE_SYMBOL in sites { return false }
+  for unit in objects {
+    for symbol in unit.symbols[unit.first_global..] {
+      if symbol.name == TABLE_SYMBOL and symbol.place is object.Undefined { return true }
+    }
+  }
+  false
+}
+
+## The table .got, and _GLOBAL_OFFSET_TABLE_ at its start when something refers to the table's address.
+## A table with no slot that is still needed has one reserved slot, so that the section exists.
+export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine) -> linker.Part {
+  let table = collect(objects, machine)
+  let named = refers_to_table(objects, sites)
+  if table.symbols.is_empty() and !table.base_needed and !named { return linker.Part(sections: [], symbols: [], relocations: []) }
+  let count = if table.symbols.is_empty() { 1 } else { table.symbols.len() }
+  let size = count * SLOT_SIZE
+  let section = object.Section(name: TABLE_SECTION, kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: SLOT_SIZE, entry_size: SLOT_SIZE, size: size, link: 0, info: 0, data: bytes.concat([b"\0\0\0\0\0\0\0\0" for _ in range(count)]))
+  let fills = [object.Relocation(offset: index * SLOT_SIZE, kind: absolute_64(machine), symbol: index, addend: 0) for index in range(table.symbols.len())]
+  var symbols = table.symbols
+  if TABLE_SYMBOL not in sites {
+    symbols += [object.Symbol(name: TABLE_SYMBOL, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: object.InSection(0))]
+  }
+  linker.Part(sections: [section], symbols: symbols, relocations: [fills])
+}
+
+## The address of the table. The linker's object is the last of the resolution's objects.
+export pure base(resolution: plan.Resolution, layout: plan.Layout) -> Result[Int, failure.LinkError] {
+  let owner = resolution.objects.len() - 1
+  let unit = resolution.objects[owner]
+  for index, section in unit.sections {
+    if unit.name != "<linker>" or section.name != TABLE_SECTION { continue }
+    let address = layout.addresses[owner][index]
+    if address == null { return Err(failure.unsupported("global offset table that is not loaded")) }
+    return Ok(address)
+  }
+  Err(failure.unsupported("relocation against the global offset table, which the output does not have"))
+}
+
+## The address of the slot of symbol symbol_index of object object_index.
+export pure slot_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
+  let unit = resolution.objects[object_index]
+  match resolution.slots.get(key(unit, object_index, symbol_index)) {
+    Ok(slot) => Ok(base(resolution, layout)? + slot * SLOT_SIZE)
+    Err(_) => Err(failure.unsupported(f"{unit.name}: global offset table slot for {unit.symbols[symbol_index].name}, which has none"))
+  }
+}
