@@ -121,8 +121,8 @@ pure refers_to_table(objects: List[object.Object], sites: Map[plan.Site]) -> Boo
   false
 }
 
-## The table .got, and _GLOBAL_OFFSET_TABLE_ at its start when something refers to the table's address.
-## A table with no slot that is still needed has one reserved slot, so that the section exists.
+## The table .got, and _GLOBAL_OFFSET_TABLE_ at its start when something refers to the table's address; on x86-64 its
+## place is the start of .got.plt. A table with no slot that is still needed has one reserved slot, so that the section exists.
 export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, dynamic: Bool = false) -> linker.Part {
   let table = collect(objects, machine, dynamic)
   let named = refers_to_table(objects, sites)
@@ -137,7 +137,8 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: r
   }
   var symbols = table.symbols
   if TABLE_SYMBOL not in sites {
-    symbols += [object.Symbol(name: TABLE_SYMBOL, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: object.InSection(0))]
+    let place = if machine == request.Amd64 and dynamic { object.ChunkStart(".got.plt") } else { object.ChunkStart(TABLE_SECTION) }
+    symbols += [object.Symbol(name: TABLE_SYMBOL, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: place)]
   }
   linker.Part(sections: [section], symbols: symbols, relocations: [fills])
 }
