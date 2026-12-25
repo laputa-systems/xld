@@ -641,6 +641,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     pie: kind == request.Pie,
     debug: kind == request.Pie,
     spare: wanted.spare_dynamic_tags,
+    arrays: dynsec.array_sections(objects),
   )
   let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites)?
   extras += [dynamic]
