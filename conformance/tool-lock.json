@@ -1,22 +1,89 @@
 {
   "schema": 1,
-  "status": "B0 partial: darwin-arm64 development host only; no oracle evidence may be recorded until every pending and mismatched entry is resolved",
-  "host": {"os": "Darwin", "arch": "arm64"},
-  "pinned": [
-    {"name": "xsht", "version": "0.0.1", "build_commit": "0701d5d272ffaedbedeb900d9094f2d869aa4d1f", "sha256": "3311a4e0f7950ee780f476693a8efdad1e377cae4f98909640387b357e054bff"},
-    {"name": "xsh", "source_commit": "375bafb2724aec366a0239b931fe727b291d627f", "sha256": "42094ba402dd78063cf935ff50e3e2e02f613c70363d51d74a03c48f66e7840b", "note": "local release build at the sources.lock.json commit"},
-    {"name": "mold", "version": "3.1.0", "build_commit": "546452484976e727f83d326bd576ef500108c30e", "sha256": "a9f5b11450dc11abbe408d8392b6ea9de78d5ec031cda66307b9521bf1bdeb10", "note": "fork build descended from the donor commit; usable as darwin host reference only, not the donor revision"}
-  ],
-  "mismatched": [
-    {"name": "xsht", "expected": "xsh/xsht pair built from sources.lock.json xsh commit", "found": "xsht build 0701d5d is not the same commit as the xsh pin 375bafb; owner must choose which commit is the pair pin"}
-  ],
+  "status": "B0 partial: tool pins recorded for darwin-arm64 and linux-amd64 (Alpine); donor build, sysroots and upstream test manifest still pending, so no oracle evidence yet",
+  "hosts": {
+    "darwin-arm64": {
+      "pinned": [
+        {
+          "name": "xsht",
+          "version": "0.0.1",
+          "build_commit": "0701d5d272ffaedbedeb900d9094f2d869aa4d1f",
+          "sha256": "3311a4e0f7950ee780f476693a8efdad1e377cae4f98909640387b357e054bff"
+        },
+        {
+          "name": "xsh",
+          "source_commit": "375bafb2724aec366a0239b931fe727b291d627f",
+          "sha256": "42094ba402dd78063cf935ff50e3e2e02f613c70363d51d74a03c48f66e7840b"
+        },
+        {
+          "name": "mold",
+          "version": "3.1.0",
+          "build_commit": "546452484976e727f83d326bd576ef500108c30e",
+          "sha256": "a9f5b11450dc11abbe408d8392b6ea9de78d5ec031cda66307b9521bf1bdeb10",
+          "note": "fork build descended from the donor commit; not the donor revision"
+        }
+      ]
+    },
+    "linux-amd64-alpine": {
+      "kernel": "7.3.9",
+      "pinned": [
+        {
+          "name": "mold",
+          "version": "3.1.0",
+          "build_commit": "546452484976e727f83d326bd576ef500108c30e",
+          "sha256": "7085d8feebf8ab83b66d47627dfb9c16f3f09fa70f8391c5e86c9bbc4289a4a9",
+          "note": "fork build descended from the donor commit; not the donor revision"
+        },
+        {
+          "name": "ld.lld",
+          "version": "23.1.7",
+          "sha256": "47d5c268f4626c7021ab4fa422b35bc81fda9ddbb6825345656dc516c51ce2d5"
+        },
+        {
+          "name": "ld",
+          "version": "GNU ld 2.45.1",
+          "sha256": "01523bdc496cafab2f4103d7f0b8adfafb6fb3f808f749d20a041b54029c3313"
+        },
+        {
+          "name": "readelf",
+          "version": "GNU 2.45.1",
+          "sha256": "e44a9816df458cbc8681d67a447bc5842f45ba8989a54e89f111f719becb8da0"
+        },
+        {
+          "name": "llvm-readobj",
+          "version": "23.1.7",
+          "sha256": "036adcc0fa5704142dff26aca75ebccead4e9e02aed2ec4657f428ece744bc51"
+        },
+        {
+          "name": "clang",
+          "version": "23.1.7",
+          "sha256": "29ba5a01920563bbad5316535632cd41641e10c5c356c2c938c3b9d0fe9af4e0"
+        },
+        {
+          "name": "gcc",
+          "version": "15.2.0",
+          "sha256": "62547cb8152392a089bccda18cd7e152680e06e595add701129372afab5a5f53"
+        },
+        {
+          "name": "as",
+          "version": "GNU 2.45.1",
+          "sha256": "265580ed4764cf70606030d6e0df74f029e3184b7261fe5a21007f5a93f791ab"
+        }
+      ],
+      "absent": [
+        "xsh",
+        "xsht",
+        "cargo"
+      ],
+      "host": "threadripper",
+      "role": "Linux host for all Linux progress"
+    }
+  },
   "pending": [
-    "mold 3.1.0 donor build at 8293c8b8f50c0fddb35cfb02ec1af445732841c0 (Linux)",
-    "lld exact version and sha256",
-    "GNU ld exact version and sha256",
-    "readelf / llvm-readobj",
-    "compiler and assembler for ELF targets (host clang targets Mach-O)",
+    "xsh/xsht pair for the xsh pin (darwin xsht 0701d5d does not match xsh 375bafb; pair build in progress) and a Linux pair",
+    "mold 3.1.0 donor build at 8293c8b8f50c0fddb35cfb02ec1af445732841c0",
     "musl and crabc sysroot manifests",
+    "arm64 Linux host",
     "psABI references and upstream mold test manifest"
   ]
 }
