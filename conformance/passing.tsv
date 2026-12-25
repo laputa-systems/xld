@@ -2,6 +2,9 @@
 donor/cmdline	aarch64	native
 donor/defsym-error	aarch64	native
 donor/nostdlib	aarch64	native
+donor/relocatable-archive	aarch64	native
+donor/relocatable-link-order	aarch64	native
+donor/relocatable-mergeable-sections	aarch64	native
 donor/response-file-nul	aarch64	native
 ladder/01-exit	aarch64	native
 ladder/01-exit	x86_64	emulated
@@ -54,6 +57,8 @@ ladder/25-debug	aarch64	native
 ladder/25-debug	x86_64	emulated
 ladder/26-eh-frame	aarch64	native
 ladder/26-eh-frame	x86_64	emulated
+ladder/27-relocatable	aarch64	native
+ladder/27-relocatable	x86_64	emulated
 ladder/29-response-file	aarch64	native
 ladder/29-response-file	x86_64	emulated
 ladder/30-build-id	aarch64	native
