@@ -68,8 +68,21 @@ pure contract_parse(unit: Candidate, limits: request.Limits) -> Result[contract.
   elf_object.parse(unit.label, unit.data, limits)
 }
 
+# The command line as a live file: it refers to `referenced` and defines `defined`, so that members pull for the one and
+# stay out for the other. It is never one of the chosen files.
+pure command_line(referenced: List[Str], defined: List[Str]) -> contract.Object {
+  var symbols = [contract.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: contract.Undefined) for name in referenced]
+  symbols += [contract.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: contract.Absolute) for name in defined]
+  contract.Object(name: "<command line>", machine: request.Amd64, sections: [], symbols: symbols, first_global: 0, relocations: [])
+}
+
 ## Returns the objects the link uses, in command-line order, each archive member named `archive(member)`.
 export pure select(sources: List[Source], limits: request.Limits) -> Result[List[contract.Object], failure.LinkError] {
+  select_with(sources, [], [], limits)
+}
+
+## Like `select`, for a command line that refers to the names `referenced` (`-u`) and defines the names `defined` (`--defsym`).
+export pure select_with(sources: List[Source], referenced: List[Str], defined: List[Str], limits: request.Limits) -> Result[List[contract.Object], failure.LinkError] {
   var units: List[Candidate] = []
   var providers: Map[List[Int]] = {}
   var parsed: Map[contract.Object] = {}
@@ -120,9 +133,15 @@ export pure select(sources: List[Source], limits: request.Limits) -> Result[List
   var claims: Map[Int] = {}
   var queue: List[Int] = []
   var selected: Map[Bool] = {}
+  var command = -1
+  if !referenced.is_empty() or !defined.is_empty() {
+    command = units.len()
+    units += [Candidate(label: "<command line>", data: b"", live: true)]
+    parsed[f"{command}"] = command_line(referenced, defined)
+  }
   for at in range(units.len()) {
     if !units[at].live { continue }
-    let found = contract_parse(units[at], limits)?
+    let found = object_of(units, parsed, at, limits)?
     parsed[f"{at}"] = found
     selected[f"{at}"] = true
     queue += [at]
@@ -163,7 +182,7 @@ export pure select(sources: List[Source], limits: request.Limits) -> Result[List
   }
   var chosen: List[contract.Object] = []
   for at in range(units.len()) {
-    if f"{at}" in selected { chosen += [object_of(units, parsed, at, limits)?] }
+    if at != command and f"{at}" in selected { chosen += [object_of(units, parsed, at, limits)?] }
   }
   Ok(chosen)
 }

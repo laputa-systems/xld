@@ -1,0 +1,170 @@
+use src.contracts.abi
+use src.contracts.failure
+use src.contracts.object
+use src.contracts.request
+use src.elf.object as reader
+use src.emit.relocatable
+
+const EXEC_ALLOC = 6
+const R_PC32 = 2
+const COMMON_INDEX = 65522
+
+pure section(name: Str, kind: Int, flags: Int, align: Int, data: Bytes) -> object.Section {
+  object.Section(name: name, kind: kind, flags: flags, align: align, entry_size: 0, size: data.len(), link: 0, info: 0, data: data)
+}
+
+pure null_section() -> object.Section {
+  section("", abi.SHT_NULL, 0, 1, b"")
+}
+
+pure symbol(name: Str, bind: Int, kind: Int, value: Int, size: Int, place: object.Place) -> object.Symbol {
+  object.Symbol(name: name, value: value, size: size, bind: bind, kind: kind, visibility: 0, place: place)
+}
+
+pure nothing() -> object.Symbol {
+  symbol("", abi.STB_LOCAL, 0, 0, 0, object.Undefined)
+}
+
+pure unit(name: Str, sections: List[object.Section], symbols: List[object.Symbol], first_global: Int, relocations: List[List[object.Relocation]], groups: List[object.Group]) -> object.Object {
+  object.Object(name: name, machine: request.Amd64, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations, groups: groups)
+}
+
+pure combined(units: List[object.Object]) -> Result[object.Object, failure.LinkError] {
+  let written = relocatable.combine(units, request.Amd64, request.Limits())?
+  reader.parse("out.o", written, request.Limits())
+}
+
+enum Outcome { Accepted, Unsupported, Duplicate, Other }
+
+pure outcome(units: List[object.Object]) -> Outcome {
+  match relocatable.combine(units, request.Amd64, request.Limits()) {
+    Ok(_) => Accepted
+    Err(failure.LinkError.Unsupported {..}) => Unsupported
+    Err(failure.LinkError.Duplicate {..}) => Duplicate
+    Err(_) => Other
+  }
+}
+
+# Sections: 1 .text (16 bytes at 16), 2 .data (8 bytes at 8). Symbols: the section symbol of .data, `entry` in .text, `shared` common
+# (8 bytes at 8), `elsewhere` undefined. A call in .text names `elsewhere`, a data reference names the section symbol.
+pure first() -> object.Object {
+  unit("a.o", [null_section(), section(".text", abi.SHT_PROGBITS, EXEC_ALLOC, 16, b"\x90".repeat(16)?), section(".data", abi.SHT_PROGBITS, 3, 8, b"\x01".repeat(8)?)], [
+    nothing(),
+    symbol("", abi.STB_LOCAL, abi.STT_SECTION, 0, 0, object.InSection(2)),
+    symbol("entry", abi.STB_GLOBAL, 2, 0, 16, object.InSection(1)),
+    symbol("shared", abi.STB_GLOBAL, 1, 8, 8, object.Common),
+    symbol("elsewhere", abi.STB_GLOBAL, 0, 0, 0, object.Undefined),
+  ], 2, [[], [object.Relocation(offset: 1, kind: R_PC32, symbol: 4, addend: -4), object.Relocation(offset: 8, kind: R_PC32, symbol: 1, addend: 2)], []], [])
+}
+
+# The same sections with other sizes. `elsewhere` is defined in .text after 4 bytes, and `shared` is a larger common symbol.
+pure second() -> object.Object {
+  unit("b.o", [null_section(), section(".text", abi.SHT_PROGBITS, EXEC_ALLOC, 4, b"\xcc".repeat(8)?), section(".data", abi.SHT_PROGBITS, 3, 8, b"\x02".repeat(24)?)], [
+    nothing(),
+    symbol("", abi.STB_LOCAL, abi.STT_SECTION, 0, 0, object.InSection(2)),
+    symbol("buffer", abi.STB_LOCAL, 1, 8, 4, object.InSection(2)),
+    symbol("elsewhere", abi.STB_GLOBAL, 2, 4, 4, object.InSection(1)),
+    symbol("shared", abi.STB_GLOBAL, 1, 16, 16, object.Common),
+  ], 3, [[], [object.Relocation(offset: 0, kind: R_PC32, symbol: 1, addend: 4), object.Relocation(offset: 4, kind: R_PC32, symbol: 2, addend: 0)], []], [])
+}
+
+pure find(unit: object.Object, name: Str) -> Int {
+  for index, section in unit.sections {
+    if section.name == name { return index }
+  }
+  -1
+}
+
+pure named(unit: object.Object, name: Str) -> object.Symbol {
+  for symbol in unit.symbols {
+    if symbol.name == name { return symbol }
+  }
+  nothing()
+}
+
+test concatenates_sections_at_their_alignment {
+  let out = combined([first(), second()])?
+  let text = out.sections[find(out, ".text")]
+  assert text.size == 24
+  assert text.align == 16
+  assert text.data == bytes.concat([b"\x90".repeat(16)?, b"\xcc".repeat(8)?])
+  let data = out.sections[find(out, ".data")]
+  assert data.size == 32
+  assert data.data == bytes.concat([b"\x01".repeat(8)?, b"\x02".repeat(24)?])
+}
+
+test keeps_relocations_and_adjusts_section_symbol_addends {
+  let out = combined([first(), second()])?
+  let text = find(out, ".text")
+  let data = find(out, ".data")
+  # Output symbols: 0 null, 1 .text, 2 .data, then buffer, then entry, shared, elsewhere.
+  assert out.symbols[2].kind == abi.STT_SECTION
+  assert out.symbols[2].place == object.InSection(data)
+  assert out.first_global == 4
+  assert out.symbols[4].name == "entry"
+  let calls = out.relocations[text]
+  assert calls.len() == 4
+  assert calls[0] == object.Relocation(offset: 1, kind: R_PC32, symbol: 6, addend: -4)
+  assert calls[1] == object.Relocation(offset: 8, kind: R_PC32, symbol: 2, addend: 2)
+  # b.o's .text starts at 16 and its .data at 8, so section symbol addends grow by 8; `buffer` moves in the symbol table.
+  assert calls[2] == object.Relocation(offset: 16, kind: R_PC32, symbol: 2, addend: 12)
+  assert calls[3] == object.Relocation(offset: 20, kind: R_PC32, symbol: 3, addend: 0)
+}
+
+test resolves_names_across_objects {
+  let out = combined([first(), second()])?
+  let text = find(out, ".text")
+  let buffer = named(out, "buffer")
+  assert buffer.bind == abi.STB_LOCAL
+  assert buffer.value == 16
+  assert buffer.place == object.InSection(find(out, ".data"))
+  let defined = named(out, "elsewhere")
+  assert defined.place == object.InSection(text)
+  assert defined.value == 20
+  assert defined.bind == abi.STB_GLOBAL
+}
+
+test common_symbols_stay_common_with_the_largest_size_and_alignment {
+  let out = combined([first(), second()])?
+  let shared = named(out, "shared")
+  assert shared.place is object.Common
+  assert shared.size == 16
+  assert shared.value == 16
+}
+
+test the_same_objects_give_the_same_bytes {
+  let one = relocatable.combine([first(), second()], request.Amd64, request.Limits())?
+  let two = relocatable.combine([first(), second()], request.Amd64, request.Limits())?
+  assert one == two
+}
+
+# Sections: 1 .text.f in a group named by the weak `f`, 2 the group.
+pure grouped(name: Str, dropped_reference: Bool) -> object.Object {
+  let text = object.Section(name: ".text.f", kind: abi.SHT_PROGBITS, flags: EXEC_ALLOC + abi.SHF_GROUP, align: 1, entry_size: 0, size: 4, link: 0, info: 0, data: b"\xc3\xc3\xc3\xc3")
+  let group = object.Section(name: ".group", kind: abi.SHT_GROUP, flags: 0, align: 4, entry_size: 4, size: 8, link: 0, info: 2, data: b"\x01\0\0\0\x01\0\0\0")
+  let data = section(".data", abi.SHT_PROGBITS, 3, 8, b"\0".repeat(8)?)
+  let reference = if dropped_reference { [object.Relocation(offset: 0, kind: 1, symbol: 1, addend: 0)] } else { [] }
+  unit(name, [null_section(), text, group, data], [
+    nothing(),
+    symbol("", abi.STB_LOCAL, abi.STT_SECTION, 0, 0, object.InSection(1)),
+    symbol("f", abi.STB_WEAK, 2, 0, 4, object.InSection(1)),
+  ], 2, [[], [], [], reference], [object.Group(signature: "f", comdat: true, members: [1])])
+}
+
+test keeps_one_comdat_group_per_signature {
+  let out = combined([grouped("a.o", false), grouped("b.o", false)])?
+  assert out.groups == [object.Group(signature: "f", comdat: true, members: [find(out, ".text.f")])]
+  assert out.sections[find(out, ".text.f")].flags.word_and(abi.SHF_GROUP) != 0
+  assert named(out, "f").place == object.InSection(find(out, ".text.f"))
+  # The null section, .text.f, .data, .group, .symtab, .strtab and .shstrtab.
+  assert out.sections.len() == 7
+}
+
+test a_relocation_against_a_dropped_group_is_refused_by_name {
+  assert outcome([grouped("a.o", false), grouped("b.o", true)]) == Unsupported
+  assert outcome([grouped("a.o", true), grouped("b.o", false)]) == Accepted
+}
+
+test two_strong_definitions_are_refused {
+  assert outcome([first(), first()]) == Duplicate
+}

@@ -10,6 +10,7 @@ use src.contracts.relocation
 use src.contracts.request
 use src.reloc.amd64
 use src.reloc.arm64
+use src.reloc.tls
 
 const SLOT_SIZE = 8
 const TABLE_SYMBOL = "_GLOBAL_OFFSET_TABLE_"
@@ -24,16 +25,22 @@ export pure reference(machine: request.Machine, kind: Int) -> relocation.Referen
   }
 }
 
-pure absolute_64(machine: request.Machine) -> Int {
+# The relocation that fills a slot: the symbol's address, or for a thread-pointer slot its offset from the thread pointer.
+pure fill_kind(machine: request.Machine, meaning: relocation.Reference) -> Int {
   match machine {
-    request.Amd64 => amd64.R_X86_64_64
-    request.Arm64 => arm64.R_AARCH64_ABS64
+    request.Amd64 => if meaning is relocation.TpSlot { amd64.R_X86_64_TPOFF64 } else { amd64.R_X86_64_64 }
+    request.Arm64 => if meaning is relocation.TpSlot { arm64.R_AARCH64_TLS_TPREL64 } else { arm64.R_AARCH64_ABS64 }
   }
 }
 
 ## The key of a symbol in plan.Resolution.slots. A local symbol and a global name never share one.
 export pure key(unit: object.Object, object_index: Int, symbol_index: Int) -> Str {
   if symbol_index < unit.first_global { f"l:{object_index}:{symbol_index}" } else { f"g:{unit.symbols[symbol_index].name}" }
+}
+
+## The key of a symbol's thread-pointer slot, which a symbol may have besides its slot for the address.
+export pure tp_key(unit: object.Object, object_index: Int, symbol_index: Int) -> Str {
+  f"t:{key(unit, object_index, symbol_index)}"
 }
 
 # A slot's symbol in the linker's object: a global is referred to by name and may be undefined and weak,
@@ -50,21 +57,24 @@ pure slot_symbol(unit: object.Object, object_index: Int, symbol_index: Int) -> o
 }
 
 # The symbols that have a slot in order of first reference, and whether the table's address is needed.
-type Table = {slots: Map[Int], symbols: List[object.Symbol], base_needed: Bool}
+type Table = {slots: Map[Int], symbols: List[object.Symbol], fills: List[Int], base_needed: Bool}
 
 pure collect(objects: List[object.Object], machine: request.Machine) -> Table {
-  var table = Table(slots: {}, symbols: [], base_needed: false)
+  var table = Table(slots: {}, symbols: [], fills: [], base_needed: false)
   for object_index, unit in objects {
     for section_index, entries in unit.relocations {
       if unit.sections[section_index].flags.word_and(abi.SHF_ALLOC) == 0 { continue }
       for entry in entries {
         let meaning = reference(machine, entry.kind)
         if meaning is relocation.GotBase or meaning is relocation.GotOffset { table.base_needed = true }
-        if !(meaning is relocation.Slot) { continue }
-        let name = key(unit, object_index, entry.symbol)
+        if !(meaning is relocation.Slot or meaning is relocation.TpSlot) { continue }
+        # A load that is rewritten to an immediate move never reads the slot.
+        if tls.rewrites(machine, unit.sections[section_index].data, entry) { continue }
+        let name = if meaning is relocation.TpSlot { tp_key(unit, object_index, entry.symbol) } else { key(unit, object_index, entry.symbol) }
         if name in table.slots { continue }
         table.slots[name] = table.symbols.len()
         table.symbols += [slot_symbol(unit, object_index, entry.symbol)]
+        table.fills += [fill_kind(machine, meaning)]
       }
     }
   }
@@ -95,7 +105,7 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: r
   let count = if table.symbols.is_empty() { 1 } else { table.symbols.len() }
   let size = count * SLOT_SIZE
   let section = object.Section(name: TABLE_SECTION, kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: SLOT_SIZE, entry_size: SLOT_SIZE, size: size, link: 0, info: 0, data: bytes.concat([b"\0\0\0\0\0\0\0\0" for _ in range(count)]))
-  let fills = [object.Relocation(offset: index * SLOT_SIZE, kind: absolute_64(machine), symbol: index, addend: 0) for index in range(table.symbols.len())]
+  let fills = [object.Relocation(offset: index * SLOT_SIZE, kind: table.fills[index], symbol: index, addend: 0) for index in range(table.symbols.len())]
   var symbols = table.symbols
   if TABLE_SYMBOL not in sites {
     symbols += [object.Symbol(name: TABLE_SYMBOL, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: object.InSection(0))]
@@ -116,11 +126,21 @@ export pure base(resolution: plan.Resolution, layout: plan.Layout) -> Result[Int
   Err(failure.unsupported("relocation against the global offset table, which the output does not have"))
 }
 
+pure address_of(resolution: plan.Resolution, layout: plan.Layout, unit: object.Object, name: Str, symbol_name: Str) -> Result[Int, failure.LinkError] {
+  match resolution.slots.get(name) {
+    Ok(slot) => Ok(base(resolution, layout)? + slot * SLOT_SIZE)
+    Err(_) => Err(failure.unsupported(f"{unit.name}: global offset table slot for {symbol_name}, which has none"))
+  }
+}
+
 ## The address of the slot of symbol symbol_index of object object_index.
 export pure slot_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[object_index]
-  match resolution.slots.get(key(unit, object_index, symbol_index)) {
-    Ok(slot) => Ok(base(resolution, layout)? + slot * SLOT_SIZE)
-    Err(_) => Err(failure.unsupported(f"{unit.name}: global offset table slot for {unit.symbols[symbol_index].name}, which has none"))
-  }
+  address_of(resolution, layout, unit, key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
+}
+
+## The address of the thread-pointer slot of symbol symbol_index of object object_index.
+export pure tp_slot_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
+  let unit = resolution.objects[object_index]
+  address_of(resolution, layout, unit, tp_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
 }

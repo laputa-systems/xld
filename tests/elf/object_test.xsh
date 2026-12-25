@@ -163,12 +163,44 @@ test a_section_name_that_is_not_utf8_is_read {
   assert names.encode(unit.sections[1].name) == b".te\x80xt"
 }
 
+# An SHF_COMPRESSED section's contents: the compression header (type, size, alignment) and the stream.
+pure compressed(kind: Int, size: Int, align: Int, deflated: Bytes) -> Bytes {
+  bytes.concat([build.le(kind, 4), build.le(0, 4), build.le(size, 8), build.le(align, 8), deflated])
+}
+
+# zlib stream of "hello stored" in a stored block.
+const HELLO = b"\x78\x01\x01\x0c\x00\xf3\xff\x68\x65\x6c\x6c\x6f\x20\x73\x74\x6f\x72\x65\x64\x1e\xd5\x04\xc6"
+
+test expands_a_compressed_section {
+  let spec = build.sample_spec(false)
+  let packed = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, align: 8, data: compressed(1, 12, 4, HELLO))
+  let unit = parse(build.file(replaced(spec, 2, packed)))?
+  assert unit.sections[3].data == b"hello stored"
+  assert unit.sections[3].size == 12
+  assert unit.sections[3].align == 4
+  assert unit.sections[3].flags == 0
+}
+
+test refuses_compressed_section_defects {
+  let spec = build.sample_spec(false)
+  let wrong_size = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(1, 11, 1, HELLO))
+  assert refuses(build.file(replaced(spec, 2, wrong_size)), "truncated or too long")
+  let huge = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(1, 1000000000, 1, HELLO))
+  assert refuses(build.file(replaced(spec, 2, huge)), "claims 1000000000 bytes")
+  let unknown = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(7, 12, 1, HELLO))
+  assert refuses(build.file(replaced(spec, 2, unknown)), "compression type 7")
+  let short = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: b"x")
+  assert refuses(build.file(replaced(spec, 2, short)), "lies outside its data")
+  let loaded = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED + abi.SHF_ALLOC, data: compressed(1, 12, 1, HELLO))
+  assert refuses(build.file(replaced(spec, 2, loaded)), "is compressed and is not a plain section")
+}
+
 test refuses_what_it_cannot_read_by_name {
   let spec = build.sample_spec(false)
   let rel = build.Section(name: b".rel.text", kind: abi.SHT_REL, align: 8, entry_size: 16, link: 5, info: 1)
   assert refusal(build.file(replaced(spec, 1, rel))) == "unsupported: t.o: relocations without addends"
-  let packed = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: b"x")
-  assert refusal(build.file(replaced(spec, 2, packed))) == "unsupported: t.o: compressed section .debug"
+  let zstd = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(2, 4, 1, b"x"))
+  assert refusal(build.file(replaced(spec, 2, zstd))) == "unsupported: t.o: zstd compressed section .debug"
   assert refusal(build.file({...spec, machine: 3})) == "unsupported: t.o: machine 3"
 }
 
