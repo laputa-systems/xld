@@ -1,25 +1,26 @@
 # unit	extended regular expression, matched against "CASE_NAME OPTIONS"; the first match owns the donor case
+pack-non-utf8	^(non-utf8|symbol-name-bytes)
 pack-relocatable	^relocatable|^exception-multiple-ehframe|^defsym-relocatable|^gnu-linkonce|^mergeable-local|^many-input-sections2|^linker-script-relocatable|^common-merge|note-property
 pack-emit-relocs	emit-relocs
 pack-gdb-index	gdb-index|^compact-debug
 pack-separate-debug	^separate-debug
 pack-debug-sections	^compress-debug|^debug-macro|^sort-debug|^strip-debug|^crel
 pack-icf	^icf
-pack-scripts	^linker-script|^sysroot|^section-start|^ttext|^oformat|^version-script-embedded|^library|^empty-file|^symbol-name-bytes|^non-utf8
-pack-section-order	^section-(order|align)|^shuffle|^reverse|^image-base|^physical-image|^many-output|^spare-program|^rosegment|^text-startup|^program-header|^synthetic-symbols|^unknown-section|^section-attributes|^rodata-name|^discard-section
+pack-scripts	^(linker-script(-defsym|-error|-group-as-needed|-provide|-provide-error|-whitespace)?|sysroot(-linker-script)?|library)([[:space:]]|$)
+pack-section-order	^section-(order|align|start)|^shuffle|^reverse|^image-base|^physical-image|^many-output|^spare-program|^rosegment|^text-startup|^program-header|^synthetic-symbols|^unknown-section|^section-attributes|^rodata-name|^discard-section|^ttext|^oformat
 pack-files	^(repro|chroot|dependency-file|directory|response-file|io-error|stdout|no-mmap|color|help|version |version$|cmdline|option-without|single-dash|no-quick|package-metadata|build-id|empty-input)
 pack-map	^(print-|trace|symbol-rank)
 pack-diagnostics	^(demangle|duplicate-error|missing-error|comdat-odr|warn-|no-warnings|fatal-warnings|error-|unresolved|noinhibit|gnu-warning|hidden-undef|require-defined|defsym-(error|missing)|allow-multiple|issue646|no-allow-shlib|z-defs)
 pack-gc	^gc-|^gnu-retain|gc-sections
 pack-strip	^(strip|discard|retain|symtab|comment|z-sectionheader|zero-to-bss|exclude-libs)
-pack-version-scripts	^(version-script|invalid-version|no-undefined-version|long-symbol-name)
+pack-version-scripts	^(version-script|invalid-version|no-undefined-version|long-symbol-name|linker-script-version|linker-script4|empty-file)
 pack-symbol-versions	^(symbol-version|symver|versym|versioned|default-symver|empty-(version|default)|dso-undef-archive-version)
-pack-exports	^(dynamic-list|export|weak-export|bsymbolic|bno-symbolic|start-lib|visibility|protected|gnu-unique|z-start-stop|start-stop)
+pack-exports	^(dynamic-list|export|weak-export|bsymbolic|start-lib|visibility|protected|gnu-unique|z-start-stop|start-stop)
 pack-needed	^(as-needed|needed|no-needed|push-pop|dt-needed|soname|rpath|disable-new|audit|depaudit|auxiliary|filter|plt-dso|static-dso|init|interpose|initfirst|dynamic-linker|no-interp|link-order|z-(global|nodefaultlib|nodump|origin|interpose|rodynamic|stack-size))
 pack-tls	^tls|tls-
 pack-relr	^(pack-dyn|use-android|z-pack-relative|relacount|relative-vtables)|pack-dyn
 pack-hardening	^(relro|copyrel-(relro|norelro)|execstack|execute-only|omagic|nmagic|z-(now|cet|max-page|separate)|large-max|openbsd|gnu-property|textrel|glibc-2)|bti|gcs|pac-plt|cet|shstk|endbr
-pack-copyrel-plt	^(copyrel|nocopyreloc|canonical-plt|non-canonical|plt|func-addr|tail-call|relplt|global-offset|got-|gotpcrel|relax)|plt|gotpcrel
+pack-copyrel-plt	^(copyrel|nocopyreloc|canonical-plt|non-canonical|plt|func-addr|tail-call|relplt|global-offset|got-|gotpcrel|relax|bno-symbolic)|plt|gotpcrel
 pack-weak	weak-undef|^dso-undef|^abs-|^absolute|^stt-common|^mergeable-weak
 pack-thunks	thunk|large-text
 # Static-gate depends only on packs whose cases need no dynamic output; a pack with cases that link a

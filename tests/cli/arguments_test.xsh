@@ -355,7 +355,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--unique=x"],
     ["--allow-shlib-undefined"],
     ["--error-rwx-segments"],
-    ["-E"],
     ["--dynamic-list-data"],
     ["--exclude-libs=ALL"],
     ["-shared", "--filter=x"],

@@ -311,9 +311,8 @@ test what_no_unit_applies_yet_is_refused_by_name_when_linking {
     write(dir / "a.o", OBJECT)
     write_text(dir / "provide.ld", "INPUT(a.o)\nPROVIDE(x = 1);")
     match inputs.load(ask([request.File(f"{dir}/provide.ld")])) {
-      Ok(_) => assert false, "provide was read"
-      Err(failure.LinkError.Unsupported {feature: found, ..}) => assert found == "PROVIDE in a linker script"
-      Err(other) => assert false, other.message
+      Ok(items) => assert items.len() == 1
+      Err(problem) => assert false, problem.message
     }
     write_text(dir / "version.ld", "INPUT(a.o)\nVERSION { v { global: f; }; }")
     match inputs.load(ask([request.File(f"{dir}/version.ld")])) {

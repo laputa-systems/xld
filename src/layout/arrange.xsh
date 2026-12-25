@@ -8,6 +8,7 @@ use src.contracts.request
 use src.layout.initfini
 use src.layout.notes
 use src.layout.relro
+use src.layout.thunk_layout
 use src.linker.buildid
 use src.linker.ehframe
 use src.linker.property
@@ -175,6 +176,8 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let pie = relro.position_independent(kind)
   let base = if pie { 0 } else { IMAGE_BASE }
   var chunks = gather(resolution.objects, pie, bind_now)?
+  let thunked = thunk_layout.place(chunks, resolution, machine)?
+  chunks = thunked.chunks
   var ranks: List[Int] = [0]
   var template_align = 0
   var first_thread_local = -1
@@ -288,7 +291,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     segments += [plan.Segment(kind: abi.PT_GNU_RELRO, flags: abi.PF_R, offset: relro_offset, address: relro_start, file_size: offset - relro_offset, memory_size: memory_size, align: 1)]
   }
   segments += [plan.Segment(kind: abi.PT_GNU_STACK, flags: abi.PF_R + abi.PF_W, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 16)]
-  Ok(plan.Layout(chunks: chunks, segments: segments, addresses: addresses, file_size: offset, positions: positions))
+  Ok(plan.Layout(chunks: chunks, segments: segments, addresses: addresses, file_size: offset, positions: positions, thunks: thunk_layout.finish(thunked, chunks)?))
 }
 
 type Edges = {start: Int, end: Int}

@@ -147,6 +147,7 @@ export pure prepare(resolution: plan.Resolution, layout: plan.Layout, rules: sym
     addresses: layout.addresses,
     file_size: offset,
     positions: layout.positions,
+    thunks: layout.thunks,
   )
   let emitted = symbols.build_emitted(resolution, extended, false, rules)?
   let spots = spots_of(resolution, extended)

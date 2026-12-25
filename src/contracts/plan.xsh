@@ -30,7 +30,11 @@ export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int,
 ## One program header.
 export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}
 
+## A range extension thunk entry the linker owns inside an output chunk: its synthetic symbol, its chunk-relative
+## offset, final address and destination, and its instruction bytes.
+export type Thunk = {name: Str, chunk: Int, offset: Int, address: Int, target: Int, bytes: Bytes}
+
 ## The complete layout. addresses[object][section] is null for a section that is not in memory. positions[object][section]
 ## is the offset inside its output section of a section that is in the file but not in memory, such as debug information,
 ## and null for every other section.
-export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int, positions: List[List[Int?]] = []}
+export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int, positions: List[List[Int?]] = [], thunks: List[Thunk] = []}

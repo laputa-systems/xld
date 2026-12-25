@@ -213,15 +213,8 @@ export proc load_all(wanted: request.Request) -> Result[Loaded, failure.LinkErro
   Ok(Loaded(sources: walk.sources, provides: walk.found.provides, assignments: walk.found.assignments, versions: walk.found.versions, libraries: walk.libraries, opened: walk.opened))
 }
 
-## Reads every input in order, as `select.select` takes them. What no stage applies yet is refused by name.
+## Reads every input in order, as `select.select` takes them.
 export proc load(wanted: request.Request) -> Result[List[selection.Source], failure.LinkError] {
   let loaded = load_all(wanted)?
-  refuse_unapplied(loaded)?
   Ok(loaded.sources)
-}
-
-## Refuses by name what a script carries besides files and no stage applies yet: PROVIDE commands.
-export pure refuse_unapplied(loaded: Loaded) -> Result[Unit, failure.LinkError] {
-  if !loaded.provides.is_empty() { return Err(failure.unsupported("PROVIDE in a linker script")) }
-  Ok(())
 }

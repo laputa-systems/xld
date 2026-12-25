@@ -158,6 +158,9 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
     for name in names { kept[name] = true }
   }
   var locals: List[Entry] = []
+  for thunk in layout.thunks {
+    locals += [Entry(name: thunk.name, info: abi.STB_LOCAL * 16 + abi.STT_FUNC, shndx: thunk.chunk + 1, value: thunk.address, size: 0)]
+  }
   var globals: List[Entry] = []
   var undefined_seen: Map[Bool] = {}
   var local_position = [[-1 for _ in unit.symbols] for unit in resolution.objects]

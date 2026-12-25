@@ -28,6 +28,7 @@ use src.linker.ehframe
 use src.linker.got
 use src.linker.property
 use src.linker.versioning
+use src.linker.provides
 use src.report.dependencies as report_dependencies
 use src.report.mapfile as report_map
 use src.report.trace as report_trace
@@ -90,7 +91,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
-    Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: !wanted.filters.is_empty(), option: "--filter"),
@@ -189,7 +189,6 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var retained: List[Str]? = null
   if let path = wanted.retain_symbols_file { retained = read_retained(path)? }
   let loaded = inputs.load_all(wanted)?
-  inputs.refuse_unapplied(loaded)?
   let version_sources = version_files.read(wanted, loaded.versions)?
   let sources = loaded.sources
   if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
@@ -218,6 +217,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
+  let chosen_provides = provides.choose(loaded.provides, objects, effective)
+  let provided = provides.part(chosen_provides)
   var warnings: List[Str] = []
   let repeated = symbols.duplicates(objects)
   if !repeated.is_empty() and !effective.allow_multiple_definition {
@@ -271,7 +272,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, applied)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, applied, provided)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
@@ -281,9 +282,12 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
-  let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized}
+  var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized}
   let bind_now = effective.z_now ?? false
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
+  let provided_result = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
+  resolution = {...resolution, objects: provided_result.objects}
+  warnings += provided_result.warnings
   var gdb_index_bytes: Bytes? = null
   if effective.gdb_index {
     let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
