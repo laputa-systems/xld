@@ -67,7 +67,7 @@ export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int, header
     return Ok(Tail(data: b"", table_offset: 0, count: 0, names_index: 0, header_size: 0))
   }
   let count = 1 + layout.chunks.len() + (if symbols == null { 1 } else { 3 }) + (if gdb_index == null { 0 } else { 1 })
-  if count > MOST_SECTIONS { return Err(failure.unsupported(f"{count} output sections, more than {MOST_SECTIONS}")) }
+  if count > MOST_SECTIONS { return Err(failure.unsupported(f"too many output sections: {count}, more than {MOST_SECTIONS}")) }
   var names = [chunk.name for chunk in layout.chunks]
   if symbols != null { names += [".symtab", ".strtab"] }
   names += [".shstrtab"]

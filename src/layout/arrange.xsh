@@ -17,7 +17,6 @@ use src.linker.buildid
 use src.linker.ehframe
 use src.linker.property
 
-const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
 const PROGRAM_HEADER_SIZE = 56
 # The section flags an ordinary output section takes from its inputs: write, alloc, exec and TLS.
