@@ -1,5 +1,6 @@
 # unit	extended regular expression, matched against "CASE_NAME OPTIONS"; the first match owns the donor case
 pack-non-utf8	^(non-utf8|symbol-name-bytes)
+pack-copyrel-plt	^versioned-undef-other([[:space:]]|$)
 pack-relocatable	^relocatable|^exception-multiple-ehframe|^defsym-relocatable|^gnu-linkonce|^mergeable-local|^many-input-sections2|^linker-script-relocatable|^common-merge|note-property
 pack-emit-relocs	emit-relocs
 pack-gdb-index	gdb-index|^compact-debug
