@@ -9,6 +9,7 @@ use src.emit.image
 use src.io.files
 use src.layout.arrange
 use src.linker.assemble
+use src.linker.got
 use src.resolve.symbols
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
@@ -35,7 +36,8 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   for input in loaded { objects += [object.parse(input.name, input.data, wanted.limits)?] }
   let machine = machine_for(wanted, objects)?
   let inputs = symbols.resolve(objects)?
-  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine)])?
+  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine)])?
+  let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
   image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?)
 }

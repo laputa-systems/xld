@@ -6,6 +6,7 @@ use src.contracts.plan
 use src.contracts.relocation
 use src.contracts.request
 use src.layout.arrange
+use src.linker.got
 use src.reloc.amd64
 use src.reloc.arm64
 use src.resolve.symbols
@@ -24,6 +25,17 @@ pure encoded(machine: request.Machine, kind: Int, before: Bytes, operands: reloc
   }
 }
 
+# The operand S: the symbol's address, its slot's address, the table's, or the symbol's distance from the table.
+pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
+  let meaning = got.reference(resolution.objects[object_index].machine, entry.kind)
+  if meaning is relocation.GotBase { return got.base(resolution, layout) }
+  let site = symbols.definition(resolution, object_index, entry.symbol)?
+  if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
+  let target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
+  if meaning is relocation.GotOffset { return Ok(target - got.base(resolution, layout)?) }
+  Ok(target)
+}
+
 ## The final contents of a loaded input section that has file contents.
 export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int) -> Result[Bytes, failure.LinkError] {
   let unit = resolution.objects[object_index]
@@ -40,8 +52,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
     if width == 0 { continue }
     if entry.offset < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
     if entry.offset + width > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
-    let site = symbols.definition(resolution, object_index, entry.symbol)?
-    let target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
+    let target = operand(resolution, layout, object_index, entry)?
     let before = section.data.slice(entry.offset, length: width)
     match encoded(unit.machine, entry.kind, before, relocation.Operands(symbol: target, addend: entry.addend, place: base + entry.offset)) {
       Ok(field) => { parts += [section.data.slice(cursor, length: entry.offset - cursor), field] }
