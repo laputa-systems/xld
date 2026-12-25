@@ -289,12 +289,14 @@ test machine_selects_the_processor {
 test a_plain_static_link_is_let_through {
   assert refused_option(["-m", "elf_x86_64", "-static", "-o", "out", "a.o"]) == ""
   assert refused_option(["a.o"]) == ""
+  assert refused_option(["-r", "-o", "out.o", "a.o"]) == ""
+  assert refused_option(["-r", "--wrap=x", "a.o"]) == "--wrap"
   assert refused_option(["-static", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
 }
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
-    ["-pie"], ["-static", "-pie"], ["-shared"], ["-r"], ["-I", "x"], ["-soname", "x"], ["-rpath", "x"], ["--disable-new-dtags"],
+    ["-pie"], ["-static", "-pie"], ["-shared"], ["-I", "x"], ["-soname", "x"], ["-rpath", "x"], ["--disable-new-dtags"],
     ["--build-id"], ["--build-id=none", "--build-id=uuid"], ["-S"], ["-x"], ["--retain-symbols-file=f"], ["-q"], ["--discard-none"],
     ["--relocatable-merge-sections"], ["--gc-sections"], ["--print-gc-sections"], ["--icf=all"], ["--print-icf-sections"],
     ["--ignore-data-address-equality"], ["--init=x"], ["--fini=x"], ["-u", "x"], ["--undefined-glob=x"], ["--require-defined=x"],
