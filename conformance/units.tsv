@@ -1,7 +1,7 @@
 # unit	worker	needs	state	owns (+ is shared with other units)	check
 judge	coordinator	-	landed	dev/,conformance/	make controls
 skeleton	coordinator	judge	landed	src/link.xsh	sh dev/cases.sh ladder/01-exit ladder/02-call ladder/03-data ladder/04-bss
-options	strong	skeleton	pending	src/cli/,+src/contracts/,+src/link.xsh,+src/io/,+tests/	xsht test tests/cli
+options	strong	skeleton	landed	src/cli/,+src/contracts/,+src/link.xsh,+src/io/,+tests/	xsht test tests/cli
 inputs	strong	archive-reader	pending	+src/,+tests/	sh dev/cases.sh ladder/13-archive ladder/14-library-search ladder/15-groups
 archive-reader	cheap	skeleton	landed	src/archive/,tests/archive/	xsht test tests/archive
 reloc-amd64	cheap	skeleton	landed	src/reloc/amd64.xsh,tests/reloc/amd64_test.xsh	xsh dev/vectors.xsh -- x86_64

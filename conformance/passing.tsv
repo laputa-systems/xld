@@ -1,4 +1,6 @@
 # id	machine	mode
+donor/cmdline	aarch64	native
+donor/defsym-error	aarch64	native
 donor/nostdlib	aarch64	native
 ladder/01-exit	aarch64	native
 ladder/01-exit	x86_64	emulated
@@ -16,6 +18,8 @@ ladder/07-duplicate	x86_64	emulated
 ladder/08-overflow	x86_64	emulated
 ladder/09-malformed	aarch64	native
 ladder/09-malformed	x86_64	emulated
+ladder/10-entry	aarch64	native
+ladder/10-entry	x86_64	emulated
 ladder/11-sections	aarch64	native
 ladder/11-sections	x86_64	emulated
 ladder/12-relocations	aarch64	native
