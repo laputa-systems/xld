@@ -645,7 +645,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     if name not in sites and name not in extra_map and name not in imports { imports += [name] }
   }
   var exports: List[Export] = []
-  if kind == request.Shared or (kind == request.Pie and wanted.export_dynamic) {
+  if kind == request.Shared or kind == request.Pie {
     exports = exports_of(objects, sites, wanted, applied, kind)
     var seen: Map[Bool] = {}
     for item in exports { seen[item.name] = true }
