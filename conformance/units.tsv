@@ -5,7 +5,7 @@ options	strong	skeleton	pending	src/cli/,+src/contracts/,+src/link.xsh,+src/io/,
 inputs	strong	options,archive-reader	pending	+src/,+tests/	sh dev/cases.sh ladder/13-archive ladder/14-library-search ladder/15-groups
 archive-reader	cheap	skeleton	landed	src/archive/,tests/archive/	xsht test tests/archive
 reloc-amd64	cheap	skeleton	landed	src/reloc/amd64.xsh,tests/reloc/amd64_test.xsh	xsh dev/vectors.xsh -- x86_64
-reloc-arm64	strong	skeleton	pending	src/reloc/arm64.xsh,tests/reloc/arm64_test.xsh	xsh dev/vectors.xsh -- aarch64
+reloc-arm64	strong	skeleton	landed	src/reloc/arm64.xsh,tests/reloc/arm64_test.xsh	xsh dev/vectors.xsh -- aarch64
 reader	strong	skeleton	pending	src/elf/,tests/elf/,+src/contracts/,+src/link.xsh	xsht test tests/elf
 comdat	cheap	reader	pending	+src/,+tests/	sh dev/cases.sh ladder/17-comdat
 symtab	strong	skeleton	pending	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
