@@ -612,6 +612,7 @@ pure build_plt(names: List[Str], machine: request.Machine) -> linker.Part {
   let size = pltcode.HEADER_SIZE + names.len() * pltcode.ENTRY_SIZE
   var symbols: List[object.Symbol] = []
   for index, name in names {
+    symbols += [object.Symbol(name: f"{name}$plt", value: pltcode.entry_offset(index), size: 0, bind: abi.STB_LOCAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
     symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
   }
   linker.Part(
@@ -622,7 +623,7 @@ pure build_plt(names: List[Str], machine: request.Machine) -> linker.Part {
 }
 
 pure build_got_plt(machine: request.Machine, count: Int) -> Result[linker.Part, failure.LinkError] {
-  if count == 0 { return Ok(linker.Part(sections: [], symbols: [], relocations: [])) }
+  if count == 0 and machine != request.Amd64 { return Ok(linker.Part(sections: [], symbols: [], relocations: [])) }
   let size = PLT_HEADER_SIZE + count * WORD_SIZE
   var symbols = [
     object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.ChunkStart(".dynamic")),
@@ -733,12 +734,23 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   let plt_part = build_plt(names, machine)
   var gotplt_index = -1
   if !names.is_empty() {
-    extras += [plt_part]
+    let named_plt = if "_PROCEDURE_LINKAGE_TABLE_" in sites {
+      plt_part
+    } else {
+      {...plt_part, symbols: plt_part.symbols + [object.Symbol(name: "_PROCEDURE_LINKAGE_TABLE_", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: object.InSection(0))]}
+    }
+    extras += [named_plt]
     next_section += 1
+  } else if "_PROCEDURE_LINKAGE_TABLE_" not in sites {
+    extras += [linker.Part(sections: [], symbols: [object.Symbol(name: "_PROCEDURE_LINKAGE_TABLE_", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: object.Absolute)], relocations: [])]
+  }
+  if !names.is_empty() or machine == request.Amd64 {
     let gotplt = build_got_plt(machine, names.len())?
     gotplt_index = next_section
     extras += [gotplt]
     next_section += 1
+  }
+  if !names.is_empty() {
     let rela_plt = build_rela_plt(machine, names, gotplt_index, objects_len, dynindex)?
     extras += [rela_plt]
     next_section += 1

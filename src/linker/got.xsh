@@ -137,7 +137,8 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: r
   }
   var symbols = table.symbols
   if TABLE_SYMBOL not in sites {
-    symbols += [object.Symbol(name: TABLE_SYMBOL, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: object.InSection(0))]
+    let place = if machine == request.Amd64 and dynamic { object.ChunkStart(".got.plt") } else { object.ChunkStart(TABLE_SECTION) }
+    symbols += [object.Symbol(name: TABLE_SYMBOL, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: place)]
   }
   linker.Part(sections: [section], symbols: symbols, relocations: [fills])
 }
