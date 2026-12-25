@@ -41,6 +41,8 @@ use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
 use src.resolve.unresolved
+use src.reloc.tlscheck
+use src.reloc.tlsrelax
 use src.version.names as version_names
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
@@ -135,7 +137,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.z_initfirst, option: "-z initfirst"),
     Refusal(asked: wanted.z_interpose, option: "-z interpose"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
-    Refusal(asked: !wanted.z_dlopen, option: "-z nodlopen"),
     Refusal(asked: !wanted.z_dump, option: "-z nodump"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
     Refusal(asked: wanted.z_rodynamic, option: "-z rodynamic"),
@@ -278,6 +279,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null)
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
+  objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
   let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
   if !applied.warnings.is_empty() {
     if effective.no_warnings {
@@ -291,6 +293,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, applied, provided)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
+  tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
   if !required.errors.is_empty() { return Err(failure.LinkError.Report(lines: required.errors)) }

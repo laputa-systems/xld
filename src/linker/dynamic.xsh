@@ -61,7 +61,9 @@ const DT_VERNEEDNUM = 1879048191
 const DT_FLAGS_1 = 1879048187
 const DT_GNU_HASH = 1879047925
 const DF_BIND_NOW = 8
+const DF_STATIC_TLS = 16
 const DF_1_NOW = 1
+const DF_1_NOOPEN = 64
 const DF_1_PIE = 134217728
 const RELA_SIZE = 24
 
@@ -146,6 +148,8 @@ export type LinkFacts = {
   relr: Bool = false,
   android_relr_tags: Bool = false,
   arrays: Map[Bool] = {},
+  static_tls: Bool = false,
+  no_open: Bool = false,
 }
 
 pure offset_entry(tag: Int, offset: Int?) -> List[Entry] {
@@ -223,8 +227,9 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
   if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined("_fini"))] }
   if facts.hash { entries += [Entry(tag: DT_HASH, value: Address(".hash"))] }
   if facts.gnu_hash { entries += [Entry(tag: DT_GNU_HASH, value: Address(".gnu.hash"))] }
-  if facts.now { entries += [Entry(tag: DT_FLAGS, value: Constant(DF_BIND_NOW))] }
-  let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 })
+  let flags = (if facts.now { DF_BIND_NOW } else { 0 }) + (if facts.static_tls { DF_STATIC_TLS } else { 0 })
+  if flags != 0 { entries += [Entry(tag: DT_FLAGS, value: Constant(flags))] }
+  let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 }) + (if facts.no_open { DF_1_NOOPEN } else { 0 })
   if flags1 != 0 { entries += [Entry(tag: DT_FLAGS_1, value: Constant(flags1))] }
   if facts.debug { entries += [Entry(tag: DT_DEBUG, value: Constant(0))] }
   for _ in range(1 + facts.spare) { entries += [Entry(tag: DT_NULL, value: Constant(0))] }

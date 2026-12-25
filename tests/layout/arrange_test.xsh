@@ -21,6 +21,7 @@ test a_requested_section_start_sets_that_sections_address_without_aligning_it {
   let foo = [chunk for chunk in laid.chunks if chunk.name == ".foo"]
   assert foo.len() == 1
   assert foo[0].address == 1048577
+  assert foo[0].offset % 4096 == foo[0].address % 4096
   assert (laid.addresses[0][2] ?? -1) == 1048577
   assert laid.addresses[0][1] != null
 }
