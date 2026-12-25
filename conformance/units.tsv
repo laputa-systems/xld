@@ -3,13 +3,13 @@ judge	coordinator	-	landed	dev/,conformance/	make controls
 skeleton	coordinator	judge	landed	src/link.xsh	sh dev/cases.sh ladder/01-exit ladder/02-call ladder/03-data ladder/04-bss
 options	strong	skeleton	pending	src/cli/,+src/contracts/,+src/link.xsh,+src/io/,+tests/	xsht test tests/cli
 inputs	strong	options,archive-reader	pending	+src/,+tests/	sh dev/cases.sh ladder/13-archive ladder/14-library-search ladder/15-groups
-archive-reader	cheap	skeleton	pending	src/archive/,tests/archive/	xsht test tests/archive
-reloc-amd64	cheap	skeleton	pending	src/reloc/amd64.xsh,tests/reloc/amd64_test.xsh	xsh dev/vectors.xsh -- x86_64
-reloc-arm64	strong	skeleton	pending	src/reloc/arm64.xsh,tests/reloc/arm64_test.xsh	xsh dev/vectors.xsh -- aarch64
+archive-reader	cheap	skeleton	landed	src/archive/,tests/archive/	xsht test tests/archive
+reloc-amd64	cheap	skeleton	landed	src/reloc/amd64.xsh,tests/reloc/amd64_test.xsh	xsh dev/vectors.xsh -- x86_64
+reloc-arm64	strong	skeleton	landed	src/reloc/arm64.xsh,tests/reloc/arm64_test.xsh	xsh dev/vectors.xsh -- aarch64
 reader	strong	skeleton	pending	src/elf/,tests/elf/,+src/contracts/,+src/link.xsh	xsht test tests/elf
 comdat	cheap	reader	pending	+src/,+tests/	sh dev/cases.sh ladder/17-comdat
-symtab	strong	skeleton	pending	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
-boundary-symbols	cheap	skeleton	pending	+src/linker/,+src/layout/,+tests/,+src/contracts/,+src/link.xsh	sh dev/cases.sh ladder/19-linker-symbols ladder/20-init-array
+symtab	strong	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
+boundary-symbols	cheap	skeleton	landed	+src/linker/,+src/layout/,+tests/,+src/contracts/,+src/link.xsh	sh dev/cases.sh ladder/19-linker-symbols ladder/20-init-array
 got	strong	reloc-amd64,reloc-arm64	pending	+src/,+tests/	sh dev/cases.sh ladder/24-got
 static-musl	strong	inputs,got,boundary-symbols,comdat	pending	+src/,+tests/	sh dev/cases.sh ladder/40-musl-hello
 tls-static	strong	got,options	pending	+src/,+tests/	sh dev/cases.sh ladder/41-musl-tls
@@ -22,7 +22,7 @@ relocatable	strong	reader,symtab,options	pending	+src/,+tests/	sh dev/cases.sh l
 defsym	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh ladder/28-defsym
 response-files	cheap	options	pending	src/cli/response.xsh,+src/main.xsh,+src/cli/,+src/io/,+tests/cli/	sh dev/cases.sh ladder/29-response-file
 build-id	cheap	options,symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/30-build-id
-tables	cheap	skeleton	pending	src/dynamic/hash.xsh,tests/dynamic/	xsht test tests/dynamic
+tables	cheap	skeleton	landed	src/dynamic/hash.xsh,tests/dynamic/	xsht test tests/dynamic
 script-parser	strong	skeleton	pending	src/script/,tests/script/	xsht test tests/script
 version-script-parser	cheap	skeleton	pending	src/version/,tests/version/	xsht test tests/version
 demangle	cheap	skeleton	pending	src/demangle/,tests/demangle/	xsht test tests/demangle
