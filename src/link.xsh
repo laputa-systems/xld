@@ -128,7 +128,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.execute_only, option: "--execute-only"),
     Refusal(asked: wanted.zero_to_bss, option: "--zero-to-bss"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
-    Refusal(asked: wanted.compress_debug_sections != request.DebugPlain, option: "--compress-debug-sections"),
     Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
@@ -193,7 +192,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   if effective.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits)?, removed: []))
+    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits, effective.compress_debug_sections)?, removed: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
@@ -212,7 +211,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind)?
   let pie = effective.output_kind == request.StaticPie
-  let built = image.image(resolution, layout, machine, entry_address(effective, resolution, layout)?, effective.strip == request.StripAll, pie)?
+  let built = image.image(resolution, layout, machine, entry_address(effective, resolution, layout)?, effective.strip == request.StripAll, pie, effective.compress_debug_sections)?
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed))

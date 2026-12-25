@@ -10,6 +10,7 @@ use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
 use src.contracts.request
+use src.emit.compressed
 use src.emit.pack
 use src.emit.strtab
 
@@ -385,7 +386,7 @@ pure write(machine: request.Machine, sections: List[Final], limits: request.Limi
 }
 
 ## Combines objects that are all for machine into the bytes of one relocatable object. The same objects give the same bytes.
-export pure combine(objects: List[object.Object], machine: request.Machine, limits: request.Limits) -> Result[Bytes, failure.LinkError] {
+export pure combine(objects: List[object.Object], machine: request.Machine, limits: request.Limits, compression: request.DebugCompression = request.DebugPlain) -> Result[Bytes, failure.LinkError] {
   let found = survey(objects)?
   let placed = place_sections(objects, found, machine, limits)?
   let locals = local_symbols(objects, placed)?
@@ -423,7 +424,20 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
   var sections: List[Final] = []
   for number, out in placed.outs {
     let data = content(objects, out, placed.pieces[number])?
-    sections += [Final(name: out.name, kind: out.kind, flags: out.flags, align: out.align, link: out.link, info: 0, entry_size: out.entry_size, size: out.size, data: data)]
+    var flags = out.flags
+    var align = out.align
+    var size = out.size
+    var final_data = data
+    if compressed.eligible(compression, out.name, out.kind, out.flags, out.size) {
+      let squeezed = compressed.encode(compression, data, out.align, out.flags)?
+      if squeezed != null {
+        final_data = squeezed
+        flags = compressed.compressed_flags(flags)
+        align = 1
+        size = final_data.len()
+      }
+    }
+    sections += [Final(name: out.name, kind: out.kind, flags: flags, align: align, link: out.link, info: 0, entry_size: out.entry_size, size: size, data: final_data)]
   }
   for number, out in placed.outs {
     let data = relocations[number]

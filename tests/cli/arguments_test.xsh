@@ -384,7 +384,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--execute-only"],
     ["--zero-to-bss"],
     ["--compact-debug"],
-    ["--compress-debug-sections=zlib"],
     ["--shuffle-sections"],
     ["--reverse-sections"],
     ["--repro"],
