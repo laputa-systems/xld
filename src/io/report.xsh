@@ -24,3 +24,21 @@ export proc gc_sections(target: request.ReportTo, removed: List[Str]) -> Result[
   }
   Ok(())
 }
+
+## Writes text as a report, followed by a line ending. The file `-` is standard output, as in the donor.
+export proc publish_text(target: request.ReportTo, text: Str) -> Result[Unit, failure.LinkError] {
+  match target {
+    request.ToStdout => print (text)
+    request.ToFile(path) => {
+      if path == "-" {
+        print (text)
+      } else {
+        match fp"{path}".write_atomic(text + "\n") {
+          Ok(_) => ()
+          Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot write {path}: {error.message}")) }
+        }
+      }
+    }
+  }
+  Ok(())
+}

@@ -19,6 +19,7 @@ use src.linker.assemble
 use src.linker.defsym
 use src.linker.ehframe
 use src.linker.got
+use src.report.mapfile as report_map
 use src.resolve.comdat
 use src.resolve.gc
 use src.resolve.select as selection
@@ -135,7 +136,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.gdb_index, option: "--gdb-index"),
     Refusal(asked: wanted.print_dependencies, option: "--print-dependencies"),
     Refusal(asked: wanted.dependency_file != null, option: "--dependency-file"),
-    Refusal(asked: wanted.map != null, option: "--Map"),
     Refusal(asked: wanted.separate_debug_file != null, option: "--separate-debug-file"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
@@ -177,7 +177,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
 }
 
 # The output file's bytes, and the lines `--print-gc-sections` reports.
-type Built = {image: Bytes, removed: List[Str]}
+type Built = {image: Bytes, removed: List[Str], map_lines: List[Str]}
 
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
@@ -193,7 +193,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   if effective.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits)?, removed: []))
+    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits)?, removed: [], map_lines: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
@@ -215,7 +215,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let built = image.image(resolution, layout, machine, entry_address(effective, resolution, layout)?, effective.strip == request.StripAll, pie)?
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
-  Ok(Built(image: stamped, removed: removed))
+  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll)? } else { [] }
+  Ok(Built(image: stamped, removed: removed, map_lines: map_lines))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
@@ -229,6 +230,10 @@ export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
   let built = build_report(wanted)?
   if wanted.gc_sections {
     if let target = wanted.print_gc_sections { report.gc_sections(target, built.removed)? }
+  }
+  if wanted.map != null {
+    let target = wanted.map
+    report.publish_text(target, built.map_lines.join("\n"))?
   }
   files.publish(wanted.output, built.image, mode)
 }
