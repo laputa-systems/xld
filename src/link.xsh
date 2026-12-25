@@ -4,6 +4,9 @@ use src.contracts.failure
 use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
+use src.debug.dwarf
+use src.debug.index as debug_index
+use src.debug.inputs as debug_inputs
 use src.emit.digest
 use src.emit.image
 use src.emit.relocatable
@@ -128,7 +131,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
-    Refusal(asked: wanted.gdb_index, option: "--gdb-index"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: wanted.z_execstack, option: "-z execstack"),
@@ -205,8 +207,10 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     trace_lines += report_trace.symbol_lines(objects, selected.roots, effective.trace_symbols, rooted)
   }
   if effective.output_kind == request.Relocatable {
-    let kept = if effective.strip == request.KeepAll { objects } else { discard.strip_debug(objects) }
-    return Ok(Built(image: relocatable.combine(kept, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], trace_lines: trace_lines))
+    var relocatable_objects = objects
+    if effective.gdb_index { relocatable_objects = debug_inputs.scan(objects)?.objects }
+    if effective.strip != request.KeepAll { relocatable_objects = discard.strip_debug(relocatable_objects) }
+    return Ok(Built(image: relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], trace_lines: trace_lines))
   }
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
@@ -218,6 +222,12 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   let multiple = effective.allow_multiple_definition or effective.noinhibit_exec
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
+  var debug_units: debug_inputs.Units? = null
+  if effective.gdb_index {
+    let scanned = debug_inputs.scan(objects)?
+    objects = scanned.objects
+    debug_units = debug_inputs.read_units(scanned.files)?
+  }
   var removed: List[Str] = []
   if effective.gc_sections {
     let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple, imports: imports)?, {...effective, undefined: defsym.references(effective)})?
@@ -260,6 +270,19 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
+  var gdb_index_bytes: Bytes? = null
+  if effective.gdb_index {
+    let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
+    let index = debug_index.prepare_index(units)?
+    let sections = dwarf.RangeSections(
+      info: image.section_bytes(resolution, layout, ".debug_info")?,
+      abbrev: image.section_bytes(resolution, layout, ".debug_abbrev")?,
+      ranges: image.section_bytes(resolution, layout, ".debug_ranges")?,
+      addr: image.section_bytes(resolution, layout, ".debug_addr")?,
+      rnglists: image.section_bytes(resolution, layout, ".debug_rnglists")?,
+    )
+    gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
+  }
   let pie = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
   let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
@@ -269,10 +292,10 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let dependency_lines = if effective.print_dependencies { report_dependencies.lines(resolution) } else { [] }
   let dependency_file_lines = if effective.dependency_file != null { report_dependencies.dependency_file(effective.output, loaded.opened) } else { [] }
   if debug_path != null {
-    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections)?
+    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, gdb_index_bytes)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, emit_relocs: effective.emit_relocs, discard_locals: effective.discard_locals)?
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, discard_locals: effective.discard_locals)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
 }

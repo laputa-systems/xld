@@ -65,6 +65,14 @@ pure chunk_contents(resolution: plan.Resolution, layout: plan.Layout, chunk: pla
   Ok(bytes.concat(parts))
 }
 
+## The relocated bytes of the output section named name, before compression, or empty when there is none.
+export pure section_bytes(resolution: plan.Resolution, layout: plan.Layout, name: Str) -> Result[Bytes, failure.LinkError] {
+  for chunk in layout.chunks {
+    if chunk.name == name { return Ok(chunk_contents(resolution, layout, chunk)?) }
+  }
+  Ok(b"")
+}
+
 pure aligned(value: Int, align: Int) -> Int {
   if align <= 1 { value } else { (value + align - 1) / align * align }
 }
@@ -78,8 +86,8 @@ pure chunk_offset(chunk: plan.Chunk, cursor: Int) -> Int {
 ## pie makes the file ET_DYN, as a static or dynamic PIE and a shared library are. debug_file leaves out the program
 ## headers and writes symbols whose sections are not loaded with their offset in the section. compression squeezes
 ## .debug_* sections. emit_relocs adds the `.rela` sections and the section symbols they name; discard_locals is as in
-## src/emit/symbols.xsh.
-export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, emit_relocs: Bool = false, discard_locals: Bool = true) -> Result[Bytes, failure.LinkError] {
+## src/emit/symbols.xsh; gdb_index appends an index section when given.
+export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, gdb_index: Bytes? = null, emit_relocs: Bool = false, discard_locals: Bool = true) -> Result[Bytes, failure.LinkError] {
   var base_layout = layout
   var prepared: sections.Tables? = null
   if emit_relocs {
@@ -149,6 +157,6 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
   let sized = {...base_layout, chunks: chunks}
   var tables: sections.Tables? = prepared
   if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file, discard_locals)? }
-  let tail = sections.tail(sized, tables, cursor)?
+  let tail = sections.tail(sized, tables, cursor, gdb_index)?
   Ok(bytes.concat([file_header(machine, entry, segment_count, tail, pie)?] + parts + [tail.data]))
 }
