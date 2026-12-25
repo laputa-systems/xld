@@ -1,0 +1,52 @@
+##! The relocation kinds a position-independent output needs from each processor: the word-sized absolute address that
+##! becomes a dynamic relocation, the dynamic relocation that replaces it, and the narrower absolute ones that cannot.
+
+use src.contracts.request
+use src.reloc.amd64
+use src.reloc.arm64
+
+const R_X86_64_RELATIVE = 8
+const R_AARCH64_RELATIVE = 1027
+
+const R_X86_64_32 = 10
+const R_X86_64_32S = 11
+const R_X86_64_16 = 12
+const R_X86_64_8 = 14
+const R_AARCH64_ABS32 = 258
+const R_AARCH64_ABS16 = 259
+const R_AARCH64_MOVW_UABS_G3 = 269
+
+## The relocation that stores a full address.
+export pure absolute_64(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => amd64.R_X86_64_64
+    request.Arm64 => arm64.R_AARCH64_ABS64
+  }
+}
+
+## The dynamic relocation that adds the load address to its addend.
+export pure relative(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => R_X86_64_RELATIVE
+    request.Arm64 => R_AARCH64_RELATIVE
+  }
+}
+
+## The ABI's name of an absolute relocation narrower than an address, or null for any other kind.
+export pure narrow_absolute(machine: request.Machine, kind: Int) -> Str? {
+  match machine {
+    request.Amd64 => {
+      if kind == R_X86_64_32 { return "R_X86_64_32" }
+      if kind == R_X86_64_32S { return "R_X86_64_32S" }
+      if kind == R_X86_64_16 { return "R_X86_64_16" }
+      if kind == R_X86_64_8 { return "R_X86_64_8" }
+      null
+    }
+    request.Arm64 => {
+      if kind == R_AARCH64_ABS32 { return "R_AARCH64_ABS32" }
+      if kind == R_AARCH64_ABS16 { return "R_AARCH64_ABS16" }
+      if kind == R_AARCH64_MOVW_UABS_G3 { return "R_AARCH64_MOVW_UABS_G3" }
+      null
+    }
+  }
+}

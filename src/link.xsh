@@ -55,9 +55,12 @@ pure kind_option(kind: request.OutputKind) -> Str {
 ## The unit that implements a field deletes its line.
 export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failure.LinkError] {
   let elsewhere = wanted.output_kind != request.Static
+  let static_pie = wanted.output_kind == request.StaticPie
+  # What only a dynamic output has: a static PIE has no dynamic symbols, so no hash table either.
+  let dynamic = elsewhere and !static_pie
   let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
-    Refusal(asked: elsewhere and wanted.output_kind != request.Relocatable, option: kind_option(wanted.output_kind)),
+    Refusal(asked: dynamic and !relocated, option: kind_option(wanted.output_kind)),
     Refusal(asked: relocated and wanted.strip != request.KeepAll, option: "-r with --strip-debug or --strip-all"),
     Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
     Refusal(asked: wanted.dynamic_linker != null, option: "--dynamic-linker"),
@@ -99,9 +102,10 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.audit.is_empty(), option: "--audit"),
     Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
     Refusal(asked: wanted.default_symver, option: "--default-symver"),
-    Refusal(asked: elsewhere and wanted.hash_style != null, option: "--hash-style"),
-    Refusal(asked: elsewhere and wanted.z_now != null, option: "-z now"),
-    Refusal(asked: elsewhere and wanted.z_relro != null, option: "-z relro"),
+    Refusal(asked: dynamic and wanted.hash_style != null, option: "--hash-style"),
+    Refusal(asked: dynamic and wanted.z_now != null, option: "-z now"),
+    Refusal(asked: dynamic and wanted.z_relro != null, option: "-z relro"),
+    Refusal(asked: static_pie and wanted.z_relro == false, option: "-z norelro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
     Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
@@ -115,7 +119,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.section_order.is_empty(), option: "--section-order"),
     Refusal(asked: !wanted.discard_sections.is_empty(), option: "--discard-section"),
     Refusal(asked: wanted.filler != null, option: "--filler"),
-    Refusal(asked: wanted.spare_dynamic_tags != 5, option: "--spare-dynamic-tags"),
+    Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
     Refusal(asked: wanted.spare_program_headers != 0, option: "--spare-program-headers"),
     Refusal(asked: wanted.omagic, option: "--omagic"),
     Refusal(asked: wanted.nmagic, option: "--nmagic"),
@@ -137,7 +141,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: wanted.z_execstack, option: "-z execstack"),
     Refusal(asked: wanted.z_execstack_if_needed, option: "-z execstack-if-needed"),
-    Refusal(asked: wanted.z_text, option: "-z text"),
     Refusal(asked: wanted.z_origin, option: "-z origin"),
     Refusal(asked: wanted.z_nodefaultlib, option: "-z nodefaultlib"),
     Refusal(asked: wanted.z_global, option: "-z global"),
@@ -198,10 +201,16 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let framed = ehframe.construct(merged.objects, machine, wanted.eh_frame_hdr ?? true)?
   objects = framed.objects
   let defined = symbols.resolve(objects)?
-  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, wanted.build_id)])?
+  let linker_object = if wanted.output_kind == request.StaticPie {
+    assemble.static_pie_object(objects, defined.sites, machine, merged.part, framed.part, wanted)?
+  } else {
+    assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, wanted.build_id)
+  }
+  let resolved = symbols.resolve(objects + [linker_object])?
   let resolution = {...resolved, slots: got.slots(objects, machine)}
-  let layout = arrange.arrange(resolution, machine, wanted.limits)?
-  let built = image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)?
+  let layout = arrange.arrange(resolution, machine, wanted.limits, wanted.output_kind)?
+  let pie = wanted.output_kind == request.StaticPie
+  let built = image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll, pie)?
   let random = if wanted.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let stamped = digest.stamp(wanted.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed))

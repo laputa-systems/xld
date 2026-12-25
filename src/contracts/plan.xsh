@@ -13,8 +13,8 @@ export type Resolution = {objects: List[object.Object], sites: Map[Site], slots:
 ## One input section at an offset inside its output section.
 export type Piece = {object: Int, section: Int, offset: Int}
 
-## One output section. NOBITS sections have a file offset but no file contents.
-export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int, offset: Int, size: Int, pieces: List[Piece]}
+## One output section. entry_size is the size of a table's entries, else 0. NOBITS sections have a file offset but no file contents.
+export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int, offset: Int, size: Int, pieces: List[Piece], entry_size: Int = 0}
 
 ## One program header.
 export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}

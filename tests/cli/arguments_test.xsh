@@ -300,7 +300,6 @@ test a_plain_static_link_is_let_through {
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-pie"],
-    ["-static", "-pie"],
     ["-shared"],
     ["-I", "x"],
     ["-soname", "x"],
@@ -354,7 +353,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--section-order=.x"],
     ["--discard-section=.x"],
     ["--filler=0"],
-    ["--spare-dynamic-tags=1"],
     ["--spare-program-headers=1"],
     ["-N"],
     ["-n"],
@@ -378,7 +376,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--chroot=d"],
     ["-z", "execstack"],
     ["-z", "execstack-if-needed"],
-    ["-z", "text"],
     ["-z", "origin"],
     ["-z", "nodefaultlib"],
     ["-z", "global"],
@@ -418,6 +415,13 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["-S"]) == ""
   assert refused_option(["--gc-sections", "--print-gc-sections"]) == ""
   assert refused_option(["-l", "c"]) == ""
+}
+
+test a_static_pie_honors_what_it_implements_and_refuses_the_rest {
+  assert refused_option(["-static", "-pie", "--no-dynamic-linker", "-z", "text", "-z", "now", "-z", "relro", "--hash-style=gnu", "--spare-dynamic-tags=1"]) == ""
+  assert refused_option(["-static", "-pie", "-z", "norelro"]) == "-z norelro"
+  assert refused_option(["-pie", "--spare-dynamic-tags=1"]) == "-pie"
+  assert refused_option(["-static", "--spare-dynamic-tags=1"]) == "--spare-dynamic-tags"
 }
 
 test options_that_matter_only_to_other_output_kinds_are_refused_there {

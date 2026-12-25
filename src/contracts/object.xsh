@@ -3,10 +3,10 @@
 use src.contracts.request
 
 ## Where a symbol is defined. InObject(object, section) is a section of another object, for contents a pass has moved.
-## ChunkStart and ChunkEnd bound the named output section; only the linker's own object uses them, as it does the image edges:
+## ChunkStart and ChunkEnd bound the named output section, ChunkSize is its size; only the linker's own object uses them, as it does the image edges:
 ## ImageStart is the address of the file header, ImageEnd the end of the last loaded section, TextEnd the end of the last
 ## executable one, DataEnd the end of the last loaded section with contents, BssStart the start of the zero-filled data.
-export enum Place { Undefined, Absolute, Common, InSection(Int), InObject(Int, Int), ChunkStart(Str), ChunkEnd(Str), ImageStart, ImageEnd, TextEnd, DataEnd, BssStart }
+export enum Place { Undefined, Absolute, Common, InSection(Int), InObject(Int, Int), ChunkStart(Str), ChunkEnd(Str), ChunkSize(Str), ImageStart, ImageEnd, TextEnd, DataEnd, BssStart }
 
 ## One section header with its contents. NOBITS sections have empty data and a nonzero size.
 ## A pass discards a section by setting kind to SHT_NULL, size to 0 and data to b"", and emptying its relocations.
