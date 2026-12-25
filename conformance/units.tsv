@@ -45,8 +45,8 @@ emit-relocs	strong	symtab,eh-frame,merge-strings	landed	+src/,+tests/	xsht test 
 gdb-index	strong	debug	landed	+src/,+tests/	xsht test tests/debug
 symbol-options	strong	inputs	landed	+src/,+tests/	xsht test tests/resolve/symbol_options_test.xsh
 gnu-property	cheap	build-id	landed	+src/,+tests/	xsht test tests/linker/property_test.xsh
-dynamic-pie	strong	static-pie,dynamic-read,tables,tls-static,plt-code	landed	+src/,+tests/	sh dev/cases.sh ladder/50-dynamic-pie
-shared-library	strong	dynamic-pie	landed	+src/,+tests/	sh dev/cases.sh ladder/51-shared-library ladder/52-dlopen
+dynamic-pie	strong	static-pie,dynamic-read,tables,tls-static,plt-code	accepted	+src/,+tests/	sh dev/cases.sh ladder/50-dynamic-pie
+shared-library	strong	dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh ladder/51-shared-library ladder/52-dlopen
 pack-static	strong	static-pie,tls-static	accepted	+src/,+tests/	sh dev/cases.sh @pack-static
 pack-archives	cheap	inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives
 pack-archives-dynamic	cheap	inputs,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-archives-dynamic
@@ -56,7 +56,7 @@ pack-emit-relocs	strong	dynamic-pie,relocatable,emit-relocs	pending	+src/,+tests
 pack-thunks	strong	thunks-plan,dynamic-pie,thunks	pending	+src/,+tests/	sh dev/cases.sh @pack-thunks
 pack-gc	cheap	gc,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-debug-sections	strong	debug,dynamic-pie,compressed-debug	pending	+src/,+tests/	sh dev/cases.sh @pack-debug-sections
-pack-separate-debug	cheap	debug,dynamic-pie,separate-debug	pending	+src/,+tests/	sh dev/cases.sh @pack-separate-debug
+pack-separate-debug	cheap	debug,dynamic-pie,separate-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-separate-debug
 pack-icf	strong	gc,eh-frame,dynamic-pie,icf	pending	+src/,+tests/	sh dev/cases.sh @pack-icf
 pack-weak	cheap	shared-library,symbol-options	pending	+src/,+tests/	sh dev/cases.sh @pack-weak
 pack-gdb-index	strong	debug,dynamic-pie,gdb-index	pending	+src/,+tests/	sh dev/cases.sh @pack-gdb-index

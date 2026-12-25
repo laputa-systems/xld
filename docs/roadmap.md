@@ -50,39 +50,40 @@ Seed stage 0 = externally built pinned XSH/xsht, compiler/assembler and mold/lld
 
 ## Status
 
-The campaign is running. main holds the judge, the lab for both processors, a linker for static executables, static PIE with musl, static TLS and `-r`, and the static donor pack cases.
+The campaign is running. main holds the judge, the lab for both processors, a linker for static executables, static PIE with musl, static TLS, `-r`, dynamic PIE, shared libraries and `dlopen`, and the static donor pack cases.
 
 ### Where it stands
 
-19 of 84 units are accepted, 22 are landed, 37 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively, at `bce968b`:
+22 of 84 units are accepted, 26 are landed, 30 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively, at `023bcf2`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
-| Own ladder | 32 of 36 | 33 of 36 |
-| Donor, static | 12 of 46 | 17 of 54 |
-| Donor, dynamic | 1 of 395 | 1 of 433 |
+| Own ladder | 35 of 36 | 36 of 36 |
+| Donor, static | 23 of 46 | 28 of 54 |
+| Donor, dynamic | 133 of 395 | 117 of 433 |
 
-The ladder rungs that need a dynamic output (50, 51 and 52) fail on both processors. `-pie`, `-shared` and `--dynamic-linker` stop most of the failing cases. No gate has been attempted. `static-gate` depends only on static packs: `conformance/packs.tsv` splits the archive cases into `pack-archives` (the two static `-pie -static` cases, needing only `inputs`) and `pack-archives-dynamic` (the eight dynamic-output archive cases, needing `dynamic-pie`); every case and denominator is unchanged. The 19 case-backed units whose frozen ladder or pack cases passed natively on both processors are recorded as accepted; units whose checks are host unit tests remain landed until their cases exist.
+The dynamic output vertical slice works: ladder 50 (dynamic PIE), 51 (shared library) and 52 (dlopen) pass natively on both processors, and `dynamic-pie` and `shared-library` are accepted. `-pie`, `-shared`, `--dynamic-linker`, `-z now`, `-z relro`, `--hash-style`, `--rpath`, `--soname` and shared libraries as inputs are implemented; symbol versions and linker-script version blocks remain refused. Six more units landed: `compressed-debug`, `emit-relocs`, `map`, `symbol-options`, `gdb-index` and `symbol-table-options`; `pack-separate-debug` is accepted. No gate has been attempted: `static-gate` is short of static donor cases and ladder 08 wording on aarch64; `dynamic-gate` still misses most dynamic donor cases, chiefly version scripts, linker scripts and `-Bsymbolic` exports. The 22 case-backed units whose frozen ladder or pack cases pass natively on both processors are recorded as accepted; units whose checks are host unit tests remain landed until their cases exist.
+
+An early fleet-scale static-link feasibility fixture (`dev/runtime-fixture`, `docs/runtime-fixture.md`) links an independently compiled XSH runtime object closure (1,309 objects, 36.7 MB) and compares `xld` with mold on native aarch64 Linux. Both produce correct, runnable binaries with equivalent semantics; xld takes about 356 MB peak RSS and 26-29 s CPU against mold's 36 MB and under a second on one shared-host sample. Phase timings are not instrumented yet, and the full `xsh` application crate did not finish compiling inside the fixture budget; `docs/runtime-fixture.md` records the minimal repro and upstream artifact proposal.
 
 ### Resume here
 
-Claimed units on `origin/hill/UNIT`: `dynamic-pie` (critical path), `symbol-table-options`, `symbol-options`, `gdb-index` and `emit-relocs`. `conformance/packs.tsv` narrowed `pack-static` to its four static cases and split the archive cases into `pack-archives` and `pack-archives-dynamic`.
+All landed worker branches are merged and retired. `conformance/packs.tsv` splits the archive cases into `pack-archives` and `pack-archives-dynamic` and narrows `pack-static` to its four static cases.
 
 Suggested order:
 
-1. Land `dynamic-pie` first: `shared-library` and `pack-dynamic` wait for it, and most donor cases wait for those.
-2. Land the other claimed units as their reviews pass, then claim `section-placement`, `segment-options` and `thunks` one after another (all three edit `src/layout/arrange.xsh`).
+1. Claim and land the next dynamic donor packs, starting with the largest blockers: version scripts, linker scripts, symbol versions, `-Bsymbolic` and exports, copy relocations (`pack-scripts`, `pack-symbol-versions`, `pack-version-scripts`, `pack-exports`, `pack-copyrel-plt`, then `pack-dynamic`).
+2. Alongside them finish `static-gate`: `section-placement`, `segment-options`, `thunks`, and the remaining static donor cases.
 3. Score x86_64 natively after each group (`coordinating.md`, "Scoring x86_64").
 
 ### Known gaps to carry into later units
 
 - `ladder/08-overflow` fails on aarch64 only because of wording. The link is refused, but `src/reloc/arm64.xsh:137` says "is not in [...)" where the rung expects "out of range" or "does not fit", as the amd64 encoder says. `src/reloc/tls.xsh` words it the same way.
-- `src/elf/inflate.xsh` reads zlib-compressed input sections bit by bit over lists, which is slow for a large section. `compressed-debug` moves it to `src/codec/` and measures it; do not keep two.
-- `-r` refuses strip options and `--build-id`, concatenates `.eh_frame` as an ordinary section, and refuses a kept relocation into a dropped COMDAT group. The last is common in C++ objects. All belong to `pack-relocatable`.
-- `--gc-sections` does not treat `--init` and `--fini` as roots; `symbol-options` implements those options.
+- `-r` refuses `--build-id`, concatenates `.eh_frame` as an ordinary section, and refuses a kept relocation into a dropped COMDAT group. The last is common in C++ objects. All belong to `pack-relocatable`.
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
-- `.comment` and `.debug_str` are not deduplicated.
-- Linker scripts and shared objects as inputs are refused in `src/io/inputs.xsh`. The `libc.so` of glibc is a script, so `script-inputs` comes before most dynamic donor cases.
+- Linker scripts carrying PROVIDE or VERSION blocks are refused in `src/io/inputs.xsh`; `pack-scripts` and `pack-version-scripts` cover them.
+- Copy relocations are refused by name (`needs a copy relocation or -fPIC`) until `pack-copyrel-plt`; a shared library's symbol versions and version scripts wait for `pack-symbol-versions`.
+- `xld` has no phase timing instrumentation; the runtime fixture reports total wall/CPU time and peak RSS only. The fixture also keeps `.gcc_except_table.<symbol>` sections separate where mold merges them (output 11.4% larger on that fixture).
 - The review against the coding standards for everything since `e359f28` has not been done. It is due before the campaign is called finished.
 - The commit `e704d4c` is titled as a documentation change but holds the judge and the first linker; the commit after it says so.
 
