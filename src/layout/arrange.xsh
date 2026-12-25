@@ -250,15 +250,22 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     let requested = section_starts.get(chunk.name) ?? null
     let start = if requested == null { align_up(address, chunk.align) } else { requested ?? 0 }
     let beyond = is_tbss(chunk.kind, chunk.flags)
-    if requested == null and own_rank != 3 and !beyond { offset += start - address } else if requested != null { offset = align_up(offset, chunk.align) }
+    let file_chunk = own_rank != 3 and !beyond
+    # A segment's file offset follows its address: start a zero-filled segment at start too, so later chunks in it
+    # measure their bytes from the segment's start.
+    if requested != null {
+      if file_chunk or new_segment { offset = align_up(offset, chunk.align) }
+    } else if file_chunk or new_segment {
+      offset += start - address
+    }
+    if new_segment and !file_chunk { address = start }
     if in_relro and relro_start == null and !beyond {
       relro_start = start
       relro_offset = offset
     }
     if !policy.binary {
       if new_segment {
-        let segment_offset = if chunk.kind == abi.SHT_NOBITS { start % page } else { offset }
-        segments += [plan.Segment(kind: abi.PT_LOAD, flags: chunk_flags, offset: segment_offset, address: start, file_size: 0, memory_size: 0, align: segs.initial_align(chunk, policy))]
+        segments += [plan.Segment(kind: abi.PT_LOAD, flags: chunk_flags, offset: offset, address: start, file_size: 0, memory_size: 0, align: segs.initial_align(chunk, policy))]
       } else if policy.nmagic or policy.omagic {
         let last = segments.len() - 1
         if chunk.align > segments[last].align { segments[last].align = chunk.align }
