@@ -14,7 +14,8 @@ export type Resolution = {objects: List[object.Object], sites: Map[Site], slots:
 export type Piece = {object: Int, section: Int, offset: Int}
 
 ## One output section. entry_size is the size of a table's entries, else 0. NOBITS sections have a file offset but no file contents.
-export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int, offset: Int, size: Int, pieces: List[Piece], entry_size: Int = 0}
+## contents is the section's literal bytes when no input section holds them, as for `.gnu_debuglink`.
+export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int, offset: Int, size: Int, pieces: List[Piece], entry_size: Int = 0, contents: Bytes? = null}
 
 ## One program header.
 export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}
