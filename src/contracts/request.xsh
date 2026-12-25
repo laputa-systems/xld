@@ -3,6 +3,9 @@
 ## The output's processor.
 export enum Machine { Amd64, Arm64 }
 
+## What the output is. Without `-static`, `-pie`, `-shared` or `-r`, objects alone link as `Static`.
+export enum OutputKind { Static, StaticPie, Pie, Shared, Relocatable }
+
 ## One input in command-line order. Order decides archive selection and section order.
 export enum Input { File(Str) }
 
@@ -15,12 +18,15 @@ export type Limits = {
   relocations: Int = 268435456,
 }
 
-## A complete link request for a static, non-relocatable executable. A null machine takes the first object's.
+const DEFAULT_KIND = Static
+
+## A complete link request. A null machine takes the first object's.
 export type Request = {
   machine: Machine? = null,
   inputs: List[Input],
   output: Str = "a.out",
   entry: Str = "_start",
+  output_kind: OutputKind = DEFAULT_KIND,
   strip_all: Bool = false,
   limits: Limits,
 }

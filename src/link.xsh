@@ -6,6 +6,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.elf.object
 use src.emit.image
+use src.emit.relocatable
 use src.io.files
 use src.layout.arrange
 use src.layout.merge
@@ -36,10 +37,15 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   for input in loaded {
     let parsed = object.parse(input.name, input.data, wanted.limits)?
     # Until the comdat unit lands, a COMDAT group would be kept once per object and link wrongly.
-    if parsed.groups |> any { .comdat } { return Err(failure.unsupported(f"{input.name}: COMDAT section groups")) }
+    let comdat = parsed.groups |> any { .comdat }
+    if wanted.output_kind != request.Relocatable and comdat { return Err(failure.unsupported(f"{input.name}: COMDAT section groups")) }
     objects += [parsed]
   }
   let machine = machine_for(wanted, objects)?
+  if wanted.output_kind == request.Relocatable {
+    if wanted.strip_all { return Err(failure.unsupported("-r with --strip-all")) }
+    return relocatable.combine(objects, machine, wanted.limits)
+  }
   let merged = merge.merge(objects)?
   objects = merged.objects
   let inputs = symbols.resolve(objects)?
@@ -50,5 +56,6 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
 
 ## Links and publishes the output. On failure the output path is untouched.
 export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
-  files.publish(wanted.output, build(wanted)?)
+  let mode = if wanted.output_kind == request.Relocatable { 0o644 } else { 0o755 }
+  files.publish(wanted.output, build(wanted)?, mode)
 }

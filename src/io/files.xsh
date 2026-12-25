@@ -25,14 +25,15 @@ export proc load(wanted: request.Request) -> Result[List[Loaded], failure.LinkEr
   Ok(loaded)
 }
 
-## Publishes the image as an executable file, replacing the target only once it is complete.
-export proc publish(output: Str, image: Bytes) -> Result[Unit, failure.LinkError] {
+## Publishes the image with the permission bits mode, replacing the target only once it is complete. Executables are 0o755
+## and relocatable objects are 0o644.
+export proc publish(output: Str, image: Bytes, mode: Int = 0o755) -> Result[Unit, failure.LinkError] {
   let target = fp"{output}"
   let staged = fs.temp_sibling(target)
   let written = try {
     defer { let _ = staged.remove() }
     staged.write_new(image)?
-    staged.chmod(0o755)?
+    staged.chmod(mode)?
     staged.rename(to: target, overwrite: true)?
   }
   match written {
