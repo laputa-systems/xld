@@ -191,3 +191,46 @@ test an_exec_exports_a_definition_the_version_assignment_marks {
   let dynstr = [part for part in exported if !part.sections.is_empty() and part.sections[0].name == ".dynstr"][0]
   assert dynstr.sections[0].data.find(b"published") != null
 }
+
+test an_exec_versioned_reference_resolves_to_the_library_default_version {
+  let machine = request.Amd64
+  let versioned = elfshared.Symbol(
+    name: "value", version: "V1", version_index: 2, default_version: true, hidden: false,
+    value: 0, size: 4, kind: 1, bind: 1, visibility: 0, undefined: false, align: 1, writable: true,
+  )
+  let object = call_object(machine, R_X86_64_PC32, "value@V1", 1)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), library_of(machine, [versioned]), {})?
+  let copies = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".copyrel"]
+  assert copies.len() == 1
+  assert [symbol.name for symbol in copies[0].symbols if symbol.bind != abi.STB_LOCAL] == ["value@V1"]
+  let dynstr = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".dynstr"][0].sections[0].data
+  assert dynstr.find(b"value") != null
+  assert dynstr.find(b"value@V1") == null
+  assert section_named(built, ".gnu.version") != null
+  assert section_named(built, ".gnu.version_r") != null
+}
+
+test an_exec_plain_and_versioned_references_share_one_copyrel {
+  let machine = request.Amd64
+  let versioned = elfshared.Symbol(
+    name: "value", version: "V1", version_index: 2, default_version: true, hidden: false,
+    value: 0, size: 4, kind: 1, bind: 1, visibility: 0, undefined: false, align: 1, writable: true,
+  )
+  let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 16, bytes.zero(16)?)
+  let object = object.Object(
+    name: "a.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
+    symbols: [
+      object.Symbol(name: "value", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.Undefined),
+      object.Symbol(name: "value@V1", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.Undefined),
+    ],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0), object.Relocation(offset: 8, kind: R_X86_64_PC32, symbol: 1, addend: 0)]],
+  )
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), library_of(machine, [versioned]), {})?
+  let copies = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".copyrel"]
+  assert copies.len() == 1
+  assert copies[0].sections[0].size == 4
+  let names = [symbol.name for symbol in copies[0].symbols if symbol.bind != abi.STB_LOCAL]
+  assert names == ["value@V1", "value"]
+}
