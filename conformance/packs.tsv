@@ -22,6 +22,10 @@ pack-hardening	^(relro|copyrel-(relro|norelro)|execstack|execute-only|omagic|nma
 pack-copyrel-plt	^(copyrel|nocopyreloc|canonical-plt|non-canonical|plt|func-addr|tail-call|relplt|global-offset|got-|gotpcrel|relax)|plt|gotpcrel
 pack-weak	weak-undef|^dso-undef|^abs-|^absolute|^stt-common|^mergeable-weak
 pack-thunks	thunk|large-text
-pack-archives	^(archive|static-archive|thin-archive|whole-archive|ar-|hidden-archive|common)|^undefined
+# Static-gate depends only on packs whose cases need no dynamic output; a pack with cases that link a
+# dynamic output belongs to dynamic-gate. The archive cases split accordingly: pack-archives holds the
+# static -pie -static cases, pack-archives-dynamic the dynamic -pie ones.
+pack-archives	^(undefined|undefined2)([[:space:]]|$)
+pack-archives-dynamic	^(archive|static-archive|thin-archive|whole-archive|ar-|hidden-archive|common)|^undefined
 pack-static	^(static-pie|hello-static|nostdlib|defsym-overflow)([[:space:]]|$)
 pack-dynamic	.

@@ -39,7 +39,8 @@ On a native amd64 host with Docker, in a checkout of origin/main: `make setup`, 
 - `make freeze` renews the table for the processor of the host's lab, after a change to the lab or the ladder. Rows of the other processor's donor cases stay. Do it on both hosts.
 - `make controls` proves that each check rejects what it should. Run it after any change in `dev/` or `conformance/`.
 - `conformance/passing.tsv` records passes and may only grow. `native` means a processor of that kind ran it; `emulated` is weaker and is upgraded on a native host. Donor cases run only natively, so each processor needs its own host: `make score && make record` there, then commit the table.
-- `conformance/packs.tsv` gives each counted donor case to one unit.
+- `conformance/packs.tsv` gives each counted donor case to one unit. A pack whose cases need a dynamic
+  output is separate from the packs `static-gate` needs, so static qualification never waits on dynamic work.
 
 Landed means the checks passed when merged. Accepted means the coordinator has seen the unit's cases pass natively on both processors; only the coordinator writes it.
 
