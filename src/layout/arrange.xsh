@@ -74,18 +74,21 @@ pure order(kind: Int, flags: Int) -> Int {
 const SHT_HASH = 5
 const SHT_DYNSYM = 11
 const SHT_GNU_HASH = 1879047926
+const SHT_RELR = 19
+const SHT_ANDROID_RELA = 1610612738
+const SHT_ANDROID_RELR = 1879047936
 const SHT_GNU_VERDEF = 1879048189
 const SHT_GNU_VERNEED = 1879048190
 const SHT_GNU_VERSYM = 1879048191
 
 # The tables the linker adds to a position-independent output: its dynamic relocations, symbol, string and version tables.
 pure linker_table(unit: object.Object, section: object.Section) -> Bool {
-  unit.name == "<linker>" and (section.kind in [abi.SHT_RELA, abi.SHT_DYNAMIC, SHT_HASH, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM] or section.name in [".dynstr", ".interp"])
+  unit.name == "<linker>" and (section.kind in [abi.SHT_RELA, SHT_ANDROID_RELA, SHT_RELR, SHT_ANDROID_RELR, abi.SHT_DYNAMIC, SHT_HASH, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM] or section.name in [".dynstr", ".interp"])
 }
 
 pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, failure.LinkError] {
   if section.kind == SHT_LLVM_ADDRSIG or section.kind == abi.SHT_AARCH64_ATTRIBUTES { return Ok(false) }
-  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>") or section.kind == abi.SHT_SYMTAB or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
+  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>" and section.name != ".relr.dyn") or section.kind == abi.SHT_SYMTAB or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
   if section.flags.word_and(abi.SHF_EXCLUDE) != 0 or section.name in DROPPED_NAMES { return Ok(false) }
   # An identifier from an earlier link is not this output's.
   if section.name == buildid.SECTION and unit.name != "<linker>" { return Ok(false) }
@@ -170,7 +173,7 @@ pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment {
 ## Lays out an output. Segments with different permissions never share a page. Thread-local sections form a PT_TLS segment
 ## inside the data segment. A position-independent output has base address 0, and its RELRO region (see
 ## src/layout/relro.xsh) comes first among the writable sections and ends on a page boundary.
-export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind = request.Static, bind_now: Bool = false, options: segs.Options = segs.Options()) -> Result[plan.Layout, failure.LinkError] {
+export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind = request.Static, bind_now: Bool = false, options: segs.Options = segs.Options(), section_starts: Map[Int] = {}) -> Result[plan.Layout, failure.LinkError] {
   let policy = segs.policy(machine, options)?
   let page = policy.page
   let pie = relro.position_independent(kind)
@@ -257,12 +260,17 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       address = end
       relro_end = end
     }
-    let start = align_up(address, chunk.align)
+    let requested = section_starts.get(chunk.name) ?? null
+    let start = if requested == null { align_up(address, chunk.align) } else { requested ?? 0 }
     let beyond = is_tbss(chunk.kind, chunk.flags)
     let file_chunk = own_rank != 3 and !beyond
     # A segment's file offset follows its address: start a zero-filled segment at start too, so later chunks in it
     # measure their bytes from the segment's start.
-    if file_chunk or new_segment { offset += start - address }
+    if requested != null {
+      if file_chunk or new_segment { offset = align_up(offset, chunk.align) }
+    } else if file_chunk or new_segment {
+      offset += start - address
+    }
     if new_segment and !file_chunk { address = start }
     if in_relro and relro_start == null and !beyond {
       relro_start = start
@@ -388,6 +396,32 @@ export pure symbol_address(resolution: plan.Resolution, layout: plan.Layout, sit
 ## Only the relocations of such sections may use it.
 export pure symbol_in_file(resolution: plan.Resolution, layout: plan.Layout, site: plan.Site) -> Result[Int, failure.LinkError] {
   address_of(resolution, layout, site, true)
+}
+
+## The address a place gives in a finished layout. An InSection place names no object and is refused.
+export pure place_address(layout: plan.Layout, place: object.Place, value: Int) -> Result[Int, failure.LinkError] {
+  match place {
+    object.Absolute => Ok(value)
+    object.InObject(owner, index) => {
+      let base = layout.addresses[owner][index]
+      if base == null { return Err(failure.malformed("<linker>", f"symbol in section {index}, which is not loaded")) }
+      Ok((base ?? 0) + value)
+    }
+    object.InSection(_) => Err(failure.malformed("<linker>", "a section place needs its object"))
+    object.Undefined => Ok(0)
+    object.Common => Err(failure.unsupported("common symbol used as a definition"))
+    object.ChunkStart(name) => Ok(edges(layout, name)?.start)
+    object.ChunkEnd(name) => Ok(edges(layout, name)?.end)
+    object.ChunkSize(name) => {
+      let found = edges(layout, name)?
+      Ok(found.end - found.start)
+    }
+    object.ImageStart => Ok(image_start(layout).address)
+    object.ImageEnd => Ok(image_edge(layout, 0, false))
+    object.TextEnd => Ok(image_edge(layout, abi.SHF_EXECINSTR, false))
+    object.DataEnd => Ok(image_edge(layout, 0, true))
+    object.BssStart => Ok(bss_start(layout))
+  }
 }
 
 pure address_of(resolution: plan.Resolution, layout: plan.Layout, site: plan.Site, in_file: Bool) -> Result[Int, failure.LinkError] {
