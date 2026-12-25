@@ -9,7 +9,6 @@ use src.contracts.plan
 use src.contracts.request
 use src.layout.notes
 use src.layout.placement
-use src.layout.relro
 use src.layout.segments as segs
 use src.linker.ehframe
 use src.linker.property
@@ -92,7 +91,6 @@ pure segment_named(chunks: List[plan.Chunk], name: Str) -> plan.Chunk? {
 # One attempt with a given program-header count: token placement, file offsets and the segments they produce.
 pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared, policy: segs.Policy, guess: Int) -> Result[plan.Layout, failure.LinkError] {
   let page = policy.page
-  let pie = relro.position_independent(kind)
   let orders = prepared.section_order
   let ehdr_rank = token_index(orders, "EHDR")
   let phdr_rank = token_index(orders, "PHDR")
@@ -238,11 +236,9 @@ pure attempt(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: req
   let loadable = [chunk for chunk in placed if chunk.flags.word_and(abi.SHF_ALLOC) != 0 and !is_tbss(chunk)] |> sort-by { |chunk| chunk.address }
   segments += notes.segments(loadable, segs.note_flags(policy))
   segments += placement.load_segments(sorted_loads, page)
-  if pie {
-    if let dynamic = segment_named(placed, ".dynamic") {
-      if dynamic.size != 0 {
-        segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(dynamic, policy), offset: dynamic.offset, address: dynamic.address, file_size: dynamic.size, memory_size: dynamic.size, align: 8)]
-      }
+  if let dynamic = segment_named(placed, ".dynamic") {
+    if dynamic.flags.word_and(abi.SHF_ALLOC) != 0 and dynamic.size != 0 {
+      segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(dynamic, policy), offset: dynamic.offset, address: dynamic.address, file_size: dynamic.size, memory_size: dynamic.size, align: 8)]
     }
   }
   if let template = template_segment(placed) {

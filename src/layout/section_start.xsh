@@ -9,7 +9,6 @@ use src.contracts.plan
 use src.contracts.request
 use src.layout.notes
 use src.layout.placement
-use src.layout.relro
 use src.layout.segments as segs
 use src.linker.ehframe
 use src.linker.property
@@ -52,7 +51,7 @@ pure segment_named(chunks: List[plan.Chunk], name: Str) -> plan.Chunk? {
   null
 }
 
-pure other_segments(chunks: List[plan.Chunk], policy: segs.Policy, pie: Bool) -> List[plan.Segment] {
+pure other_segments(chunks: List[plan.Chunk], policy: segs.Policy) -> List[plan.Segment] {
   let page = policy.page
   var segments: List[plan.Segment] = []
   if let interp = segment_named(chunks, ".interp") {
@@ -72,11 +71,9 @@ pure other_segments(chunks: List[plan.Chunk], policy: segs.Policy, pie: Bool) ->
   }
   let sorted = items |> sort-by { |item| item.address }
   segments += placement.load_segments(sorted, page)
-  if pie {
-    if let dynamic = segment_named(chunks, ".dynamic") {
-      if dynamic.size != 0 {
-        segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(dynamic, policy), offset: dynamic.offset, address: dynamic.address, file_size: dynamic.size, memory_size: dynamic.size, align: 8)]
-      }
+  if let dynamic = segment_named(chunks, ".dynamic") {
+    if dynamic.flags.word_and(abi.SHF_ALLOC) != 0 and dynamic.size != 0 {
+      segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(dynamic, policy), offset: dynamic.offset, address: dynamic.address, file_size: dynamic.size, memory_size: dynamic.size, align: 8)]
     }
   }
   if let template = template_segment(chunks) {
@@ -95,7 +92,6 @@ pure other_segments(chunks: List[plan.Chunk], policy: segs.Policy, pie: Bool) ->
 
 pure placed_once(resolution: plan.Resolution, chunks: List[plan.Chunk], machine: request.Machine, limits: request.Limits, kind: request.OutputKind, base: Int, prepared: placement.Prepared, policy: segs.Policy, guess: Int) -> Result[plan.Layout, failure.LinkError] {
   let page = policy.page
-  let pie = relro.position_independent(kind)
   let headers_size = HEADER_SIZE + PROGRAM_HEADER_SIZE * guess
   var placed = chunks
   var tls_align = 1
@@ -174,7 +170,7 @@ pure placed_once(resolution: plan.Resolution, chunks: List[plan.Chunk], machine:
     }
   }
   var with_header = [plan.Chunk(name: "EHDR", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC, align: 8, address: base, offset: 0, size: headers_size, pieces: [])] + placed
-  let others = other_segments(with_header, policy, pie)
+  let others = other_segments(with_header, policy)
   let total = others.len() + 1
   let phdr = plan.Segment(kind: abi.PT_PHDR, flags: abi.PF_R, offset: HEADER_SIZE, address: base + HEADER_SIZE, file_size: PROGRAM_HEADER_SIZE * total, memory_size: PROGRAM_HEADER_SIZE * total, align: 8)
   let segments = [phdr] + others
