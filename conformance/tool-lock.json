@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "status": "B0 partial: darwin-arm64 development host only; no oracle evidence may be recorded until every pending and mismatched entry is resolved",
+  "host": {"os": "Darwin", "arch": "arm64"},
+  "pinned": [
+    {"name": "xsht", "version": "0.0.1", "build_commit": "0701d5d272ffaedbedeb900d9094f2d869aa4d1f", "sha256": "3311a4e0f7950ee780f476693a8efdad1e377cae4f98909640387b357e054bff"},
+    {"name": "xsh", "source_commit": "375bafb2724aec366a0239b931fe727b291d627f", "sha256": "42094ba402dd78063cf935ff50e3e2e02f613c70363d51d74a03c48f66e7840b", "note": "local release build at the sources.lock.json commit"},
+    {"name": "mold", "version": "3.1.0", "build_commit": "546452484976e727f83d326bd576ef500108c30e", "sha256": "a9f5b11450dc11abbe408d8392b6ea9de78d5ec031cda66307b9521bf1bdeb10", "note": "fork build descended from the donor commit; usable as darwin host reference only, not the donor revision"}
+  ],
+  "mismatched": [
+    {"name": "xsht", "expected": "xsh/xsht pair built from sources.lock.json xsh commit", "found": "xsht build 0701d5d is not the same commit as the xsh pin 375bafb; owner must choose which commit is the pair pin"}
+  ],
+  "pending": [
+    "mold 3.1.0 donor build at 8293c8b8f50c0fddb35cfb02ec1af445732841c0 (Linux)",
+    "lld exact version and sha256",
+    "GNU ld exact version and sha256",
+    "readelf / llvm-readobj",
+    "compiler and assembler for ELF targets (host clang targets Mach-O)",
+    "musl and crabc sysroot manifests",
+    "psABI references and upstream mold test manifest"
+  ]
+}
