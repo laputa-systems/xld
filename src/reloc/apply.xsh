@@ -1,5 +1,6 @@
 ##! Applies one input section's relocations. The arithmetic lives in the processor modules.
 
+use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
@@ -99,13 +100,92 @@ pure rewritten(resolution: plan.Resolution, layout: plan.Layout, object_index: I
   }
 }
 
+type RelaxPatch = {start: Int, contents: Bytes, absorbed: Int}
+
+const AMD64_PC32 = 2
+const ARM64_ADR_PREL_PG_HI21 = 275
+const ARM64_ADR_GOT_PAGE = 311
+const ARM64_LD64_GOT_LO12_NC = 312
+const ARM64_ADD_ABS_LO12_NC = 277
+const STT_GNU_IFUNC = 10
+
+pure linktime_site(resolution: plan.Resolution, object_index: Int, entry: object.Relocation) -> Result[plan.Site?, failure.LinkError] {
+  let site = symbols.definition(resolution, object_index, entry.symbol)?
+  if site == null { return Ok(null) }
+  let chosen = site ?? plan.Site(object: 0, symbol: 0)
+  let unit = resolution.objects[chosen.object]
+  let symbol = unit.symbols[chosen.symbol]
+  if symbol.kind == STT_GNU_IFUNC { return Ok(null) }
+  if symbol.place is object.Absolute and (resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.StaticPie) { return Ok(null) }
+  if resolution.output_kind == request.Shared {
+    let visible = symbol.visibility == 0 or symbol.visibility == 3
+    if (symbol.bind == abi.STB_GLOBAL or symbol.bind == abi.STB_WEAK) and visible { return Ok(null) }
+  }
+  if unit.name == "<linker>" {
+    match symbol.place {
+      object.InSection(section) => {
+        let name = unit.sections[section].name
+        if name == ".plt" or name == ".copyrel" or name == ".copyrel.rel.ro" { return Ok(null) }
+      }
+      else => ()
+    }
+  }
+  Ok(site)
+}
+
+pure got_relaxation(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int, ordered: List[object.Relocation], position: Int) -> Result[RelaxPatch?, failure.LinkError] {
+  let unit = resolution.objects[object_index]
+  let section = unit.sections[section_index]
+  let entry = ordered[position]
+  let loaded = layout.addresses[object_index][section_index]
+  if loaded == null { return Ok(null) }
+  let base = loaded ?? 0
+  match unit.machine {
+    request.Amd64 => {
+      let kind = entry.kind
+      if kind != 41 and kind != 42 { return Ok(null) }
+      if entry.offset < 3 { return Ok(null) }
+      guard let site = linktime_site(resolution, object_index, entry)? else { return Ok(null) }
+      let target = arrange.symbol_address(resolution, layout, site)?
+      let context = section.data.slice(entry.offset - 3, length: 3)
+      let prefix = amd64.relax_got_prefix(kind, context)
+      if prefix == null { return Ok(null) }
+      match encoded(request.Amd64, AMD64_PC32, b"\0\0\0\0", relocation.Operands(symbol: target, addend: entry.addend, place: base + entry.offset)) {
+        Ok(disp) => {
+          let length = amd64.relax_got_prefix_len(kind)
+          Ok(RelaxPatch(start: entry.offset - length, contents: bytes.concat([prefix ?? b"", disp]), absorbed: 0))
+        }
+        Err(_) => Ok(null)
+      }
+    }
+    request.Arm64 => {
+      if entry.kind != ARM64_ADR_GOT_PAGE or !resolution.relax { return Ok(null) }
+      if position + 1 >= ordered.len() { return Ok(null) }
+      let next = ordered[position + 1]
+      if next.offset != entry.offset + 4 or next.kind != ARM64_LD64_GOT_LO12_NC or next.symbol != entry.symbol or next.addend != entry.addend or entry.addend != 0 { return Ok(null) }
+      if entry.offset + 8 > section.data.len() { return Ok(null) }
+      guard let site = linktime_site(resolution, object_index, entry)? else { return Ok(null) }
+      let target = arrange.symbol_address(resolution, layout, site)?
+      let adrp = section.data.slice(entry.offset, length: 4)
+      let ldr = section.data.slice(entry.offset + 4, length: 4)
+      match arm64.relax_got_pair(adrp, ldr, target, base + entry.offset) {
+        Ok(patched) => {
+          if patched == null { return Ok(null) }
+          Ok(RelaxPatch(start: entry.offset, contents: patched ?? b"", absorbed: 1))
+        }
+        Err(_) => Ok(null)
+      }
+    }
+  }
+}
+
 ## The final contents of a loaded input section that has file contents.
 export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int) -> Result[Bytes, failure.LinkError] {
   let unit = resolution.objects[object_index]
   let section = unit.sections[section_index]
   let entries = unit.relocations[section_index]
   if entries.is_empty() { return Ok(section.data) }
-  let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared
+  let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.Exec
   let loaded = layout.addresses[object_index][section_index]
   # A section that is in the file but not in memory has its offset in its output section as P.
   var base = loaded
@@ -117,6 +197,16 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   var position = 0
   while position < ordered.len() {
     let entry = ordered[position]
+    let relaxed_got = got_relaxation(resolution, layout, object_index, section_index, ordered, position)?
+    if relaxed_got != null {
+      let patch = relaxed_got ?? RelaxPatch(start: 0, contents: b"", absorbed: 0)
+      if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
+      if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
+      parts += [section.data.slice(cursor, length: patch.start - cursor), patch.contents]
+      cursor = patch.start + patch.contents.len()
+      position += 1 + patch.absorbed
+      continue
+    }
     if !dynamic and sequence.rewrites(unit.machine, section.data, entry) {
       let patch = rewritten(resolution, layout, object_index, section_index, ordered, position)?
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
@@ -185,6 +275,19 @@ export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, obje
       let replacements = sequence.emitted_kinds(unit.machine, mapped, position, patch.absorbed)
       if position + 1 + patch.absorbed > sorted.len() { return Err(failure.malformed(unit.name, f"a relocation sequence in {section.name} lies outside the section")) }
       for offset, kind in replacements { kinds[sorted[position + offset].slot] = kind }
+      position += 1 + patch.absorbed
+      continue
+    }
+    let relaxed_got = got_relaxation(resolution, layout, object_index, section_index, mapped, position)?
+    if relaxed_got != null {
+      let patch = relaxed_got ?? RelaxPatch(start: 0, contents: b"", absorbed: 0)
+      if position + 1 + patch.absorbed > sorted.len() { return Err(failure.malformed(unit.name, f"a relaxation in {section.name} lies outside the section")) }
+      if unit.machine == request.Amd64 {
+        kinds[sorted[position].slot] = AMD64_PC32
+      } else {
+        kinds[sorted[position].slot] = ARM64_ADR_PREL_PG_HI21
+        kinds[sorted[position + 1].slot] = ARM64_ADD_ABS_LO12_NC
+      }
       position += 1 + patch.absorbed
       continue
     }

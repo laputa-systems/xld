@@ -107,11 +107,11 @@ test groups_and_reader_state_sit_at_their_position {
 
 test output_kind_follows_static_pie_shared_and_relocatable {
   assert parsed(["-static"]).output_kind == request.Static
-  assert parsed(["a.o"]).output_kind == request.Static
+  assert parsed(["a.o"]).output_kind == request.Exec
   assert parsed(["-pie"]).output_kind == request.Pie
   assert parsed(["-static", "-pie"]).output_kind == request.StaticPie
   assert parsed(["-pie", "-static"]).output_kind == request.StaticPie
-  assert parsed(["-pie", "--no-pie"]).output_kind == request.Static
+  assert parsed(["-pie", "--no-pie"]).output_kind == request.Exec
   assert parsed(["-shared"]).output_kind == request.Shared
   assert parsed(["--shared", "-pie"]).output_kind == request.Pie
   assert parsed(["-r"]).output_kind == request.Relocatable
@@ -351,14 +351,13 @@ test a_plain_static_link_is_let_through {
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
-    ["-I", "x"],
     ["-soname", "x"],
-    ["-rpath", "x"],
-    ["--disable-new-dtags"],
     ["--relocatable-merge-sections"],
     ["--unique=x"],
     ["--allow-shlib-undefined"],
     ["--dynamic-list-data"],
+    ["-rpath", "x"],
+    ["--disable-new-dtags"],
     ["--exclude-libs=ALL"],
     ["-shared", "--filter=x"],
     ["-F", "x", "-shared"],
@@ -388,7 +387,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-z", "nodelete"],
     ["-z", "nodlopen"],
     ["-z", "nodump"],
-    ["-z", "nocopyreloc"],
     ["-z", "keep-text-section-prefix"],
     ["-z", "start-stop-visibility=protected"],
     ["-z", "rodynamic"],

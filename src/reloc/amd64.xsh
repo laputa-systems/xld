@@ -75,6 +75,34 @@ pure signed(value: Int, size: Int) -> Result[Bytes, relocation.EncodeError] {
   }
 }
 
+## The bytes before a relaxable GOT load's operand field, rewritten to the direct form, or null for another instruction.
+## context holds the three bytes before the field.
+export pure relax_got_prefix(kind: Int, context: Bytes) -> Bytes? {
+  if context.len() < 3 { return null }
+  let first = context.byte_at(1) ?? -1
+  let second = context.byte_at(2) ?? -1
+  if kind == R_X86_64_GOTPCRELX {
+    if first == 255 and second == 21 { return b"\x40\xe8" }
+    if first == 255 and second == 37 { return b"\x40\xe9" }
+    return null
+  }
+  if kind == R_X86_64_REX_GOTPCRELX {
+    let rex = context.byte_at(0) ?? -1
+    if (rex == 72 or rex == 76) and first == 139 and second.word_and(199) == 5 {
+      match bytes.from_ints([rex, 141, second]) {
+        Ok(data) => return data
+        Err(_) => return null
+      }
+    }
+  }
+  null
+}
+
+## The number of bytes before the field that a rewritten GOT load replaces.
+export pure relax_got_prefix_len(kind: Int) -> Int {
+  if kind == R_X86_64_GOTPCRELX { 2 } else { 3 }
+}
+
 ## Computes the patched field. before holds the field's width(kind) bytes from the input section.
 export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> Result[Bytes, relocation.EncodeError] {
   let absolute = operands.symbol + operands.addend

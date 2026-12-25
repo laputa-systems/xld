@@ -120,7 +120,7 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, search
   next.total += data.len()
   match kind_of(path, data) {
     SharedObject => {
-      let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
+      let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared or wanted.output_kind is request.Exec
       if next.state.is_static {
         return Err(failure.LinkError.Usage(message: f"{path}: attempted static link of a dynamic object"))
       }
