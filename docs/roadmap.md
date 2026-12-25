@@ -84,7 +84,7 @@ Suggested order:
 - Linker scripts carrying PROVIDE or VERSION blocks are refused in `src/io/inputs.xsh`; `pack-scripts` and `pack-version-scripts` cover them.
 - Copy relocations are refused by name (`needs a copy relocation or -fPIC`) until `pack-copyrel-plt`; a shared library's symbol versions and version scripts wait for `pack-symbol-versions`.
 - `xld` has no phase timing instrumentation; the runtime fixture reports total wall/CPU time and peak RSS only. The fixture also keeps `.gcc_except_table.<symbol>` sections separate where mold merges them (output 11.4% larger on that fixture).
-- The review against the coding standards for everything since `e359f28` has not been done. It is due before the campaign is called finished.
+- Standards gate `e359f28..89358a3` ran with a fresh River DeepSeek reviewer (verdict must-fix, 20 grouped findings). Disposition: not applied where the repository's own contract wins — donor-worded exit status 1 and refusal text (`tests/ladder/common.inc`, `src/cli/arguments.xsh`), `--help` refused by name, `Str` paths in `Request`, flat `LinkError` messages, and table-driven CLI dispatch are deliberate, documented shapes; signal handling in `src/main.xsh` and atomic staging wait for an XSH signal API; `dev/` shellcheck disables, `sh -c` wrappers and the deleted `dev/check.sh` cases-table validation (including duplicate-row detection in `dev/score.awk`) are follow-up hardening. Remaining findings are tracked here for the next standards pass.
 - The commit `e704d4c` is titled as a documentation change but holds the judge and the first linker; the commit after it says so.
 
 ### For the owner
