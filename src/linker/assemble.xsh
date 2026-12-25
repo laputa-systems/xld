@@ -7,6 +7,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.linker.boundaries
 use src.linker.commons
+use src.linker.got
 
 pure shifted(symbol: object.Symbol, base: Int) -> object.Symbol {
   match symbol.place {
@@ -52,5 +53,6 @@ export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], m
     merged,
     commons.part(objects, sites),
     boundaries.part(objects, sites),
+    got.part(objects, sites, machine),
   ], machine)
 }

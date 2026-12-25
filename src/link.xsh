@@ -11,6 +11,7 @@ use src.io.report
 use src.layout.arrange
 use src.layout.merge
 use src.linker.assemble
+use src.linker.got
 use src.resolve.gc
 use src.resolve.symbols
 
@@ -189,7 +190,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let merged = merge.merge(objects)?
   objects = merged.objects
   let inputs = symbols.resolve(objects)?
-  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part)])?
+  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part)])?
+  let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
   let bytes_out = image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)?
   Ok(Built(image: bytes_out, removed: removed))
