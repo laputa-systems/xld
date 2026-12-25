@@ -14,8 +14,9 @@ const MOST_SECTIONS = 65279
 ## The symbol table and its strings, ready to write. first_global is the index of the first non-local symbol.
 export type Tables = {symtab: Bytes, strtab: Bytes, first_global: Int}
 
-## What follows the segments: the bytes from the end of the file contents, where the header table starts, and its counts.
-export type Tail = {data: Bytes, table_offset: Int, count: Int, names_index: Int}
+## What follows the segments: the bytes from the end of the file contents, where the header table starts, its counts,
+## and the size of a section header entry (0 when the image has no section header table).
+export type Tail = {data: Bytes, table_offset: Int, count: Int, names_index: Int, header_size: Int = 64}
 
 type Header = {name: Int, kind: Int, flags: Int, address: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
 
@@ -42,7 +43,18 @@ pure aligned(value: Int, align: Int) -> Int {
 
 ## Builds the tables and the section header table for a file whose contents end at content_end. A null symbols leaves
 ## .symtab and .strtab out. Header order: null, one per chunk in layout order, then .symtab, .strtab, .shstrtab.
-export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int) -> Result[Tail, failure.LinkError] {
+## Without section headers the tables follow the contents in the donor's order, .strtab then .symtab, and there is no
+## .shstrtab or header table.
+export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int, headers: Bool = true) -> Result[Tail, failure.LinkError] {
+  if !headers {
+    if symbols != null {
+      let strtab_start = content_end
+      let symtab_start = aligned(strtab_start + symbols.strtab.len(), 8)
+      let pad = symtab_start - strtab_start - symbols.strtab.len()
+      return Ok(Tail(data: bytes.concat([symbols.strtab, pack.padding(pad)?, symbols.symtab]), table_offset: 0, count: 0, names_index: 0, header_size: 0))
+    }
+    return Ok(Tail(data: b"", table_offset: 0, count: 0, names_index: 0, header_size: 0))
+  }
   let count = 1 + layout.chunks.len() + (if symbols == null { 1 } else { 3 })
   if count > MOST_SECTIONS { return Err(failure.unsupported(f"{count} output sections, more than {MOST_SECTIONS}")) }
   var names = [chunk.name for chunk in layout.chunks]

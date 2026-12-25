@@ -314,7 +314,7 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["a.o"]) == ""
   assert refused_option(["-r", "-o", "out.o", "a.o"]) == ""
   assert refused_option(["-r", "--wrap=x", "a.o"]) == "--wrap"
-  assert refused_option(["-r", "-S", "a.o"]) == "-r with --strip-debug or --strip-all"
+  assert refused_option(["-r", "-S", "a.o"]) == ""
   assert refused_option(["-r", "--build-id", "a.o"]) == "-r with --build-id"
   assert refused_option(["-static", "--separate-debug-file", "-o", "out", "a.o"]) == ""
   assert refused_option(["-r", "--separate-debug-file", "a.o"]) == "-r with --separate-debug-file"
@@ -339,10 +339,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-soname", "x"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
-    ["-x"],
-    ["--retain-symbols-file=f"],
     ["-q"],
-    ["--discard-none"],
     ["--relocatable-merge-sections"],
     ["--init=x"],
     ["--fini=x"],
@@ -388,7 +385,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--oformat=binary"],
     ["--no-rosegment"],
     ["--execute-only"],
-    ["--zero-to-bss"],
     ["--compact-debug"],
     ["--shuffle-sections"],
     ["--reverse-sections"],
@@ -415,7 +411,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-z", "separate-code"],
     ["-z", "stack-size=4096"],
     ["-z", "start-stop-visibility=protected"],
-    ["-z", "nosectionheader"],
     ["-z", "rodynamic"],
     ["-z", "rewrite-endbr"],
     ["-z", "dynamic-undefined-weak"],

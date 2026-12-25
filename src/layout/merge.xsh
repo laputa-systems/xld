@@ -1,4 +1,5 @@
 ##! Merges equal entries of mergeable sections (SHF_MERGE, with or without SHF_STRINGS) into sections of the linker's object.
+##! The output's .comment is always such a section, carrying the donor's identification string.
 
 use src.contracts.abi
 use src.contracts.failure
@@ -12,6 +13,9 @@ export type Merged = {objects: List[object.Object], part: linker.Part}
 
 ## Where the part's first section lands in the linker's object, after its null section.
 export const FIRST_SECTION = 1
+
+## The identification string the donor writes into .comment.
+export const COMMENT_VERSION = "mold 3.1.0 (8293c8b8f50c0fddb35cfb02ec1af445732841c0; compatible with GNU ld)"
 
 # One merged output section: input sections with equal name, flags, type and entry size.
 type Group = {name: Str, kind: Int, flags: Int, entry_size: Int, align: Int, size: Int}
@@ -55,7 +59,7 @@ pure group_name(section: object.Section) -> Str {
 
 pure is_candidate(unit: object.Object, index: Int) -> Bool {
   let section = unit.sections[index]
-  if section.flags.word_and(abi.SHF_MERGE) == 0 or section.flags.word_and(abi.SHF_ALLOC) == 0 { return false }
+  if section.flags.word_and(abi.SHF_MERGE) == 0 { return false }
   if section.flags.word_and(abi.SHF_TLS) != 0 or section.kind != abi.SHT_PROGBITS { return false }
   if section.entry_size <= 0 or section.size == 0 or section.data.len() != section.size { return false }
   section.size % section.entry_size == 0 and unit.relocations[index].is_empty()
@@ -104,8 +108,9 @@ pure zeros(count: Int) -> Result[Bytes, failure.LinkError] {
   }
 }
 
-# Splits every mergeable section into entries and numbers the distinct ones in order of first appearance.
-pure collect(objects: List[object.Object]) -> Entries {
+# Splits every mergeable section into entries and numbers the distinct ones in order of first appearance. A non-null
+# comment adds its NUL-terminated text to the .comment section, creating that section when no input has one.
+pure collect(objects: List[object.Object], comment: Str?) -> Entries {
   var groups: List[Group] = []
   var group_ids: Map[Int] = {}
   var splits: Map[Split] = {}
@@ -143,6 +148,27 @@ pure collect(objects: List[object.Object]) -> Entries {
         entries += [entry]
       }
       splits[f"{object_index} {index}"] = Split(group: group, starts: starts, entries: entries)
+    }
+  }
+  if comment != null {
+    let text = comment ?? ""
+    var group = -1
+    for index, item in groups {
+      if item.name == ".comment" and item.kind == abi.SHT_PROGBITS { group = index }
+    }
+    if group < 0 {
+      group = groups.len()
+      groups += [Group(name: ".comment", kind: abi.SHT_PROGBITS, flags: abi.SHF_MERGE + abi.SHF_STRINGS, entry_size: 1, align: 1, size: 0)]
+    }
+    let content = bytes.concat([bytes.from_text(text), b"\0"])
+    let entry_key = f"{group} {content.hex()}"
+    var entry = entry_ids.get(entry_key) ?? -1
+    if entry < 0 {
+      entry = data.len()
+      entry_ids[entry_key] = entry
+      data += [content]
+      group_of += [group]
+      align += [1]
     }
   }
   Entries(groups: groups, splits: splits, data: data, group_of: group_of, align: align)
@@ -252,9 +278,10 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
 }
 
 ## Merges the equal entries of mergeable sections across all objects, keeping the first of each in input order.
-## A section is left alone when it has relocations, is not loaded, or does not split into whole entries.
-export pure merge(objects: List[object.Object]) -> Result[Merged, failure.LinkError] {
-  let found = collect(objects)
+## A section is left alone when it has relocations, is not loaded, or does not split into whole entries. A non-null
+## comment is added to the merged .comment section.
+export pure merge(objects: List[object.Object], comment: Str? = null) -> Result[Merged, failure.LinkError] {
+  let found = collect(objects, comment)
   if found.groups.is_empty() { return Ok(Merged(objects: objects, part: linker.Part(sections: [], symbols: [], relocations: []))) }
   let laid = lay_out(found)?
   var rewritten: List[object.Object] = []

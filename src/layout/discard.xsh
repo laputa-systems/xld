@@ -23,3 +23,32 @@ pure strip_one(unit: object.Object) -> object.Object {
 export pure strip_debug(objects: List[object.Object]) -> List[object.Object] {
   [strip_one(unit) for unit in objects]
 }
+
+pure all_zero(data: Bytes) -> Bool {
+  if data.len() == 0 { return false }
+  for byte in data {
+    if byte != 0 { return false }
+  }
+  true
+}
+
+## Converts each allocated, writable, non-executable PROGBITS section with no relocations and non-empty all-zero
+## contents to SHT_NOBITS, as --zero-to-bss asks. Symbols keep their places and offsets.
+export pure zero_to_bss(objects: List[object.Object]) -> List[object.Object] {
+  var result: List[object.Object] = []
+  for unit in objects {
+    var sections = unit.sections
+    var changed = false
+    for index, section in unit.sections {
+      if section.kind != abi.SHT_PROGBITS { continue }
+      let flags = section.flags
+      if flags.word_and(abi.SHF_ALLOC) == 0 or flags.word_and(abi.SHF_WRITE) == 0 or flags.word_and(abi.SHF_EXECINSTR) != 0 { continue }
+      if !unit.relocations[index].is_empty() { continue }
+      if !all_zero(section.data) { continue }
+      sections[index] = {...section, kind: abi.SHT_NOBITS, data: b""}
+      changed = true
+    }
+    result += [if changed { {...unit, sections: sections} } else { unit }]
+  }
+  result
+}
