@@ -25,13 +25,13 @@ build-id	cheap	symtab	landed	+src/,+tests/	sh dev/cases.sh ladder/30-build-id
 tables	cheap	skeleton	landed	src/dynamic/hash.xsh,tests/dynamic/	xsht test tests/dynamic
 script-parser	strong	skeleton	landed	src/script/,tests/script/	xsht test tests/script
 version-script-parser	cheap	skeleton	landed	src/version/,tests/version/	xsht test tests/version
-demangle	cheap	skeleton	pending	src/demangle/,tests/demangle/	xsht test tests/demangle
+demangle	cheap	skeleton	landed	src/demangle/,tests/demangle/	xsht test tests/demangle
 thunks-plan	cheap	reloc-arm64	landed	src/layout/thunks.xsh,tests/layout/thunks_test.xsh	xsht test tests/layout/thunks_test.xsh
 dynamic-read	strong	reader	landed	src/elf/shared.xsh,tests/elf/shared_test.xsh	xsht test tests/elf/shared_test.xsh
 plt-code	strong	reloc-amd64,reloc-arm64	pending	src/dynamic/plt.xsh,tests/dynamic/plt_test.xsh,+src/contracts/	xsht test tests/dynamic/plt_test.xsh
 version-tables	cheap	tables	pending	src/dynamic/versions.xsh,tests/dynamic/versions_test.xsh	xsht test tests/dynamic/versions_test.xsh
-version-assign	strong	version-script-parser	pending	src/version/assign.xsh,tests/version/assign_test.xsh,+src/version/	xsht test tests/version/assign_test.xsh
-relr	cheap	skeleton	pending	src/dynamic/relr.xsh,tests/dynamic/relr_test.xsh	xsht test tests/dynamic/relr_test.xsh
+version-assign	strong	version-script-parser	landed	src/version/assign.xsh,tests/version/assign_test.xsh,+src/version/	xsht test tests/version/assign_test.xsh
+relr	cheap	skeleton	landed	src/dynamic/relr.xsh,tests/dynamic/relr_test.xsh	xsht test tests/dynamic/relr_test.xsh
 script-inputs	strong	inputs,script-parser	pending	+src/,+tests/	xsht test tests/io/script_test.xsh
 map	cheap	inputs	pending	+src/,+tests/	xsht test tests/report
 symbol-table-options	cheap	symtab,inputs	pending	+src/,+tests/	xsht test tests/emit/symbol_options_test.xsh
