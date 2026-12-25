@@ -59,6 +59,8 @@ ladder/26-eh-frame	aarch64	native
 ladder/26-eh-frame	x86_64	emulated
 ladder/27-relocatable	aarch64	native
 ladder/27-relocatable	x86_64	emulated
+ladder/28-defsym	aarch64	native
+ladder/28-defsym	x86_64	emulated
 ladder/29-response-file	aarch64	native
 ladder/29-response-file	x86_64	emulated
 ladder/30-build-id	aarch64	native
