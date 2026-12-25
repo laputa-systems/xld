@@ -74,6 +74,8 @@ export const STT_GNU_IFUNC = 10
 
 ## Loadable segment.
 export const PT_LOAD = 1
+## Auxiliary notes.
+export const PT_NOTE = 4
 ## Thread-local storage template.
 export const PT_TLS = 7
 ## Stack permissions.

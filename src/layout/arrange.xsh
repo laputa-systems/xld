@@ -6,6 +6,8 @@ use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
 use src.layout.initfini
+use src.layout.notes
+use src.linker.buildid
 
 const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
@@ -44,6 +46,8 @@ pure rank(kind: Int, flags: Int) -> Int {
 pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, failure.LinkError] {
   if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>") or section.kind == abi.SHT_SYMTAB or section.kind == abi.SHT_STRTAB or section.kind == abi.SHT_RELA { return Ok(false) }
   if section.flags.word_and(abi.SHF_EXCLUDE) != 0 or section.name in DROPPED_NAMES { return Ok(false) }
+  # An identifier from an earlier link is not this output's.
+  if section.name == buildid.SECTION and unit.name != "<linker>" { return Ok(false) }
   if section.flags.word_and(abi.SHF_ALLOC) == 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} that is not loaded")) }
   if section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: thread-local section {section.name}")) }
   if section.flags.word_and(abi.SHF_WRITE) != 0 and section.flags.word_and(abi.SHF_EXECINSTR) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} that is writable and executable")) }
@@ -92,7 +96,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     let group = if rank(chunk.kind, chunk.flags) == 3 { 2 } else { rank(chunk.kind, chunk.flags) }
     if group not in ranks { ranks += [group] }
   }
-  let headers = HEADER_SIZE + PROGRAM_HEADER_SIZE * (ranks.len() + 1)
+  let headers = HEADER_SIZE + PROGRAM_HEADER_SIZE * (ranks.len() + 1 + notes.segments(chunks).len())
   var segments: List[plan.Segment] = [plan.Segment(kind: abi.PT_LOAD, flags: abi.PF_R, offset: 0, address: IMAGE_BASE, file_size: headers, memory_size: headers, align: page)]
   var addresses: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
   var offset = headers
@@ -121,6 +125,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     segments[last].file_size = offset - segments[last].offset
     segments[last].memory_size = address - segments[last].address
   }
+  segments += notes.segments(chunks)
   segments += [plan.Segment(kind: abi.PT_GNU_STACK, flags: abi.PF_R + abi.PF_W, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 16)]
   Ok(plan.Layout(chunks: chunks, segments: segments, addresses: addresses, file_size: offset))
 }

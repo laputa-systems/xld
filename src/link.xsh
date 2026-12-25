@@ -5,7 +5,9 @@ use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
 use src.elf.object
+use src.emit.digest
 use src.emit.image
+use src.io.entropy
 use src.io.files
 use src.layout.arrange
 use src.layout.merge
@@ -43,9 +45,11 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   let merged = merge.merge(objects)?
   objects = merged.objects
   let inputs = symbols.resolve(objects)?
-  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part)])?
+  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part, wanted.build_id)])?
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
-  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip_all)
+  let built = image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip_all)?
+  let random = if wanted.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
+  digest.stamp(wanted.build_id, resolution, layout, built, random)
 }
 
 ## Links and publishes the output. On failure the output path is untouched.
