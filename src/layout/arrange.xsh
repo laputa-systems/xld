@@ -39,8 +39,8 @@ export pure align_up(value: Int, align: Int) -> Int {
   if align <= 1 { value } else { (value + align - 1).word_and(0 - align) }
 }
 
-pure output_name(name: Str, kind: Int, prepared: placement.Prepared) -> Str {
-  names.output_name(name, kind, prepared)
+pure output_name(name: Str, kind: Int, merged: Bool, prepared: placement.Prepared) -> Str {
+  names.output_name(name, kind, merged, prepared)
 }
 
 pure is_tls(flags: Int) -> Bool {
@@ -101,12 +101,24 @@ pure in_region(chunk: plan.Chunk, bind_now: Bool) -> Bool {
 
 # Within a rank, a position-independent output puts the dynamic relocations first and the RELRO region before other data.
 # Thread-local sections stay together at the start of the data either way.
+pure text_priority(name: Str) -> Int {
+  if name == ".init" { return -4 }
+  if name == ".fini" { return -3 }
+  if name == ".text.startup" { return -2 }
+  if name == ".text.exit" { return -1 }
+  0
+}
+
 pure sort_key(chunk: plan.Chunk, pie: Bool, bind_now: Bool) -> Int {
   let section_rank = rank(chunk.kind, chunk.flags)
-  if !pie or section_rank == 1 or section_rank == 3 { return section_rank * 16 + order(chunk.kind, chunk.flags) % 4 }
-  if section_rank == 0 { return relro.leading(chunk.name) }
-  if section_rank == 2 and !is_tls(chunk.flags) { return section_rank * 16 + 2 + relro.order_with_plt(chunk.name, bind_now) }
-  section_rank * 16 + order(chunk.kind, chunk.flags) % 4
+  let tie = if section_rank == 1 { text_priority(chunk.name) + 8 } else { 8 }
+  var base = section_rank * 16 + order(chunk.kind, chunk.flags) % 4
+  if pie and section_rank == 0 {
+    base = relro.leading(chunk.name)
+  } else if pie and section_rank == 2 and !is_tls(chunk.flags) {
+    base = section_rank * 16 + 2 + relro.order_with_plt(chunk.name, bind_now)
+  }
+  base * 16 + tie
 }
 
 pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: placement.Prepared, order_regular: Bool) -> Result[List[plan.Chunk], failure.LinkError] {
@@ -115,7 +127,8 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
   for object_index, unit in objects {
     for section_index, section in unit.sections {
       if !admitted(unit, section, prepared)? { continue }
-      let name = output_name(section.name, section.kind, prepared)
+      let merged_name = unit.name == "<linker>" and section.flags.word_and(abi.SHF_MERGE) != 0
+      let name = output_name(section.name, section.kind, merged_name, prepared)
       let section_rank = rank(section.kind, section.flags)
       let key = f"{section_rank} {name}"
       let merged = unit.name == "<linker>" and section.flags.word_and(abi.SHF_MERGE) != 0
@@ -138,7 +151,18 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
   let aligned = placement.section_aligned(chunks, prepared)
   let ordered = placement.ordered_members(aligned, objects, prepared)
   if !order_regular { return Ok(ordered) }
-  Ok(ordered |> sort-by { |chunk| sort_key(chunk, pie, bind_now) })
+  let code = [chunk for chunk in ordered if rank(chunk.kind, chunk.flags) == 1] |> sort-by { |chunk| chunk.name }
+  var named: List[plan.Chunk] = []
+  var code_at = 0
+  for chunk in ordered {
+    if rank(chunk.kind, chunk.flags) == 1 {
+      named += [code[code_at]]
+      code_at += 1
+    } else {
+      named += [chunk]
+    }
+  }
+  Ok(named |> sort-by { |chunk| sort_key(chunk, pie, bind_now) })
 }
 
 pure segment_flags(section_rank: Int) -> Int {

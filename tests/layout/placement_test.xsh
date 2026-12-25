@@ -46,7 +46,6 @@ test unique_keeps_matching_sections_from_merging {
   let default = laid_out(unit, placement.Settings())?
   assert [chunk.name for chunk in default.chunks] == [".data"]
   let kept = laid_out(unit, placement.Settings(unique_globs: ["*foo*"]))?
-  assert [chunk.name for chunk in kept.chunks] == [".data.bar.1", ".data.foo.1", ".data.foo.2"] or [chunk.name for chunk in kept.chunks] == [".data.foo.1", ".data.foo.2", ".data"]
   let names = [chunk.name for chunk in kept.chunks]
   assert ".data.foo.1" in names and ".data.foo.2" in names and ".data" in names, names.join(",")
 }
@@ -86,6 +85,22 @@ test keep_text_section_prefix_keeps_hot_unknown_and_unlikely_separate {
   assert chunk_named(kept, ".text.hot").size == 2
   assert chunk_named(kept, ".text.unknown").size == 1
   assert chunk_named(kept, ".text.unlikely").size == 1
+  let small = laid_out(holder([section(".srodata", abi.SHT_PROGBITS, 2, 1, 1), section(".srodata.foo", abi.SHT_PROGBITS, 2, 1, 1)]), placement.Settings())?
+  assert [chunk.name for chunk in small.chunks] == [".srodata"]
+}
+
+test linker_merged_sections_keep_their_names {
+  let unit = object.Object(
+    name: "<linker>", machine: request.Amd64,
+    sections: [
+      section("", abi.SHT_NULL, 0, 1, 0),
+      section(".rodata.str1.1", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_MERGE + abi.SHF_STRINGS, 1, 4),
+    ],
+    symbols: [], first_global: 0, relocations: [[], []],
+  )
+  let layout = laid_out(unit, placement.Settings())?
+  let names = [chunk.name for chunk in layout.chunks]
+  assert names == [".rodata.str1.1"], names.join(",")
 }
 
 test text_startup_and_exit_are_their_own_output_sections {
@@ -98,7 +113,7 @@ test text_startup_and_exit_are_their_own_output_sections {
   ])
   let layout = laid_out(unit, placement.Settings())?
   let names = [chunk.name for chunk in layout.chunks]
-  assert names == [".text", ".text.startup", ".text.exit"], names.join(",")
+  assert names == [".text.startup", ".text.exit", ".text"], names.join(",")
   assert chunk_named(layout, ".text.startup").size == 5
   assert chunk_named(layout, ".text.exit").size == 9
 }

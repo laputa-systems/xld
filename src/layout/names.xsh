@@ -5,13 +5,15 @@ use src.contracts.request
 use src.layout.initfini
 use src.layout.placement
 
-const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss"]
+const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss", ".sdata", ".sbss", ".srodata"]
 
-## The output section name of an input section.
-export pure output_name(name: Str, kind: Int, prepared: placement.Prepared) -> Str {
+## The output section name of an input section. merged keeps the name of a section the merge pass built for a
+## SHF_MERGE group, as the donor keeps every merge section's name.
+export pure output_name(name: Str, kind: Int, merged: Bool, prepared: placement.Prepared) -> Str {
   if placement.unique_name(prepared, name) { return name }
   let array = initfini.output_name(name, kind)
   if array != null { return array ?? name }
+  if merged { return name }
   let kept = placement.text_prefix_name(prepared, name)
   if kept != null { return kept ?? name }
   if name == ".text.startup" or name.starts_with(".text.startup.") { return ".text.startup" }
