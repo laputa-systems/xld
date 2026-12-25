@@ -25,7 +25,6 @@ export type Options = {
   spare_program_headers: Int = 0,
   binary: Bool = false,
   relro: Bool = true,
-  keep_text_prefix: Bool = false,
 }
 
 ## The options with the effective page size and a nonnegative spare count.
@@ -41,7 +40,6 @@ export type Policy = {
   spare_program_headers: Int,
   binary: Bool,
   relro: Bool,
-  keep_text_prefix: Bool,
 }
 
 ## Where the next segment's address and file offset go after a change of segment flags.
@@ -55,7 +53,7 @@ pure default_page(machine: request.Machine) -> Int {
 }
 
 pure align_up(value: Int, align: Int) -> Int {
-  (value + align - 1) / align * align
+  if align <= 1 { value } else { (value + align - 1).word_and(0 - align) }
 }
 
 pure usage(message: Str) -> failure.LinkError {
@@ -85,7 +83,6 @@ export pure policy(machine: request.Machine, options: Options) -> Result[Policy,
     spare_program_headers: spare,
     binary: options.binary,
     relro: options.relro,
-    keep_text_prefix: options.keep_text_prefix,
   ))
 }
 
@@ -103,7 +100,6 @@ export pure for_request(wanted: request.Request, needs_execstack: Bool) -> Optio
     spare_program_headers: wanted.spare_program_headers,
     binary: wanted.oformat_binary,
     relro: wanted.z_relro ?? true,
-    keep_text_prefix: wanted.z_keep_text_section_prefix,
   )
 }
 

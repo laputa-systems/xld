@@ -5,6 +5,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.emit.image
 use src.layout.arrange
+use src.layout.placement
 use src.layout.segments
 use src.report.mapfile
 
@@ -35,8 +36,8 @@ pure resolution(sections: List[object.Section]) -> plan.Resolution {
   plan.Resolution(objects: [unit], sites: {})
 }
 
-pure laid_out(sections: List[object.Section], machine: request.Machine, options: segments.Options, kind: request.OutputKind = request.Static) -> plan.Layout {
-  match arrange.arrange(resolution(sections), machine, LIMITS, kind, false, options) {
+pure laid_out(sections: List[object.Section], machine: request.Machine, options: segments.Options, kind: request.OutputKind = request.Static, settings: placement.Settings = placement.Settings()) -> plan.Layout {
+  match arrange.arrange(resolution(sections), machine, LIMITS, kind, false, options, settings) {
     Ok(layout) => layout
     Err(problem) => {
       assert false, problem.message
@@ -428,7 +429,7 @@ test keep_text_section_prefix_splits_hot_unknown_and_unlikely {
   let sections = [section(".text", abi.SHT_PROGBITS, TEXT, 16, 4), section(".text.hot.a", abi.SHT_PROGBITS, TEXT, 16, 4), section(".text.unknown.b", abi.SHT_PROGBITS, TEXT, 16, 4), section(".text.unlikely.c", abi.SHT_PROGBITS, TEXT, 16, 4)]
   let plain = laid_out(sections, request.Amd64, segments.Options())
   assert [found.name for found in plain.chunks] == [".text"]
-  let kept = laid_out(sections, request.Amd64, segments.Options(keep_text_prefix: true))
+  let kept = laid_out(sections, request.Amd64, segments.Options(), request.Static, placement.Settings(keep_text_section_prefix: true))
   assert [found.name for found in kept.chunks] == [".text", ".text.hot", ".text.unknown", ".text.unlikely"]
 }
 

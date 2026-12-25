@@ -36,7 +36,7 @@ script-inputs	strong	inputs,script-parser	landed	+src/,+tests/	xsht test tests/i
 map	cheap	inputs	landed	+src/,+tests/	xsht test tests/report
 symbol-table-options	cheap	symtab,inputs	landed	+src/,+tests/	xsht test tests/emit/symbol_options_test.xsh
 icf	strong	gc,eh-frame	landed	+src/,+tests/	xsht test tests/resolve/icf_test.xsh
-section-placement	strong	skeleton	pending	+src/,+tests/	xsht test tests/layout/placement_test.xsh
+section-placement	strong	skeleton	landed	+src/,+tests/	xsht test tests/layout/placement_test.xsh
 segment-options	strong	skeleton	landed	+src/,+tests/	xsht test tests/layout/segments_test.xsh
 thunks	strong	thunks-plan	landed	+src/,+tests/	xsht test tests/layout/thunk_layout_test.xsh
 compressed-debug	strong	debug	landed	+src/,+tests/	xsht test tests/codec
@@ -62,7 +62,7 @@ pack-icf	strong	gc,eh-frame,dynamic-pie,icf	pending	+src/,+tests/	sh dev/cases.s
 pack-weak	cheap	shared-library,symbol-options	pending	+src/,+tests/	sh dev/cases.sh @pack-weak
 pack-gdb-index	strong	debug,dynamic-pie,gdb-index	pending	+src/,+tests/	sh dev/cases.sh @pack-gdb-index
 pack-strip	cheap	symtab,dynamic-pie,symbol-table-options	pending	+src/,+tests/	sh dev/cases.sh @pack-strip
-pack-copyrel-plt	strong	shared-library	landed	+src/,+tests/	sh dev/cases.sh @pack-copyrel-plt
+pack-copyrel-plt	strong	shared-library	accepted	+src/,+tests/	sh dev/cases.sh @pack-copyrel-plt
 pack-symbol-versions	strong	shared-library,version-script-parser,version-tables,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-symbol-versions
 pack-section-order	strong	dynamic-pie,section-placement	pending	+src/,+tests/	sh dev/cases.sh @pack-section-order
 pack-hardening	strong	shared-library,segment-options,gnu-property	pending	+src/,+tests/	sh dev/cases.sh @pack-hardening

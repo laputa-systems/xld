@@ -17,6 +17,7 @@ use src.emit.pack
 use src.emit.strtab
 use src.io.inputs as inputs
 use src.layout.arrange
+use src.layout.placement
 use src.layout.segments as segs
 use src.layout.tls as thread
 use src.linker.dynamic as dynsec
@@ -924,7 +925,7 @@ pure simulate_layout(objects: List[object.Object], base: object.Object, parts: L
   let tentative = append_sections(base, parts)
   let resolution = plan.Resolution(objects: objects + [tentative], sites: sites, slots: slots, imports: imports, output_kind: kind, allow_undefined: true)
   let options = segs.for_request(wanted, segs.needs_executable_stack(objects))
-  arrange.arrange(resolution, machine, wanted.limits, kind, bind_now, options, wanted.section_start)
+  arrange.arrange(resolution, machine, wanted.limits, kind, bind_now, options, placement.settings_of(wanted))
 }
 
 pure spots_of(layout: plan.Layout) -> Map[Spot] {
@@ -1339,6 +1340,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     android_relocs: use_android,
     relr: use_relr,
     android_relr_tags: wanted.use_android_relr_tags,
+    arrays: dynsec.array_sections(objects),
     static_tls: has_tp_slot(slots),
     no_open: !wanted.z_dlopen,
   )

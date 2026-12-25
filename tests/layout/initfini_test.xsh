@@ -4,6 +4,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.layout.initfini
 use src.linker.boundaries
+use src.resolve.symbols
 
 pure array_section(name: Str, size: Int) -> object.Section {
   object.Section(name: name, kind: abi.SHT_INIT_ARRAY, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: 8, entry_size: 0, size: size, link: 0, info: 0, data: b"")
@@ -41,16 +42,50 @@ pure reference(name: Str) -> object.Symbol {
   object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)
 }
 
-test standard_names_are_defined_when_missing_and_missing_arrays_are_empty {
-  let unit = {...holder([array_section(".init_array", 8)]), symbols: [reference("__start_custom"), reference("unrelated")]}
+test standard_names_are_defined_when_referenced_or_complete_and_missing_arrays_are_empty {
+  let unit = {...holder([array_section(".init_array", 8)]), symbols: [reference("__init_array_start"), reference("__fini_array_start"), reference("_end"), reference("unrelated")]}
   let part = boundaries.part([unit], {})
   var by_name: Map[object.Symbol] = {}
   for symbol in part.symbols { by_name[symbol.name] = symbol }
   assert by_name["__init_array_start"].place == object.ChunkStart(".init_array")
-  assert by_name["__init_array_end"].place == object.ChunkEnd(".init_array")
   assert by_name["__fini_array_start"].place == object.Absolute
   assert by_name["_end"].place == object.ImageEnd
-  assert by_name["__ehdr_start"].place == object.ImageStart
-  assert by_name["end"].place == object.ImageEnd
-  assert boundaries.part([unit], {_end: plan.Site(object: 0, symbol: 3)}).symbols.len() == part.symbols.len() - 1
+  assert "__ehdr_start" not in by_name
+  let full = boundaries.part([unit], {}, false, true)
+  var everyone: Map[object.Symbol] = {}
+  for symbol in full.symbols { everyone[symbol.name] = symbol }
+  assert everyone["_end"].place == object.ImageEnd
+  assert everyone["end"].place == object.ImageEnd
+  assert everyone["__ehdr_start"].place == object.ImageStart
+  assert everyone["__init_array_start"].place == object.ChunkStart(".init_array")
+  assert boundaries.part([unit], {end: plan.Site(object: 0, symbol: 3)}, false, true).symbols.len() == full.symbols.len() - 1
+}
+
+pure global(name: Str, place: object.Place) -> object.Symbol {
+  object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: place)
+}
+
+test synthetic_symbols_override_input_definitions_except_end_etext_edata_and_dso_handle {
+  let foo = object.Section(name: "foo", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC, align: 1, entry_size: 0, size: 1, link: 0, info: 0, data: b"x")
+  let unit = object.Object(
+    name: "t.o", machine: request.Amd64,
+    sections: [object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""), array_section(".init_array", 8), foo],
+    symbols: [
+      global("__ehdr_start", object.InSection(1)), global("_end", object.InSection(1)),
+      global("__start_foo", object.InSection(2)), global("end", object.InSection(2)),
+      global("__dso_handle", object.InSection(2)),
+    ],
+    first_global: 0, relocations: [[], [], []],
+  )
+  let over = boundaries.overridden([unit])
+  let places = [symbol.place for symbol in over[0].symbols]
+  assert places[0] is object.Undefined and places[1] is object.Undefined and places[2] is object.Undefined
+  assert places[3] is object.InSection(_) and places[4] is object.InSection(_)
+  let sites = symbols.resolve(over)?.sites
+  let part = boundaries.part(over, sites, false, true)
+  let names = [symbol.name for symbol in part.symbols]
+  assert "__ehdr_start" in names and "_end" in names and "__start_foo" in names and "__stop_foo" in names
+  assert "end" not in names and "__dso_handle" not in names
+  let ehdr = [symbol for symbol in part.symbols if symbol.name == "__ehdr_start"][0]
+  assert ehdr.visibility == 2 and ehdr.place == object.ImageStart
 }
