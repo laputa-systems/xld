@@ -70,6 +70,10 @@ test start_stop_sanitizes_section_names_and_protected_exports_them {
   assert second.place == object.ChunkEnd(".caf\xc3\xa9")
   let protected_part = boundaries.part([unit], {}, false, true, true, true)
   assert [symbol.visibility for symbol in protected_part.symbols if symbol.name == "__start_caf__"] == [0]
+  let referenced = {...unit, symbols: [object.Symbol(name: "__start_caf__", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)], first_global: 0}
+  let found = [symbol for symbol in boundaries.part([referenced], {}, false, true, true, false).symbols if symbol.name == "__start_caf__"]
+  assert found.len() == 1
+  assert found[0].place == object.ChunkStart(".caf\xc3\xa9")
   let identifier = holder([object.Section(name: "items", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")])
   let identifier_names = [symbol.name for symbol in boundaries.part([identifier], {}, false, true).symbols if symbol.name.starts_with("__start_") or symbol.name.starts_with("__stop_")]
   assert identifier_names == ["__start_items", "__stop_items"]

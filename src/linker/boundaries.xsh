@@ -255,10 +255,10 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site], physical: 
         continue
       }
       if symbol.name in sites and !always_synthetic(symbol.name, section_names, physical, start_stop) { continue }
-      seen[symbol.name] = true
       let fixed = standard(symbol.name, arrays)
       let place = if fixed != null { fixed } else { boundary(symbol.name, section_names) }
       if place != null {
+        seen[symbol.name] = true
         symbols += [synthetic(symbol.name, place, if fixed == null { boundary_visibility } else { STV_HIDDEN })]
       }
     }
