@@ -46,8 +46,9 @@ export enum Value { Constant(Int), Address(Str), Size(Str), Defined(Str) }
 export type Entry = {tag: Int, value: Value}
 
 ## What the entries of a static PIE depend on. relocations is the number of dynamic relocations, which are all relative,
-## arrays names the array sections the output has, init and fini say whether an input defines `_init` and `_fini`.
-export type Facts = {relocations: Int, arrays: Map[Bool], init: Bool, fini: Bool, now: Bool, spare: Int}
+## arrays names the array sections the output has, init and fini say whether an input defines init_name and fini_name,
+## which `--init` and `--fini` choose and default to `_init` and `_fini`.
+export type Facts = {relocations: Int, arrays: Map[Bool], init: Bool, fini: Bool, now: Bool, spare: Int, init_name: Str = "_init", fini_name: Str = "_fini"}
 
 pure array_entries(facts: Facts, name: Str, start: Int, size: Int) -> List[Entry] {
   if name not in facts.arrays { return [] }
@@ -68,8 +69,8 @@ export pure static_pie_entries(facts: Facts) -> List[Entry] {
   entries += array_entries(facts, ".init_array", DT_INIT_ARRAY, DT_INIT_ARRAYSZ)
   entries += array_entries(facts, ".preinit_array", DT_PREINIT_ARRAY, DT_PREINIT_ARRAYSZ)
   entries += array_entries(facts, ".fini_array", DT_FINI_ARRAY, DT_FINI_ARRAYSZ)
-  if facts.init { entries += [Entry(tag: DT_INIT, value: Defined("_init"))] }
-  if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined("_fini"))] }
+  if facts.init { entries += [Entry(tag: DT_INIT, value: Defined(facts.init_name))] }
+  if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined(facts.fini_name))] }
   if facts.now { entries += [Entry(tag: DT_FLAGS, value: Constant(DF_BIND_NOW))] }
   entries += [Entry(tag: DT_FLAGS_1, value: Constant(DF_1_PIE + (if facts.now { DF_1_NOW } else { 0 })))]
   entries += [Entry(tag: DT_DEBUG, value: Constant(0))]

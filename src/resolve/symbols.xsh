@@ -5,10 +5,12 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
 
-## Resolves names across objects in input order. A strong definition beats a weak one; two strong ones are an error.
-## Common symbols define nothing here: the linker's object defines the ones no input does.
-export pure resolve(objects: List[object.Object]) -> Result[plan.Resolution, failure.LinkError] {
+## Resolves names across objects in input order. A strong definition beats a weak one; two strong ones are an error
+## unless `allow_multiple`, which keeps the first. Common symbols define nothing here: the linker's object defines the
+## ones no input does. Duplicate definitions are reported for every loser, in input order, in one failure.
+export pure resolve(objects: List[object.Object], allow_multiple: Bool = false) -> Result[plan.Resolution, failure.LinkError] {
   var sites: Map[plan.Site] = {}
+  var duplicates: List[Str] = []
   for object_index, unit in objects {
     for index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[index]
@@ -18,22 +20,44 @@ export pure resolve(objects: List[object.Object]) -> Result[plan.Resolution, fai
         let earlier = objects[site.object].symbols[site.symbol]
         if symbol.bind == abi.STB_WEAK { continue }
         if earlier.bind != abi.STB_WEAK {
-          let first = objects[site.object].name
-          return Err(failure.LinkError.Duplicate(symbol: symbol.name, first: first, second: unit.name, message: f"duplicate symbol: {symbol.name}: defined in {first} and {unit.name}"))
+          if !allow_multiple {
+            duplicates += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {symbol.name}"]
+          }
+          continue
         }
       }
       sites[symbol.name] = plan.Site(object: object_index, symbol: index)
     }
   }
+  if !duplicates.is_empty() { return Err(failure.LinkError.Report(lines: duplicates)) }
   Ok(plan.Resolution(objects: objects, sites: sites))
 }
 
-## The definition that symbol index of an object refers to, or null for a weak reference nothing defines.
+## Every strong definition that loses to an earlier strong one, as the donor's `check_duplicate_symbols` names them.
+export pure duplicates(objects: List[object.Object]) -> List[Str] {
+  var sites: Map[plan.Site] = {}
+  var lines: List[Str] = []
+  for object_index, unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if symbol.place is object.Undefined or symbol.place is object.Common or symbol.bind == abi.STB_WEAK { continue }
+      let known = sites.get(symbol.name)
+      if let Ok(site) = known {
+        lines += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {symbol.name}"]
+      } else {
+        sites[symbol.name] = plan.Site(object: object_index, symbol: index)
+      }
+    }
+  }
+  lines
+}
+
+## The definition that symbol index of an object refers to, or null for a weak or allowed reference nothing defines.
 export pure definition(resolution: plan.Resolution, object_index: Int, index: Int) -> Result[plan.Site?, failure.LinkError] {
   let unit = resolution.objects[object_index]
   let symbol = unit.symbols[index]
   if index < unit.first_global { return Ok(plan.Site(object: object_index, symbol: index)) }
   if let Ok(site) = resolution.sites.get(symbol.name) { return Ok(site) }
-  if symbol.bind == abi.STB_WEAK { return Ok(null) }
+  if symbol.bind == abi.STB_WEAK or resolution.allow_undefined { return Ok(null) }
   Err(failure.LinkError.Undefined(symbol: symbol.name, input: unit.name, message: f"undefined symbol: {symbol.name}: referenced by {unit.name}"))
 }

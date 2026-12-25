@@ -13,6 +13,7 @@ use src.contracts.failure
 use src.contracts.object as contract
 use src.contracts.request
 use src.elf.object as elf_object
+use src.resolve.unresolved
 
 ## One input file as read, in command-line order. `external` holds the files a thin archive's members name, by member name.
 ## `whole` is `--whole-archive` at the file. `lazy` is a position between `--start-lib` and `--end-lib`.
@@ -54,9 +55,32 @@ pure member_rank(unit: contract.Object, name: Str) -> Int {
   best
 }
 
-pure object_of(units: List[Candidate], parsed: Map[contract.Object], at: Int, limits: request.Limits) -> Result[contract.Object, failure.LinkError] {
+# Rewrites the name of an undefined reference as `--wrap` asks: `__real_X` to `X` when X is wrapped, and `X` to
+# `__wrap_X`. Definitions keep their names.
+pure wrapped(name: Str, wrap: List[Str]) -> Str {
+  if name.starts_with("__real_") {
+    let real = name.byte_slice(7)
+    if real in wrap { return real }
+  }
+  if name in wrap { return "__wrap_" + name }
+  name
+}
+
+pure wrap_object(unit: contract.Object, wrap: List[Str]) -> contract.Object {
+  if wrap.is_empty() { return unit }
+  var symbols = unit.symbols
+  for index in range(unit.first_global, symbols.len()) {
+    let symbol = symbols[index]
+    if !(symbol.place is contract.Undefined) { continue }
+    let renamed = wrapped(symbol.name, wrap)
+    if renamed != symbol.name { symbols[index] = {...symbol, name: renamed} }
+  }
+  {...unit, symbols: symbols}
+}
+
+pure object_of(units: List[Candidate], parsed: Map[contract.Object], at: Int, limits: request.Limits, wrap: List[Str]) -> Result[contract.Object, failure.LinkError] {
   if let Ok(found) = parsed.get(f"{at}") { return Ok(found) }
-  contract_parse(units[at], limits)
+  parse_candidate(units[at], limits, wrap)
 }
 
 # The global names a file defines.
@@ -66,6 +90,10 @@ pure defined_names(unit: contract.Object) -> List[Str] {
 
 pure contract_parse(unit: Candidate, limits: request.Limits) -> Result[contract.Object, failure.LinkError] {
   elf_object.parse(unit.label, unit.data, limits)
+}
+
+pure parse_candidate(unit: Candidate, limits: request.Limits, wrap: List[Str]) -> Result[contract.Object, failure.LinkError] {
+  Ok(wrap_object(contract_parse(unit, limits)?, wrap))
 }
 
 # The command line as a live file: it refers to `referenced` and defines `defined`, so that members pull for the one and
@@ -81,8 +109,12 @@ export pure select(sources: List[Source], limits: request.Limits) -> Result[List
   select_with(sources, [], [], limits)
 }
 
-## Like `select`, for a command line that refers to the names `referenced` (`-u`) and defines the names `defined` (`--defsym`).
-export pure select_with(sources: List[Source], referenced: List[Str], defined: List[Str], limits: request.Limits) -> Result[List[contract.Object], failure.LinkError] {
+## Like `select`, for a command line that refers to the names `referenced` (`-u`, `--require-defined`) and defines the
+## names `defined` (`--defsym`). `wrap` renames undefined references as `--wrap` does, including the ones that pull
+## members. `globs` (`--undefined-glob`) makes every member with a matching defined name wanted, as a command-line
+## reference does.
+export pure select_with(sources: List[Source], referenced: List[Str], defined: List[Str], limits: request.Limits, wrap: List[Str] = [], globs: List[Str] = []) -> Result[List[contract.Object], failure.LinkError] {
+  let compiled_globs = unresolved.globs(globs)?
   var units: List[Candidate] = []
   var providers: Map[List[Int]] = {}
   var parsed: Map[contract.Object] = {}
@@ -91,7 +123,7 @@ export pure select_with(sources: List[Source], referenced: List[Str], defined: L
       let at = units.len()
       units += [Candidate(label: source.name, data: source.data, live: !source.lazy)]
       if source.lazy {
-        let found = contract_parse(units[at], limits)?
+        let found = parse_candidate(units[at], limits, wrap)?
         parsed[f"{at}"] = found
         for name in defined_names(found) { providers[name] = (providers.get(name) ?? []) + [at] }
       }
@@ -122,10 +154,17 @@ export pure select_with(sources: List[Source], referenced: List[Str], defined: L
       }
     } else {
       for at in range(first, units.len()) {
-        let found = contract_parse(units[at], limits)?
+        let found = parse_candidate(units[at], limits, wrap)?
         parsed[f"{at}"] = found
         for name in defined_names(found) { providers[name] = (providers.get(name) ?? []) + [at] }
       }
+    }
+  }
+
+  var all_referenced = referenced
+  if !compiled_globs.is_empty() {
+    for {key: name, value: holders} in providers {
+      if unresolved.matches(compiled_globs, name) and name not in all_referenced { all_referenced += [name] }
     }
   }
 
@@ -134,14 +173,14 @@ export pure select_with(sources: List[Source], referenced: List[Str], defined: L
   var queue: List[Int] = []
   var selected: Map[Bool] = {}
   var command = -1
-  if !referenced.is_empty() or !defined.is_empty() {
+  if !all_referenced.is_empty() or !defined.is_empty() {
     command = units.len()
     units += [Candidate(label: "<command line>", data: b"", live: true)]
-    parsed[f"{command}"] = command_line(referenced, defined)
+    parsed[f"{command}"] = command_line(all_referenced, defined)
   }
   for at in range(units.len()) {
     if !units[at].live { continue }
-    let found = object_of(units, parsed, at, limits)?
+    let found = object_of(units, parsed, at, limits, wrap)?
     parsed[f"{at}"] = found
     selected[f"{at}"] = true
     queue += [at]
@@ -154,7 +193,7 @@ export pure select_with(sources: List[Source], referenced: List[Str], defined: L
 
   var head = 0
   while head < queue.len() {
-    let found = object_of(units, parsed, queue[head], limits)?
+    let found = object_of(units, parsed, queue[head], limits, wrap)?
     head += 1
     for index in range(found.first_global, found.symbols.len()) {
       let symbol = found.symbols[index]
@@ -166,7 +205,7 @@ export pure select_with(sources: List[Source], referenced: List[Str], defined: L
       var best = NONE
       var winner = -1
       for at in (providers.get(symbol.name) ?? []) |> sort() {
-        let candidate = object_of(units, parsed, at, limits)?
+        let candidate = object_of(units, parsed, at, limits, wrap)?
         parsed[f"{at}"] = candidate
         let rank = member_rank(candidate, symbol.name)
         if rank < best {
@@ -182,7 +221,7 @@ export pure select_with(sources: List[Source], referenced: List[Str], defined: L
   }
   var chosen: List[contract.Object] = []
   for at in range(units.len()) {
-    if at != command and f"{at}" in selected { chosen += [object_of(units, parsed, at, limits)?] }
+    if at != command and f"{at}" in selected { chosen += [object_of(units, parsed, at, limits, wrap)?] }
   }
   Ok(chosen)
 }

@@ -75,14 +75,14 @@ pure encode(item: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkErr
   ]))
 }
 
-## Builds .symtab and .strtab from a resolved and laid-out link. Left out: section symbols, .L names, symbols of sections
-## that are not in the output, and every undefined symbol except a weak one that nothing defines. Global symbols with hidden
-## or internal visibility are written local, as the donor does.
+## Builds .symtab and .strtab from a resolved and laid-out link. Left out: section symbols, .L names and symbols of
+## sections that are not in the output. An undefined symbol that nothing defines is written once with its binding.
+## Global symbols with hidden or internal visibility are written local, as the donor does.
 export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false) -> Result[sections.Tables, failure.LinkError] {
   let shndx = sections.indices(resolution, layout)
   var locals: List[Entry] = []
   var globals: List[Entry] = []
-  var weak_seen: Map[Bool] = {}
+  var undefined_seen: Map[Bool] = {}
   for owner, unit in resolution.objects {
     for index, symbol in unit.symbols {
       if index < unit.first_global {
@@ -92,9 +92,9 @@ export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Boo
         continue
       }
       if symbol.place is object.Undefined {
-        if symbol.bind == abi.STB_WEAK and symbol.name not in resolution.sites and symbol.name not in weak_seen {
-          weak_seen[symbol.name] = true
-          globals += [entry(symbol, abi.STB_WEAK, Placement(shndx: abi.SHN_UNDEF, value: 0))]
+        if symbol.name not in resolution.sites and symbol.name not in undefined_seen {
+          undefined_seen[symbol.name] = true
+          globals += [entry(symbol, symbol.bind, Placement(shndx: abi.SHN_UNDEF, value: 0))]
         }
         continue
       }

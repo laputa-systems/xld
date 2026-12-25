@@ -313,7 +313,7 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-m", "elf_x86_64", "-static", "-o", "out", "a.o"]) == ""
   assert refused_option(["a.o"]) == ""
   assert refused_option(["-r", "-o", "out.o", "a.o"]) == ""
-  assert refused_option(["-r", "--wrap=x", "a.o"]) == "--wrap"
+  assert refused_option(["-r", "--wrap=x", "a.o"]) == ""
   assert refused_option(["-r", "-S", "a.o"]) == "-r with --strip-debug or --strip-all"
   assert refused_option(["-r", "--build-id", "a.o"]) == "-r with --build-id"
   assert refused_option(["-static", "--separate-debug-file", "-o", "out", "a.o"]) == ""
@@ -344,19 +344,10 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-q"],
     ["--discard-none"],
     ["--relocatable-merge-sections"],
-    ["--init=x"],
-    ["--fini=x"],
-    ["--undefined-glob=x"],
-    ["--require-defined=x"],
     ["--unique=x"],
-    ["--wrap=x"],
     ["-y", "x"],
     ["-t"],
-    ["--allow-multiple-definition"],
-    ["--unresolved-symbols=ignore-all"],
-    ["--warn-unresolved-symbols"],
     ["--allow-shlib-undefined"],
-    ["--noinhibit-exec"],
     ["--error-rwx-segments"],
     ["-E"],
     ["-shared", "-Bsymbolic"],
@@ -428,6 +419,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   }
   assert refused_option(["-pie"]) == "-pie"
   assert refused_option(["-s"]) == ""
+  assert refused_option(["--init=x", "--fini=y", "--undefined-glob=z", "--require-defined=r", "--wrap=w", "--allow-multiple-definition", "--unresolved-symbols=ignore-all", "--warn-unresolved-symbols", "--noinhibit-exec", "a.o"]) == ""
   assert refused_option(["-S"]) == ""
   assert refused_option(["--gc-sections", "--print-gc-sections"]) == ""
   assert refused_option(["-u", "x", "--defsym=a=1"]) == ""
