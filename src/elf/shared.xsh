@@ -289,7 +289,8 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
     let raw = if versym.is_empty() { VER_NDX_GLOBAL } else { fields.u16(name, versym, index * 2)? }
     if is_compatibility_alias(raw, undefined) { continue }
     let number = raw.word_and(VERSYM_INDEX)
-    if number == VER_NDX_LOCAL and !undefined { return Err(failure.malformed(name, f"invalid version index 0 for defined symbol {index}")) }
+    let symbol_name = text_at(name, symbol_strings, fields.u32(name, symbol_data, at)?)?
+    if number == VER_NDX_LOCAL and !undefined { return Err(failure.malformed(name, f"invalid version index 0 for defined symbol {symbol_name}")) }
     var version = ""
     if number > VER_NDX_GLOBAL {
       version = if number < versions.len() { versions[number] } else { "" }
@@ -298,7 +299,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
     let hidden = version != "" and raw.word_and(VERSYM_HIDDEN) != 0
     let info = symbol_data.byte_at(at + 4) ?? 0
     symbols += [Symbol(
-      name: text_at(name, symbol_strings, fields.u32(name, symbol_data, at)?)?,
+      name: symbol_name,
       version: version,
       version_index: if number > VER_NDX_GLOBAL { number } else { 0 },
       default_version: version != "" and !hidden and !undefined,

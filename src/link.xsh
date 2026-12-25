@@ -40,6 +40,7 @@ use src.resolve.needed
 use src.resolve.select as selection
 use src.resolve.symbols
 use src.resolve.unresolved
+use src.version.names as version_names
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
   let first = objects[0].machine
@@ -93,7 +94,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined == false, option: "--no-allow-shlib-undefined"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
-    Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
+    Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
     Refusal(asked: dynamic_output and wanted.z_relro == false, option: "-z norelro"),
@@ -175,10 +176,16 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let assigned = scripts.defsyms(loaded.assignments)
   let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
   let defined_names = defsym.names(effective)
-  let referenced = defsym.references(effective) + effective.require_defined
+  let links_dso = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind == request.Static
+  var referenced = defsym.references(effective) + effective.require_defined
+  if links_dso {
+    for name in versioning.library_references(loaded.libraries) {
+      if name not in referenced { referenced += [name] }
+    }
+  }
   let library_claims = needed.claims(loaded.libraries)
   let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs, library_claims: library_claims)?
-  var objects = selected.objects
+  var objects = [version_names.normalize(unit) for unit in selected.objects]
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   var trace_lines: List[Str] = []

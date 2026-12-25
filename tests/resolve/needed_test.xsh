@@ -4,6 +4,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.elf.shared as elfshared
 use src.io.inputs
+use src.linker.versioning
 use src.resolve.needed
 use src.resolve.select as selection
 
@@ -19,7 +20,7 @@ pure library(name: Str, symbols: List[elfshared.Symbol], needed: List[Str] = [])
 }
 
 pure input(path: Str, symbols: List[elfshared.Symbol], as_needed: Bool = true, order: Int = 0, needed: List[Str] = []) -> inputs.DynamicInput {
-  inputs.DynamicInput(path: path, library: library(path, symbols, needed), fullpath: false, as_needed: as_needed, order: order)
+  inputs.DynamicInput(path: path, library: library(path, symbols, needed), searched: true, as_needed: as_needed, order: order)
 }
 
 pure reference(name: Str, bind: Int = abi.STB_GLOBAL) -> object.Object {
@@ -28,7 +29,7 @@ pure reference(name: Str, bind: Int = abi.STB_GLOBAL) -> object.Object {
 }
 
 pure kept_names(kept: List[inputs.DynamicInput]) -> List[Str] {
-  [inputs.needed_name(item) for item in kept]
+  [versioning.library_name(item) for item in kept]
 }
 
 test an_as_needed_library_stays_when_an_object_refers_to_it {
@@ -97,18 +98,18 @@ test a_weak_definition_does_not_win_a_claim_against_a_strong_one {
 }
 
 test a_needed_name_uses_the_soname_then_the_file_name {
-  let with_soname = inputs.DynamicInput(path: "lib/libfoo.so.1", library: library("libfoo.so.1", []), fullpath: true, as_needed: false, order: 0)
-  assert inputs.needed_name(with_soname) == "libfoo.so.1"
+  let with_soname = inputs.DynamicInput(path: "lib/libfoo.so.1", library: library("libfoo.so.1", []), searched: false, as_needed: false, order: 0)
+  assert versioning.library_name(with_soname) == "libfoo.so.1"
   let without = inputs.DynamicInput(
     path: "dir/libbar.so",
     library: elfshared.Library(name: "dir/libbar.so", soname: null, needed: [], audit: "", machine: request.Amd64, symbols: []),
-    fullpath: false, as_needed: false, order: 0,
+    searched: true, as_needed: false, order: 0,
   )
-  assert inputs.needed_name(without) == "libbar.so"
+  assert versioning.library_name(without) == "libbar.so"
   let direct = inputs.DynamicInput(
     path: "dir/libbar.so",
     library: elfshared.Library(name: "dir/libbar.so", soname: null, needed: [], audit: "", machine: request.Amd64, symbols: []),
-    fullpath: true, as_needed: false, order: 0,
+    searched: false, as_needed: false, order: 0,
   )
-  assert inputs.needed_name(direct) == "dir/libbar.so"
+  assert versioning.library_name(direct) == "dir/libbar.so"
 }
