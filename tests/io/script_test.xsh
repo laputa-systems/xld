@@ -52,7 +52,7 @@ proc failure_of(dir: Path, wanted: request.Request) -> Str {
 }
 
 pure strip(message: Str, dir: Path) -> Str {
-  message.replace(dir.display(), "")
+  message.replace(dir.display(), with: "")
 }
 
 test a_script_input_names_its_files_beside_itself {
@@ -115,7 +115,7 @@ test a_script_that_is_a_symlink_out_of_the_sysroot_is_judged_where_it_is_found {
   tempdir dir {
     write(dir / "sys/lib/x.o", OBJECT)
     write_text(dir / "backing.ld", "INPUT(/lib/x.o)")
-    fp"{dir}/sys/lib/s.ld".symlink(fp"{dir}/backing.ld")?
+    fp"{dir}/sys/lib/s.ld".symlink(to: fp"{dir}/backing.ld")?
     let wanted = {...ask([request.File(f"{dir}/sys/lib/s.ld")]), sysroot: f"{dir}/sys"}
     assert read(dir, wanted) == ["/sys/lib/x.o"]
   }
@@ -148,7 +148,7 @@ test a_missing_sysroot_file_does_not_fall_back_to_the_host_copy {
     let wanted = {...ask([request.File(f"{dir}/sys/s.ld")]), sysroot: f"{dir}/sys"}
     let message = failure_of(dir, wanted)
     assert message.starts_with("io cannot open /sys/")
-    assert message.contains("/host/x.o")
+    assert "/host/x.o" in message
   }
 }
 
@@ -168,7 +168,9 @@ test minus_l_in_a_script_searches_the_library_paths_and_takes_a_shared_name_firs
     write_text(dir / "s.ld", "INPUT(-lbar)")
     let wanted = with_paths([request.File(f"{dir}/s.ld")], [f"{dir}/one"])
     assert read(dir, wanted) == ["/one/libfoo.a"]
-    assert failure_of(dir, with_paths([request.File(f"{dir}/s.ld")], [])) == "usage library not found: foo"
+    # The script `-lbar` names is found, and the `-lfoo` inside it is not.
+    write_text(dir / "two/libbar.so", "GROUP(-lfoo)")
+    assert failure_of(dir, with_paths([request.File(f"{dir}/s.ld")], [f"{dir}/two"])) == "usage library not found: foo"
   }
 }
 
@@ -295,7 +297,7 @@ test assignments_provides_and_version_blocks_are_kept_as_typed_values {
         assert [item.hidden for item in loaded.provides] == [false, true]
         assert [item.line for item in loaded.provides] == [4, 5]
         assert loaded.versions.len() == 1
-        assert loaded.versions[0].text == "\n\n\n\n\n { v1 { global: f; }; }" or loaded.versions[0].text.contains("v1 { global: f; }")
+        assert "v1 { global: f; }" in loaded.versions[0].text
         assert loaded.versions[0].line == 6
         assert loaded.provides[0].script == f"{dir}/s.ld"
       }
@@ -308,7 +310,6 @@ test what_no_unit_applies_yet_is_refused_by_name_when_linking {
   tempdir dir {
     write(dir / "a.o", OBJECT)
     for {name, text, feature} in [
-      {name: "assign", text: "x = y;", feature: "symbol assignment in a linker script"},
       {name: "provide", text: "PROVIDE(x = 1);", feature: "PROVIDE in a linker script"},
       {name: "version", text: "VERSION { v { global: f; }; }", feature: "VERSION in a linker script"},
     ] {
@@ -318,6 +319,24 @@ test what_no_unit_applies_yet_is_refused_by_name_when_linking {
         Err(failure.LinkError.Unsupported {feature: found, ..}) => assert found == feature
         Err(other) => assert false, other.message
       }
+    }
+  }
+}
+
+test script_assignments_are_defsyms_after_the_command_line {
+  tempdir dir {
+    write(dir / "a.o", OBJECT)
+    write_text(dir / "s.ld", "INPUT(a.o)\nbar = foo;\nbaz = 4096;\n")
+    match inputs.load(ask([request.File(f"{dir}/s.ld")])) {
+      Ok(sources) => assert sources.len() == 1
+      Err(problem) => assert false, problem.message
+    }
+    match inputs.load_all(ask([request.File(f"{dir}/s.ld")])) {
+      Ok(loaded) => assert scripts.defsyms(loaded.assignments) == [
+        request.Defsym(name: "bar", value: request.DefsymSymbol("foo")),
+        request.Defsym(name: "baz", value: request.DefsymAddress(4096)),
+      ]
+      Err(problem) => assert false, problem.message
     }
   }
 }
@@ -391,12 +410,18 @@ test scripts_are_read_the_same_way_every_time {
 }
 
 test the_files_a_script_names_keep_as_needed_in_the_typed_contents {
-  let found = scripts.read("s.ld", b"INPUT(a.o AS_NEEDED(b.o) -lc)", ask([]))
-  match found {
-    Ok(contents) => {
-      assert [item.as_needed for item in contents.files] == [false, true, false]
-      assert contents.files[2].target == scripts.Searched("c")
+  tempdir dir {
+    write(dir / "a.o", OBJECT)
+    write(dir / "b.o", OBJECT)
+    let found = scripts.read(f"{dir}/s.ld", b"INPUT(a.o AS_NEEDED(b.o) -lc)", ask([]))
+    match found {
+      Ok(contents) => {
+        assert [item.as_needed for item in contents.files] == [false, true, false]
+        assert contents.files[0].target == scripts.Opened(f"{dir}/a.o")
+        assert contents.files[1].target == scripts.Opened(f"{dir}/b.o")
+        assert contents.files[2].target == scripts.Searched("c")
+      }
+      Err(problem) => assert false, problem.message
     }
-    Err(problem) => assert false, problem.message
   }
 }

@@ -129,3 +129,16 @@ export proc read(name: Str, data: Bytes, wanted: request.Request) -> Result[Cont
   }
   Ok(found)
 }
+
+## The `--defsym` definitions the assignments of a script stand for, in script order. The donor appends them to the
+## command line's `--defsym` list, so they come after those on the command line.
+export pure defsyms(assignments: List[Assignment]) -> List[request.Defsym] {
+  [request.Defsym(name: item.name, value: value_of(item.value)) for item in assignments]
+}
+
+pure value_of(value: parse.Value) -> request.DefsymValue {
+  match value {
+    parse.Number(number) => request.DefsymAddress(number)
+    parse.Symbol(name) => request.DefsymSymbol(name)
+  }
+}

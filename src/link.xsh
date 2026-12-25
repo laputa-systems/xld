@@ -11,6 +11,7 @@ use src.io.entropy
 use src.io.files
 use src.io.inputs
 use src.io.report
+use src.io.scripts
 use src.layout.arrange
 use src.layout.discard
 use src.layout.merge
@@ -180,35 +181,40 @@ type Built = {image: Bytes, removed: List[Str]}
 
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
-  let loaded = inputs.load(wanted)?
-  if loaded.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
-  let defined_names = defsym.names(wanted)
-  var objects = selection.select_with(loaded, defsym.references(wanted), defined_names, wanted.limits)?
+  let loaded = inputs.load_all(wanted)?
+  inputs.refuse_unapplied(loaded)?
+  let sources = loaded.sources
+  if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
+  # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
+  let assigned = scripts.defsyms(loaded.assignments)
+  let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
+  let defined_names = defsym.names(effective)
+  var objects = selection.select_with(sources, defsym.references(effective), defined_names, effective.limits)?
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
-  let machine = machine_for(wanted, objects)?
-  if wanted.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, wanted.limits)?, removed: []))
+  let machine = machine_for(effective, objects)?
+  if effective.output_kind == request.Relocatable {
+    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits)?, removed: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
-  if wanted.strip != request.KeepAll { objects = discard.strip_debug(objects) }
+  if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
   var removed: List[Str] = []
-  if wanted.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects)?, {...wanted, undefined: defsym.references(wanted)})?
+  if effective.gc_sections {
+    let collected = gc.collect(symbols.resolve(objects)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
   }
   let merged = merge.merge(objects)?
-  let framed = ehframe.construct(merged.objects, machine, wanted.eh_frame_hdr ?? true)?
+  let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
   objects = framed.objects
   let defined = symbols.resolve(objects)?
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, wanted)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, effective)?
   let resolved = symbols.resolve(objects + [linker_object])?
   let resolution = {...resolved, slots: got.slots(objects, machine)}
-  let layout = arrange.arrange(resolution, machine, wanted.limits, wanted.output_kind)?
-  let pie = wanted.output_kind == request.StaticPie
-  let built = image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll, pie)?
-  let random = if wanted.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
-  let stamped = digest.stamp(wanted.build_id, resolution, layout, built, random)?
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind)?
+  let pie = effective.output_kind == request.StaticPie
+  let built = image.image(resolution, layout, machine, entry_address(effective, resolution, layout)?, effective.strip == request.StripAll, pie)?
+  let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
+  let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed))
 }
 
