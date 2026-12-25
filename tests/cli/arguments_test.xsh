@@ -294,7 +294,6 @@ test a_plain_static_link_is_let_through {
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
-    ["-S"], ["-x"], ["--retain-symbols-file=f"], ["-q"], ["--discard-none"],
     ["-pie"],
     ["-static", "-pie"],
     ["-shared"],
@@ -303,15 +302,11 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-soname", "x"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
-    ["--build-id"],
-    ["--build-id=none", "--build-id=uuid"],
     ["-x"],
     ["--retain-symbols-file=f"],
     ["-q"],
     ["--discard-none"],
     ["--relocatable-merge-sections"],
-    ["--gc-sections"],
-    ["--print-gc-sections"],
     ["--icf=all"],
     ["--print-icf-sections"],
     ["--ignore-data-address-equality"],
@@ -417,7 +412,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["-pie"]) == "-pie"
   assert refused_option(["-s"]) == ""
   assert refused_option(["-S"]) == ""
-  assert refused_option(["--gc-sections"]) == "--gc-sections"
+  assert refused_option(["--gc-sections", "--print-gc-sections"]) == ""
   assert refused_option(["-l", "c"]) == ""
 }
 

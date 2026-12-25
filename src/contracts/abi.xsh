@@ -78,6 +78,8 @@ export const PT_LOAD = 1
 export const PT_NOTE = 4
 ## Thread-local storage template.
 export const PT_TLS = 7
+## The table that finds frame records.
+export const PT_GNU_EH_FRAME = 1685382480
 ## Stack permissions.
 export const PT_GNU_STACK = 1685382481
 ## Executable segment.

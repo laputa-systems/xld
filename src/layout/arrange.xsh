@@ -8,6 +8,7 @@ use src.contracts.request
 use src.layout.initfini
 use src.layout.notes
 use src.linker.buildid
+use src.linker.ehframe
 
 const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
@@ -105,7 +106,9 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     let group = if rank(chunk.kind, chunk.flags) == 3 { 2 } else { rank(chunk.kind, chunk.flags) }
     if group not in ranks { ranks += [group] }
   }
-  let headers = HEADER_SIZE + PROGRAM_HEADER_SIZE * (ranks.len() + 1 + notes.segments(chunks).len())
+  let table = chunks |> where .name == ehframe.HEADER_NAME
+  let extra = if table.is_empty() { 1 } else { 2 }
+  let headers = HEADER_SIZE + PROGRAM_HEADER_SIZE * (ranks.len() + extra + notes.segments(chunks).len())
   var segments: List[plan.Segment] = [plan.Segment(kind: abi.PT_LOAD, flags: abi.PF_R, offset: 0, address: IMAGE_BASE, file_size: headers, memory_size: headers, align: page)]
   var addresses: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
   var positions: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
@@ -146,6 +149,10 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     segments[last].memory_size = address - segments[last].address
   }
   segments += notes.segments(chunks)
+  if !table.is_empty() {
+    let found = chunks |> where .name == ehframe.HEADER_NAME
+    segments += [plan.Segment(kind: abi.PT_GNU_EH_FRAME, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: 4)]
+  }
   segments += [plan.Segment(kind: abi.PT_GNU_STACK, flags: abi.PF_R + abi.PF_W, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 16)]
   Ok(plan.Layout(chunks: chunks, segments: segments, addresses: addresses, file_size: offset, positions: positions))
 }
