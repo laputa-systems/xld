@@ -35,7 +35,7 @@ relr	cheap	skeleton	landed	src/dynamic/relr.xsh,tests/dynamic/relr_test.xsh	xsht
 script-inputs	strong	inputs,script-parser	landed	+src/,+tests/	xsht test tests/io/script_test.xsh
 map	cheap	inputs	pending	+src/,+tests/	xsht test tests/report
 symbol-table-options	cheap	symtab,inputs	pending	+src/,+tests/	xsht test tests/emit/symbol_options_test.xsh
-icf	strong	gc,eh-frame	pending	+src/,+tests/	xsht test tests/resolve/icf_test.xsh
+icf	strong	gc,eh-frame	landed	+src/,+tests/	xsht test tests/resolve/icf_test.xsh
 section-placement	strong	skeleton	pending	+src/,+tests/	xsht test tests/layout/placement_test.xsh
 segment-options	strong	skeleton	pending	+src/,+tests/	xsht test tests/layout/segments_test.xsh
 thunks	strong	thunks-plan	pending	+src/,+tests/	xsht test tests/layout/thunk_layout_test.xsh
