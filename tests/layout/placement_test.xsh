@@ -336,3 +336,11 @@ test filler_is_accepted_and_leaves_the_layout_unchanged {
   let filled = laid_out(unit, placement.Settings(filler: 254))?
   assert plain == filled
 }
+
+test high_image_base_with_separate_code_aligns_pages_twos_complement {
+  let unit = holder([section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 1, 4)])
+  let layout = arrange.arrange(plan.Resolution(objects: [unit], sites: {}), request.Amd64, LIMITS, request.Static, false, segments.Options(separate_code: request.PagesSplitCode), placement.Settings(image_base: -2147483648))?
+  let loads = [segment for segment in layout.segments if segment.kind == abi.PT_LOAD]
+  assert loads[0].address == -2147483648
+  assert loads[1].address == -2147479552, f"{loads[1].address}"
+}
