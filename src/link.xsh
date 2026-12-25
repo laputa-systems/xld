@@ -19,6 +19,7 @@ use src.layout.discard
 use src.layout.merge
 use src.linker.assemble
 use src.linker.defsym
+use src.linker.dynamicout
 use src.linker.ehframe
 use src.linker.got
 use src.linker.property
@@ -66,15 +67,15 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   let static_pie = wanted.output_kind == request.StaticPie
   # What only a dynamic output has: a static PIE has no dynamic symbols, so no hash table either.
   let dynamic = elsewhere and !static_pie
+  let dynamic_output = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared
   let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
-    Refusal(asked: dynamic and !relocated, option: kind_option(wanted.output_kind)),
     Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
     Refusal(asked: relocated and wanted.separate_debug_file != null, option: "-r with --separate-debug-file"),
-    Refusal(asked: wanted.dynamic_linker != null, option: "--dynamic-linker"),
-    Refusal(asked: wanted.soname != null, option: "--soname"),
-    Refusal(asked: !wanted.rpaths.is_empty(), option: "--rpath"),
-    Refusal(asked: !wanted.enable_new_dtags, option: "--disable-new-dtags"),
+    Refusal(asked: wanted.output_kind != request.Shared and wanted.soname != null, option: "--soname"),
+    Refusal(asked: !dynamic_output and !wanted.rpaths.is_empty(), option: "--rpath"),
+    Refusal(asked: !dynamic_output and !wanted.enable_new_dtags, option: "--disable-new-dtags"),
+    Refusal(asked: (wanted.output_kind == request.Static or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
     Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: wanted.init != null, option: "--init"),
@@ -102,10 +103,11 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.audit.is_empty(), option: "--audit"),
     Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
     Refusal(asked: wanted.default_symver, option: "--default-symver"),
-    Refusal(asked: dynamic and wanted.hash_style != null, option: "--hash-style"),
-    Refusal(asked: dynamic and wanted.z_now != null, option: "-z now"),
-    Refusal(asked: dynamic and wanted.z_relro != null, option: "-z relro"),
+    Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
+    Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
+    Refusal(asked: dynamic_output and wanted.z_relro == false, option: "-z norelro"),
     Refusal(asked: static_pie and wanted.z_relro == false, option: "-z norelro"),
+    Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
     Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
@@ -193,6 +195,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let assigned = scripts.defsyms(loaded.assignments)
   let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
   let defined_names = defsym.names(effective)
+  let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
   var objects = selection.select_with(sources, defsym.references(effective), defined_names, effective.limits)?
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
@@ -200,12 +203,14 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let combined = if effective.strip != request.KeepAll { discard.strip_debug(objects) } else { objects }
     return Ok(Built(image: relocatable.combine(combined, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], map_lines: []))
   }
+  var imports: Map[Bool] = {}
+  if dynamic_output { imports = dynamicout.external_names(objects, loaded.libraries, effective.output_kind) }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
   if effective.zero_to_bss { objects = discard.zero_to_bss(objects) }
   var removed: List[Str] = []
   if effective.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects)?, {...effective, undefined: defsym.references(effective)})?
+    let collected = gc.collect(symbols.resolve(objects, imports)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
   }
@@ -231,13 +236,15 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
-  let defined = symbols.resolve(objects)?
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective)?
-  let resolved = symbols.resolve(objects + [linker_object])?
-  let resolution = {...resolved, slots: got.slots(objects, machine)}
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind)?
-  let pie = effective.output_kind == request.StaticPie
-  let entry = entry_address(effective, resolution, layout)?
+  let defined = symbols.resolve(objects, imports)?
+  let dynamic_slots = got.slots(objects, machine, dynamic_output)
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots)?
+  let resolved = symbols.resolve(objects + [linker_object], imports)?
+  let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind}
+  let bind_now = effective.z_now ?? false
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
+  let pie = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
+  let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)

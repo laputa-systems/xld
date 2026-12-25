@@ -32,6 +32,22 @@ export pure relative(machine: request.Machine) -> Int {
   }
 }
 
+## The dynamic relocation of one global offset table word.
+export pure glob_dat(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => 6
+    request.Arm64 => 1025
+  }
+}
+
+## The dynamic relocation of one lazy procedure linkage table word.
+export pure jump_slot(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => 7
+    request.Arm64 => 1026
+  }
+}
+
 ## The ABI's name of an absolute relocation narrower than an address, or null for any other kind.
 export pure narrow_absolute(machine: request.Machine, kind: Int) -> Str? {
   match machine {

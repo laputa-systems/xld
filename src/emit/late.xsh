@@ -5,7 +5,9 @@
 
 use src.contracts.abi
 use src.contracts.failure
+use src.contracts.object
 use src.contracts.plan
+use src.dynamic.plt as pltcode
 use src.elf.fields
 use src.emit.pack
 use src.layout.arrange
@@ -76,10 +78,80 @@ pure table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, header:
   Ok(contents)
 }
 
+# The address of the loaded output section named name.
+pure section_address(layout: plan.Layout, name: Str) -> Result[Int, failure.LinkError] {
+  for chunk in layout.chunks {
+    if chunk.name == name { return Ok(chunk.address) }
+  }
+  Err(failure.malformed(LINKER, f"no {name} section in the output"))
+}
+
+# The section header index of the output section that holds a site's section.
+pure place_index(layout: plan.Layout, owner: Int, section: Int) -> Result[Int, failure.LinkError] {
+  for position, chunk in layout.chunks {
+    for piece in chunk.pieces {
+      if piece.object == owner and piece.section == section { return Ok(position + 1) }
+    }
+  }
+  Err(failure.malformed(LINKER, "a dynamic symbol's section is not in the output"))
+}
+
+pure site_index(resolution: plan.Resolution, layout: plan.Layout, site: plan.Site) -> Result[Int, failure.LinkError] {
+  let symbol = resolution.objects[site.object].symbols[site.symbol]
+  match symbol.place {
+    object.InSection(section) => place_index(layout, site.object, section)
+    object.InObject(owner, section) => place_index(layout, owner, section)
+    object.Absolute => Ok(abi.SHN_ABS)
+    else => Ok(0)
+  }
+}
+
+# .dynsym: the template has every field but the value and the section index of each defined symbol. Their fill
+# relocations, placed at each entry's value field, name the symbol.
+pure dynsym_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, section_index: Int) -> Result[Bytes, failure.LinkError] {
+  let unit = resolution.objects[owner]
+  let data = unit.sections[section_index].data
+  var parts: List[Bytes] = []
+  var cursor = 0
+  for entry in unit.relocations[section_index] |> sort-by .offset {
+    if entry.offset < 8 or (entry.offset - 8) % 24 != 0 { return Err(failure.malformed(LINKER, ".dynsym fill outside a symbol's value field")) }
+    let site = symbols.definition(resolution, owner, entry.symbol)?
+    if site == null { return Err(failure.malformed(LINKER, "a defined dynamic symbol has no definition")) }
+    let address = arrange.symbol_address(resolution, layout, site)?
+    let index = site_index(resolution, layout, site)?
+    let start = (entry.offset - 8) / 24 * 24 + 6
+    if start < cursor or start + 10 > data.len() { return Err(failure.malformed(LINKER, ".dynsym entry lies outside the table")) }
+    parts += [data.slice(cursor, length: start - cursor), pack.field(index, 2)?, pack.word(address)]
+    cursor = start + 10
+  }
+  parts += [data.slice(cursor)]
+  Ok(bytes.concat(parts))
+}
+
+# .plt: the header and each entry, from the final addresses of .plt and .got.plt.
+pure plt_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, section_index: Int) -> Result[Bytes, failure.LinkError] {
+  let unit = resolution.objects[owner]
+  let size = unit.sections[section_index].size
+  let machine = unit.machine
+  let plt_address = section_address(layout, ".plt")?
+  let gotplt_address = section_address(layout, ".got.plt")?
+  let count = if size <= pltcode.HEADER_SIZE { 0 } else { (size - pltcode.HEADER_SIZE) / pltcode.ENTRY_SIZE }
+  var parts = [pltcode.header(machine, plt_address, gotplt_address)?]
+  for index in range(count) {
+    parts += [pltcode.entry(machine, plt_address + pltcode.entry_offset(index), gotplt_address + pltcode.slot_offset(index), index, false)?]
+  }
+  let built = bytes.concat(parts)
+  if built.len() != size { return Err(failure.malformed(LINKER, ".plt size does not match its entries")) }
+  Ok(built)
+}
+
 ## The contents of an input section whose bytes only the layout decides, or null for any other section.
 export pure contents(resolution: plan.Resolution, layout: plan.Layout, piece: plan.Piece) -> Result[Bytes?, failure.LinkError] {
   let owner = resolution.objects.len() - 1
   if piece.object != owner or resolution.objects[owner].name != LINKER { return Ok(null) }
-  if resolution.objects[owner].sections[piece.section].name != ehframe.HEADER_NAME { return Ok(null) }
-  Ok(table(resolution, layout, owner, piece.section)?)
+  let name = resolution.objects[owner].sections[piece.section].name
+  if name == ehframe.HEADER_NAME { return Ok(table(resolution, layout, owner, piece.section)?) }
+  if name == ".dynsym" { return Ok(dynsym_table(resolution, layout, owner, piece.section)?) }
+  if name == ".plt" { return Ok(plt_table(resolution, layout, owner, piece.section)?) }
+  Ok(null)
 }
