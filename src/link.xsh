@@ -11,6 +11,7 @@ use src.layout.arrange
 use src.layout.merge
 use src.linker.assemble
 use src.linker.got
+use src.resolve.comdat
 use src.resolve.select as selection
 use src.resolve.symbols
 
@@ -174,11 +175,8 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   if loaded.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   var objects = selection.select(loaded, wanted.limits)?
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
-  for parsed in objects {
-    # Until the comdat unit lands, a COMDAT group would be kept once per object and link wrongly.
-    if parsed.groups |> any { .comdat } { return Err(failure.unsupported(f"{parsed.name}: COMDAT section groups")) }
-  }
   let machine = machine_for(wanted, objects)?
+  objects = comdat.deduplicate(objects)
   let merged = merge.merge(objects)?
   objects = merged.objects
   let defined = symbols.resolve(objects)?
