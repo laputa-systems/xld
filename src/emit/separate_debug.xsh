@@ -96,6 +96,20 @@ pure with_debuglink(layout: plan.Layout, name: Str) -> Result[plan.Layout, failu
   Ok({...layout, chunks: chunks, file_size: at + size})
 }
 
+pure place_nobits(chunks: List[plan.Chunk]) -> List[plan.Chunk] {
+  var placed = chunks
+  var cursor = HEADER_SIZE
+  for index, chunk in placed {
+    if chunk.kind == abi.SHT_NOBITS {
+      placed[index].offset = cursor
+      continue
+    }
+    if chunk.offset > cursor { cursor = chunk.offset }
+    cursor += chunk.size
+  }
+  placed
+}
+
 ## The layout of the debug file: loaded sections become SHT_NOBITS placeholders, notes and debug sections keep their
 ## contents. The debug file has no program headers, since nothing loads it.
 export pure debug_file_layout(layout: plan.Layout) -> plan.Layout {
@@ -108,18 +122,19 @@ export pure debug_file_layout(layout: plan.Layout) -> plan.Layout {
     }
   }
   let packed = repack_tail(layout, chunks)
-  {...packed, segments: []}
+  {...packed, chunks: place_nobits(packed.chunks), segments: []}
 }
 
 pure write_chunk(image: Bytes, layout: plan.Layout, name: Str, data: Bytes) -> Result[Bytes, failure.LinkError] {
+  var found: plan.Chunk? = null
   for chunk in layout.chunks {
-    if chunk.name != name { continue }
-    if data.len() != chunk.size or chunk.offset < 0 or chunk.offset + chunk.size > image.len() {
-      return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"cannot place {name} in the output"))
-    }
-    return Ok(bytes.concat([image[..chunk.offset], data, image[chunk.offset + chunk.size..]]))
+    if chunk.name == name { found = chunk }
   }
-  Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{name} is not in the output"))
+  guard let chunk = found else { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{name} is not in the output")) }
+  if data.len() != chunk.size or chunk.offset < 0 or chunk.offset + chunk.size > image.len() {
+    return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"cannot place {name} in the output"))
+  }
+  Ok(bytes.concat([image[..chunk.offset], data, image[chunk.offset + chunk.size..]]))
 }
 
 ## Copies the build ID note from the main image into the debug file, so both name the same build.
@@ -135,13 +150,13 @@ export pure share_build_id(main: Bytes, layout: plan.Layout, debug: Bytes) -> Re
 }
 
 ## Links the main image and writes the debug file it links to. The debug file's CRC-32 goes into `.gnu_debuglink`.
-export pure split(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, id: request.BuildId, random: Bytes, pie: Bool, debug_path: Str) -> Result[Split, failure.LinkError] {
+export pure split(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, id: request.BuildId, random: Bytes, pie: Bool, strip_all: Bool, debug_path: Str) -> Result[Split, failure.LinkError] {
   let name = base_name(debug_path)
   if name == "" { return Err(failure.LinkError.Usage(message: f"--separate-debug-file: {debug_path} names no file")) }
   let main_layout = with_debuglink(without_debug(layout), name)?
   let main_zero = image.image(resolution, main_layout, machine, entry, true, pie)?
   let main_stamped = digest.stamp(id, resolution, main_layout, main_zero, random)?
-  let debug_plain = image.image(resolution, debug_file_layout(layout), machine, entry, false, pie, true)?
+  let debug_plain = image.image(resolution, debug_file_layout(layout), machine, entry, strip_all, pie, true)?
   let debug = share_build_id(main_stamped, main_layout, debug_plain)?
   let contents = link_contents(name, hash.crc32(debug))?
   let main = write_chunk(main_stamped, main_layout, LINK_NAME, contents)?

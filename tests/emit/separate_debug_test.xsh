@@ -5,6 +5,7 @@ use src.contracts.request
 use src.emit.separate_debug
 use src.io.files
 use src.layout.arrange
+use src.layout.discard
 use src.linker.buildid
 use src.resolve.symbols
 
@@ -146,7 +147,7 @@ test debuglink_names_the_debug_file_with_padding_and_checksum {
 test split_moves_debug_sections_and_symbols_to_the_debug_file {
   let resolution = symbols.resolve([debug_object()])?
   let layout = arrange.arrange(resolution, request.Amd64, request.Limits())?
-  let split = separate_debug.split(resolution, layout, request.Amd64, 0, request.NoId, b"", false, "out/exe.dbg")?
+  let split = separate_debug.split(resolution, layout, request.Amd64, 0, request.NoId, b"", false, false, "out/exe.dbg")?
   let main_rows = rows(split.main)
   let debug_rows = rows(split.debug)
   let main_names = [row.name for row in main_rows]
@@ -188,7 +189,7 @@ test split_moves_debug_sections_and_symbols_to_the_debug_file {
 test debug_file_shares_the_build_id_and_is_deterministic {
   let resolution = symbols.resolve([buildid_object()])?
   let layout = arrange.arrange(resolution, request.Amd64, request.Limits())?
-  let split = separate_debug.split(resolution, layout, request.Amd64, 0, request.Sha1, b"", false, "exe.dbg")?
+  let split = separate_debug.split(resolution, layout, request.Amd64, 0, request.Sha1, b"", false, false, "exe.dbg")?
   let main_rows = rows(split.main)
   let debug_rows = rows(split.debug)
   let note = named(main_rows, buildid.SECTION) ?? main_rows[0]
@@ -198,7 +199,7 @@ test debug_file_shares_the_build_id_and_is_deterministic {
   let shown = split.main[note.offset..note.offset + note.size]
   assert shown != bytes.zero(note.size)?
   assert split.debug[debug_note.offset..debug_note.offset + debug_note.size] == shown
-  let again = separate_debug.split(resolution, layout, request.Amd64, 0, request.Sha1, b"", false, "exe.dbg")?
+  let again = separate_debug.split(resolution, layout, request.Amd64, 0, request.Sha1, b"", false, false, "exe.dbg")?
   assert again.main == split.main
   assert again.debug == split.debug
 }
@@ -206,8 +207,22 @@ test debug_file_shares_the_build_id_and_is_deterministic {
 test a_debug_path_without_a_file_name_is_refused {
   let resolution = symbols.resolve([debug_object()])?
   let layout = arrange.arrange(resolution, request.Amd64, request.Limits())?
-  assert separate_debug.split(resolution, layout, request.Amd64, 0, request.NoId, b"", false, "/") is Err(_)
-  assert separate_debug.split(resolution, layout, request.Amd64, 0, request.NoId, b"", false, "") is Err(_)
+  assert separate_debug.split(resolution, layout, request.Amd64, 0, request.NoId, b"", false, false, "/") is Err(_)
+  assert separate_debug.split(resolution, layout, request.Amd64, 0, request.NoId, b"", false, false, "") is Err(_)
+}
+
+test strip_all_leaves_the_debug_file_without_symbols_or_debug_sections {
+  let resolution = symbols.resolve(discard.strip_debug([debug_object()]))?
+  let layout = arrange.arrange(resolution, request.Amd64, request.Limits())?
+  let split = separate_debug.split(resolution, layout, request.Amd64, 0, request.NoId, b"", false, true, "exe.dbg")?
+  let main_names = [row.name for row in rows(split.main)]
+  let debug_names = [row.name for row in rows(split.debug)]
+  assert ".gnu_debuglink" in main_names, main_names.join(",")
+  assert ".symtab" not in main_names
+  assert ".symtab" not in debug_names, debug_names.join(",")
+  assert ".strtab" not in debug_names
+  assert ".debug_info" not in debug_names
+  assert ".zzz" in debug_names
 }
 
 test both_outputs_are_staged_before_either_target_is_replaced {

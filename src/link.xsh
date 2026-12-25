@@ -217,7 +217,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   if debug_path != null {
-    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, debug_path ?? "")?
+    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "")?
     return Ok(Built(image: split.main, removed: removed, debug: split.debug))
   }
   let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie)?

@@ -48,6 +48,7 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
       let literal = chunk.contents ?? b""
       if literal.len() != chunk.size { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} has {literal.len()} bytes where its size is {chunk.size}")) }
       let start = chunk.offset
+      if start < cursor { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"{chunk.name} overlaps earlier output")) }
       if start > cursor { parts += [pack.padding(start - cursor)?] }
       parts += [literal]
       cursor = start + literal.len()
