@@ -1,27 +1,27 @@
 # unit	worker	needs	state	owns (+ is shared with other units)	check
 judge	coordinator	-	landed	dev/,conformance/	make controls
-skeleton	coordinator	judge	landed	src/link.xsh	sh dev/cases.sh ladder/01-exit ladder/02-call ladder/03-data ladder/04-bss
+skeleton	coordinator	judge	accepted	src/link.xsh	sh dev/cases.sh ladder/01-exit ladder/02-call ladder/03-data ladder/04-bss
 options	strong	skeleton	landed	src/cli/,+src/contracts/,+src/link.xsh,+src/io/,+tests/	xsht test tests/cli
-inputs	strong	archive-reader	landed	+src/,+tests/	sh dev/cases.sh ladder/13-archive ladder/14-library-search ladder/15-groups
+inputs	strong	archive-reader	accepted	+src/,+tests/	sh dev/cases.sh ladder/13-archive ladder/14-library-search ladder/15-groups
 archive-reader	cheap	skeleton	landed	src/archive/,tests/archive/	xsht test tests/archive
 reloc-amd64	cheap	skeleton	landed	src/reloc/amd64.xsh,tests/reloc/amd64_test.xsh	xsh dev/vectors.xsh -- x86_64
 reloc-arm64	strong	skeleton	landed	src/reloc/arm64.xsh,tests/reloc/arm64_test.xsh	xsh dev/vectors.xsh -- aarch64
 reader	strong	skeleton	landed	src/elf/,tests/elf/,+src/contracts/,+src/link.xsh	xsht test tests/elf
-comdat	cheap	reader	landed	+src/,+tests/	sh dev/cases.sh ladder/17-comdat
-symtab	strong	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
-boundary-symbols	cheap	skeleton	landed	+src/linker/,+src/layout/,+tests/,+src/contracts/,+src/link.xsh	sh dev/cases.sh ladder/19-linker-symbols ladder/20-init-array
-got	strong	reloc-amd64,reloc-arm64	landed	+src/,+tests/	sh dev/cases.sh ladder/24-got
-static-musl	strong	inputs,got,boundary-symbols,comdat	landed	+src/,+tests/	sh dev/cases.sh ladder/40-musl-hello
-tls-static	strong	got,options	landed	+src/,+tests/	sh dev/cases.sh ladder/41-musl-tls
-static-pie	strong	got,options	landed	+src/,+tests/	sh dev/cases.sh ladder/42-musl-static-pie
-merge-strings	cheap	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/23-merge-strings
-gc	cheap	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/22-gc-sections
-debug	cheap	symtab	landed	+src/,+tests/	sh dev/cases.sh ladder/25-debug
-eh-frame	strong	symtab,reader	landed	+src/,+tests/	sh dev/cases.sh ladder/26-eh-frame
-relocatable	strong	reader,symtab	landed	+src/,+tests/	sh dev/cases.sh ladder/27-relocatable
-defsym	cheap	inputs	landed	+src/,+tests/	sh dev/cases.sh ladder/28-defsym
-response-files	cheap	skeleton	landed	src/cli/response.xsh,+src/main.xsh,+src/cli/,+src/io/,+tests/cli/	sh dev/cases.sh ladder/29-response-file
-build-id	cheap	symtab	landed	+src/,+tests/	sh dev/cases.sh ladder/30-build-id
+comdat	cheap	reader	accepted	+src/,+tests/	sh dev/cases.sh ladder/17-comdat
+symtab	strong	skeleton	accepted	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
+boundary-symbols	cheap	skeleton	accepted	+src/linker/,+src/layout/,+tests/,+src/contracts/,+src/link.xsh	sh dev/cases.sh ladder/19-linker-symbols ladder/20-init-array
+got	strong	reloc-amd64,reloc-arm64	accepted	+src/,+tests/	sh dev/cases.sh ladder/24-got
+static-musl	strong	inputs,got,boundary-symbols,comdat	accepted	+src/,+tests/	sh dev/cases.sh ladder/40-musl-hello
+tls-static	strong	got,options	accepted	+src/,+tests/	sh dev/cases.sh ladder/41-musl-tls
+static-pie	strong	got,options	accepted	+src/,+tests/	sh dev/cases.sh ladder/42-musl-static-pie
+merge-strings	cheap	skeleton	accepted	+src/,+tests/	sh dev/cases.sh ladder/23-merge-strings
+gc	cheap	skeleton	accepted	+src/,+tests/	sh dev/cases.sh ladder/22-gc-sections
+debug	cheap	symtab	accepted	+src/,+tests/	sh dev/cases.sh ladder/25-debug
+eh-frame	strong	symtab,reader	accepted	+src/,+tests/	sh dev/cases.sh ladder/26-eh-frame
+relocatable	strong	reader,symtab	accepted	+src/,+tests/	sh dev/cases.sh ladder/27-relocatable
+defsym	cheap	inputs	accepted	+src/,+tests/	sh dev/cases.sh ladder/28-defsym
+response-files	cheap	skeleton	accepted	src/cli/response.xsh,+src/main.xsh,+src/cli/,+src/io/,+tests/cli/	sh dev/cases.sh ladder/29-response-file
+build-id	cheap	symtab	accepted	+src/,+tests/	sh dev/cases.sh ladder/30-build-id
 tables	cheap	skeleton	landed	src/dynamic/hash.xsh,tests/dynamic/	xsht test tests/dynamic
 script-parser	strong	skeleton	landed	src/script/,tests/script/	xsht test tests/script
 version-script-parser	cheap	skeleton	landed	src/version/,tests/version/	xsht test tests/version
@@ -47,8 +47,8 @@ symbol-options	strong	inputs	pending	+src/,+tests/	xsht test tests/resolve/symbo
 gnu-property	cheap	build-id	landed	+src/,+tests/	xsht test tests/linker/property_test.xsh
 dynamic-pie	strong	static-pie,dynamic-read,tables,tls-static,plt-code	pending	+src/,+tests/	sh dev/cases.sh ladder/50-dynamic-pie
 shared-library	strong	dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh ladder/51-shared-library ladder/52-dlopen
-pack-static	strong	static-pie,tls-static	landed	+src/,+tests/	sh dev/cases.sh @pack-static
-pack-archives	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh @pack-archives
+pack-static	strong	static-pie,tls-static	accepted	+src/,+tests/	sh dev/cases.sh @pack-static
+pack-archives	cheap	inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives
 pack-archives-dynamic	cheap	inputs,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-archives-dynamic
 pack-map	cheap	dynamic-pie,map	pending	+src/,+tests/	sh dev/cases.sh @pack-map
 pack-relr	strong	shared-library,relr	pending	+src/,+tests/	sh dev/cases.sh @pack-relr
