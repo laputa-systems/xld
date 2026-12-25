@@ -5,6 +5,7 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.request
 use src.elf.fields
+use src.elf.inflate
 use src.elf.names
 
 type Header = {name: Int, kind: Int, flags: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
@@ -149,6 +150,33 @@ pure power_of_two(value: Int) -> Bool {
   value > 0 and value.word_and(value - 1) == 0
 }
 
+# What a compressed section holds once expanded: its bytes and the alignment its header records.
+type Expanded = {data: Bytes, align: Int}
+
+const ELFCOMPRESS_ZLIB = 1
+const ELFCOMPRESS_ZSTD = 2
+const COMPRESSION_HEADER_SIZE = 24
+# DEFLATE cannot expand a stream more than 1032 times.
+const MOST_EXPANSION = 1032
+
+# Expands a section with SHF_COMPRESSED. The relocations of the section count offsets in the expanded bytes.
+pure expand(name: Str, section_name: Str, header: Header, contents: Bytes, limits: request.Limits) -> Result[Expanded, failure.LinkError] {
+  if header.kind != abi.SHT_PROGBITS or header.flags.word_and(abi.SHF_ALLOC) != 0 {
+    return Err(failure.malformed(name, f"{section_name} is compressed and is not a plain section without SHF_ALLOC"))
+  }
+  let kind = fields.u32(name, contents, 0)?
+  let size = fields.u64(name, contents, 8)?
+  let align = fields.u64(name, contents, 16)?
+  if kind == ELFCOMPRESS_ZSTD { return Err(failure.unsupported(f"{name}: zstd compressed section {section_name}")) }
+  if kind != ELFCOMPRESS_ZLIB { return Err(failure.malformed(name, f"{section_name} has compression type {kind}")) }
+  if align != 0 and !power_of_two(align) { return Err(failure.malformed(name, f"{section_name} has alignment {align}")) }
+  let packed = contents.len() - COMPRESSION_HEADER_SIZE
+  if size < 0 or size > limits.input_bytes or size > packed * MOST_EXPANSION + 1 {
+    return Err(failure.malformed(name, f"{section_name} claims {size} bytes from {packed} compressed"))
+  }
+  Ok(Expanded(data: inflate.zlib(f"{name}: {section_name}", contents.slice(COMPRESSION_HEADER_SIZE), size)?, align: if align == 0 { 1 } else { align }))
+}
+
 ## Parses one object. name is only used in messages. Nothing in data is trusted.
 export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[object.Object, failure.LinkError] {
   let machine = machine_of(name, data)?
@@ -184,18 +212,27 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
     if header.align != 0 and !power_of_two(header.align) { return Err(failure.malformed(name, f"section {index} has alignment {header.align}")) }
     let section_name = text_at(name, section_names, header.name)?
     if header.kind == abi.SHT_REL { return Err(failure.unsupported(f"{name}: relocations without addends")) }
-    if header.flags.word_and(abi.SHF_COMPRESSED) != 0 { return Err(failure.unsupported(f"{name}: compressed section {section_name}")) }
     if header.kind == abi.SHT_SYMTAB and header.size / SYMBOL_SIZE > limits.symbols { return Err(failure.LinkError.Limit(limit: "symbols", message: f"{name}: too many symbols")) }
     # Section 0 carries the extended counts, and nothing else of it is used.
     let null_section = index == 0
-    let contents = if null_section or header.kind == abi.SHT_NOBITS or header.kind == abi.SHT_NULL { b"" } else { slice_of(name, data, header.offset, header.size, f"section {index}")? }
+    var contents = if null_section or header.kind == abi.SHT_NOBITS or header.kind == abi.SHT_NULL { b"" } else { slice_of(name, data, header.offset, header.size, f"section {index}")? }
+    var flags = header.flags
+    var align = if header.align == 0 { 1 } else { header.align }
+    var size = if null_section { 0 } else { header.size }
+    if flags.word_and(abi.SHF_COMPRESSED) != 0 {
+      let plain = expand(name, section_name, header, contents, limits)?
+      contents = plain.data
+      flags = flags.word_xor(abi.SHF_COMPRESSED)
+      align = plain.align
+      size = plain.data.len()
+    }
     sections += [object.Section(
       name: section_name,
       kind: header.kind,
-      flags: header.flags,
-      align: if header.align == 0 { 1 } else { header.align },
+      flags: flags,
+      align: align,
       entry_size: header.entry_size,
-      size: if null_section { 0 } else { header.size },
+      size: size,
       link: if null_section { 0 } else { header.link },
       info: if null_section { 0 } else { header.info },
       data: contents,
