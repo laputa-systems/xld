@@ -120,7 +120,8 @@ pure dynsym_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, 
     if site == null { return Err(failure.malformed(LINKER, "a defined dynamic symbol has no definition")) }
     let known = resolution.objects[site.object].symbols[site.symbol]
     let template = thread.segment(layout)
-    let thread_local = known.kind == abi.STT_TLS
+    let info = data.byte_at(entry.offset - 8 + 4) ?? 0
+    let thread_local = info % 16 == abi.STT_TLS or known.kind == abi.STT_TLS
     if thread_local and template == null { return Err(failure.malformed(LINKER, "a thread-local dynamic symbol in an output without thread-local data")) }
     let address = if thread_local and template != null { arrange.symbol_address(resolution, layout, site)? - thread.block_start(template) } else { arrange.symbol_address(resolution, layout, site)? }
     let index = site_index(resolution, layout, site)?
