@@ -20,8 +20,30 @@ pure digit_value(byte: Int, radix: Int) -> Int? {
   found
 }
 
+# The width of one half of the unsigned 64-bit value, so that decimal steps never leave the signed range.
+const HALF = 4294967296
+
+# Folds decimal digits into the unsigned 64-bit value held in a signed word; null when it does not fit or a digit is
+# wrong.
+pure fold_decimal(digits: Str) -> Int? {
+  if digits.is_empty() { return null }
+  var high = 0
+  var low = 0
+  for index in range(digits.byte_len()) {
+    let step = digit_value(digits.byte_at(index) ?? 0, 10)
+    if step == null { return null }
+    let wide = low * 10 + step
+    let upper = high * 10 + wide / HALF
+    if upper >= HALF { return null }
+    high = upper
+    low = wide % HALF
+  }
+  high.word_shl(32).word_or(low)
+}
+
 # Folds digits into an unsigned 64-bit value held in a signed word; null when it does not fit or a digit is wrong.
 pure fold_digits(digits: Str, radix: Int) -> Int? {
+  if radix == 10 { return fold_decimal(digits) }
   if digits.is_empty() { return null }
   var value = 0
   for index in range(digits.byte_len()) {
@@ -30,12 +52,9 @@ pure fold_digits(digits: Str, radix: Int) -> Int? {
     if radix == 16 {
       if value.word_shr(60) != 0 { return null }
       value = value.word_shl(4).word_or(step)
-    } else if radix == 8 {
+    } else {
       if value.word_shr(61) != 0 { return null }
       value = value.word_shl(3).word_or(step)
-    } else {
-      if value > (9223372036854775807 - step) / 10 { return null }
-      value = value * 10 + step
     }
   }
   value
@@ -54,7 +73,7 @@ pure is_space(byte: Int) -> Bool {
 }
 
 ## Parses an integer in C syntax: decimal, `0x` hexadecimal or leading-zero octal, with a sign and leading blanks.
-## Decimal and octal values at or above 2^63 are refused; write those in hexadecimal.
+## Values up to 2^64-1 fit; those at or above 2^63 are held as their negative two's complement word.
 export pure c_number(text: Str) -> Int? {
   var start = 0
   while start < text.byte_len() and is_space(text.byte_at(start) ?? 0) { start += 1 }

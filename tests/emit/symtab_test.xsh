@@ -140,6 +140,19 @@ test section_header_table_names_every_chunk_and_the_tables {
   assert header_word(table, 5, 24, 8) == 8249
 }
 
+test an_absolute_symbol_above_2_63_keeps_its_word_bits {
+  let one = unit("a.o", [
+    null_symbol(),
+    symbol("high", abi.STB_GLOBAL, 1, 0, object.Absolute, -1),
+  ], 1)
+  let resolved = plan.Resolution(objects: [one], sites: {high: plan.Site(object: 0, symbol: 1)})
+  let layout = plan.Layout(chunks: [], segments: [], addresses: [[]], file_size: 0)
+  let tables = symbols.build(resolved, layout)?
+  assert tables.symtab.len() == 48
+  assert tables.symtab.slice(24 + 8, length: 8) == b"\xff\xff\xff\xff\xff\xff\xff\xff"
+  assert word(tables.symtab, 1, 8, 8) == -1
+}
+
 test stripping_leaves_only_the_name_table {
   let tail = sections.tail(layout_of(), null, 8222)?
   assert tail.count == 4

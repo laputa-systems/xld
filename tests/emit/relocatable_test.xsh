@@ -124,6 +124,15 @@ test resolves_names_across_objects {
   assert defined.bind == abi.STB_GLOBAL
 }
 
+test an_absolute_symbol_above_2_63_round_trips {
+  let base = first()
+  let marker = symbol("max", abi.STB_GLOBAL, 0, -1, 0, object.Absolute)
+  let out = combined([{...base, symbols: base.symbols + [marker]}])?
+  let max = named(out, "max")
+  assert max.place is object.Absolute
+  assert max.value == -1
+}
+
 test common_symbols_stay_common_with_the_largest_size_and_alignment {
   let out = combined([first(), second()])?
   let shared = named(out, "shared")

@@ -92,7 +92,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.noinhibit_exec, option: "--noinhibit-exec"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
     Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
-    Refusal(asked: wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
+    Refusal(asked: dynamic and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
     Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
     Refusal(asked: !wanted.dynamic_list.is_empty(), option: "--dynamic-list"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
