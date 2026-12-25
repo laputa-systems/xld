@@ -77,7 +77,7 @@ pure linker_table(unit: object.Object, section: object.Section) -> Bool {
 pure admitted(unit: object.Object, section: object.Section, prepared: placement.Prepared) -> Result[Bool, failure.LinkError] {
   if placement.discarded(prepared, section.name) { return Ok(false) }
   if section.kind == SHT_LLVM_ADDRSIG { return Ok(false) }
-  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>") or section.kind == abi.SHT_SYMTAB or section.kind == abi.SHT_SYMTAB_SHNDX or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
+  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>") or section.kind == abi.SHT_SYMTAB or section.kind == abi.SHT_SYMTAB_SHNDX or section.kind == abi.SHT_GROUP or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
   if section.flags.word_and(abi.SHF_EXCLUDE) != 0 or section.name in DROPPED_NAMES { return Ok(false) }
   # An identifier from an earlier link is not this output's.
   if section.name == buildid.SECTION and unit.name != "<linker>" { return Ok(false) }
@@ -299,16 +299,19 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     }
     let start = align_up(address, chunk.align)
     let beyond = is_tbss(chunk.kind, chunk.flags)
-    if own_rank != 3 and !beyond { offset += start - address }
-    if own_rank != 3 and !beyond and chunk.align > page { offset = placement.rounded(offset, chunk.align) }
+    let file_chunk = own_rank != 3 and !beyond
+    # A segment's file offset follows its address: start a zero-filled segment at start too, so later chunks in it
+    # measure their bytes from the segment's start.
+    if file_chunk or new_segment { offset += start - address }
+    if new_segment and !file_chunk { address = start }
+    if file_chunk and chunk.align > page { offset = placement.rounded(offset, chunk.align) }
     if in_relro and relro_start == null and !beyond {
       relro_start = start
       relro_offset = offset
     }
     if !policy.binary {
       if new_segment {
-        let segment_offset = if chunk.kind == abi.SHT_NOBITS { start % page } else { offset }
-        segments += [plan.Segment(kind: abi.PT_LOAD, flags: chunk_flags, offset: segment_offset, address: start, file_size: 0, memory_size: 0, align: segs.initial_align(chunk, policy))]
+        segments += [plan.Segment(kind: abi.PT_LOAD, flags: chunk_flags, offset: offset, address: start, file_size: 0, memory_size: 0, align: segs.initial_align(chunk, policy))]
       } else if policy.nmagic or policy.omagic {
         let last = segments.len() - 1
         if chunk.align > segments[last].align { segments[last].align = chunk.align }
