@@ -49,7 +49,7 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
   object.Object(name: "<linker>", machine: machine, sections: sections, symbols: locals + globals, first_global: locals.len(), relocations: relocations)
 }
 
-## The parts every output has. merged goes first: src/layout/merge.xsh numbers its sections from FIRST_SECTION.
+# The parts every output has. merged goes first: src/layout/merge.xsh numbers its sections from FIRST_SECTION.
 pure common_parts(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, id: request.BuildId) -> List[linker.Part] {
   [
     merged,

@@ -204,7 +204,8 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   }
   segments += notes.segments(chunks)
   if !table.is_empty() {
-    segments += [plan.Segment(kind: abi.PT_GNU_EH_FRAME, flags: abi.PF_R, offset: table[0].offset, address: table[0].address, file_size: table[0].size, memory_size: table[0].size, align: 4)]
+    let found = chunks |> where .name == ehframe.HEADER_NAME
+    segments += [plan.Segment(kind: abi.PT_GNU_EH_FRAME, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: 4)]
   }
   if relro_start != null and relro_end != null {
     let size = relro_end - relro_start
