@@ -59,8 +59,7 @@ export pure base_name(path: Str) -> Str {
 }
 
 pure default_name(wanted: request.Request) -> Str {
-  let soname = wanted.soname ?? ""
-  if soname != "" { soname } else { base_name(wanted.output) }
+  if let soname = wanted.soname { soname } else { base_name(wanted.output) }
 }
 
 ## The name of the base entry of `.gnu.version_d`: the soname, else the output file name.
@@ -68,7 +67,6 @@ export pure verdef_base(wanted: request.Request) -> Str {
   default_name(wanted)
 }
 
-# Two symbols of one object that share a place are one definition, as `.symver` makes them.
 pure place_of(symbol: object.Symbol) -> Int {
   match symbol.place {
     object.InSection(index) => index * 4294967296 + symbol.value,

@@ -295,7 +295,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
     symbols += [Symbol(
       name: text_at(name, symbol_strings, fields.u32(name, symbol_data, at)?)?,
       version: version,
-      version_index: if version == "" { 0 } else { number },
+      version_index: if number > VER_NDX_GLOBAL { number } else { 0 },
       default_version: version != "" and !hidden and !undefined,
       hidden: hidden,
       value: fields.u64(name, symbol_data, at + 8)?,

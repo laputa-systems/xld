@@ -214,15 +214,19 @@ pure sonames(libraries: List[inputs.DynamicInput]) -> List[Str] {
   names
 }
 
-type ImportInfo = {bind: Int, kind: Int, visibility: Int, library: Str, version: Str, version_index: Int}
+type ImportInfo = {bind: Int, kind: Int, visibility: Int, binding: vtable.Binding}
 
 pure import_info(name: Str, libraries: List[inputs.DynamicInput], objects: List[object.Object]) -> ImportInfo {
   for input in libraries {
     for symbol in input.library.symbols {
       if symbol.name == name and !symbol.undefined and !symbol.hidden {
         if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
-        let library = input.library.soname ?? input.path
-        return ImportInfo(bind: symbol.bind, kind: symbol.kind, visibility: 0, library: library, version: symbol.version, version_index: symbol.version_index)
+        let binding = if symbol.version_index > 1 {
+          vtable.Needed(input.library.soname ?? input.path, symbol.version, symbol.version_index)
+        } else {
+          vtable.Plain
+        }
+        return ImportInfo(bind: symbol.bind, kind: symbol.kind, visibility: 0, binding: binding)
       }
     }
   }
@@ -230,11 +234,11 @@ pure import_info(name: Str, libraries: List[inputs.DynamicInput], objects: List[
     for index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[index]
       if symbol.name == name and symbol.place is object.Undefined {
-        return ImportInfo(bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility, library: "", version: "", version_index: 0)
+        return ImportInfo(bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility, binding: vtable.Undef)
       }
     }
   }
-  ImportInfo(bind: abi.STB_GLOBAL, kind: 0, visibility: 0, library: "", version: "", version_index: 0)
+  ImportInfo(bind: abi.STB_GLOBAL, kind: 0, visibility: 0, binding: vtable.Undef)
 }
 
 type DynEntry = {name: Str, info: Int, other: Int, size: Int, defined: Bool}
@@ -261,27 +265,18 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
   for name in import_names {
     let info = import_info(name, libraries, objects)
     entries += [DynEntry(name: name, info: info.bind * 16 + info.kind, other: info.visibility, size: 0, defined: false)]
-    if info.library == "" {
-      bindings += [vtable.Undef]
-    } else if info.version != "" {
-      bindings += [vtable.Needed(info.library, info.version, info.version_index)]
-    } else {
-      bindings += [vtable.Plain]
-    }
+    bindings += [info.binding]
   }
   for entry in exports_ordered {
     entries += [DynEntry(name: entry.name, info: entry.symbol.bind * 16 + entry.symbol.kind, other: entry.symbol.visibility, size: entry.symbol.size, defined: true)]
-    var version = ""
-    var hidden = false
+    var binding = vtable.Plain
     if let settings = applied {
-      version = settings.version.get(entry.name) ?? ""
-      hidden = settings.hidden.get(entry.name) ?? false
+      match settings.version.get(entry.name) {
+        Ok(version) => { binding = vtable.Defined(version, settings.hidden.get(entry.name) ?? false) }
+        Err(_) => ()
+      }
     }
-    if version == "" {
-      bindings += [vtable.Plain]
-    } else {
-      bindings += [vtable.Defined(version, hidden)]
-    }
+    bindings += [binding]
   }
   var definitions: List[Str] = []
   if let settings = applied { definitions = settings.definitions }
