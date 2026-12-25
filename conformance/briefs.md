@@ -461,9 +461,17 @@ If a few cases remain that need a feature far from this pack, commit what passes
 
 ## pack-archives
 
-Outcome: the donor's cases for archives and undefined symbols pass.
+Outcome: the donor's static cases for archives and undefined symbols pass. These are the cases with a static output only, so `static-gate` does not depend on dynamic linking; the dynamic-output archive cases are in `pack-archives-dynamic`.
 
 List them: `awk -v want=pack-archives -f dev/packs.awk conformance/packs.tsv conformance/cases.tsv`. Take them in groups by cause, not one by one; `docs/hillclimb.md` says how to read a failure. Commit after each group.
+
+If a few cases remain that need a feature far from this pack, commit what passes, and report those cases with the reason. The coordinator then narrows the pack.
+
+## pack-archives-dynamic
+
+Outcome: the donor's dynamic-output cases for archives and undefined symbols pass.
+
+List them: `awk -v want=pack-archives-dynamic -f dev/packs.awk conformance/packs.tsv conformance/cases.tsv`. Take them in groups by cause, not one by one; `docs/hillclimb.md` says how to read a failure. Commit after each group.
 
 If a few cases remain that need a feature far from this pack, commit what passes, and report those cases with the reason. The coordinator then narrows the pack.
 
