@@ -25,8 +25,8 @@ for unit in "$@"; do
     git merge -q --no-ff -m "chore($unit): merge hill/$unit" "origin/hill/$unit" || { echo "land: hill/$unit conflicts with main or an earlier unit; merge main into it first" >&2; exit 1; }
 done
 make -s check
-for unit in "$@"; do make -s command UNIT="$unit"; done
 make -s ratchet
+for unit in "$@"; do RESULTS=.work/score.tsv make -s command UNIT="$unit"; done
 make -s record
 for unit in "$@"; do
     awk -v unit="$unit" 'BEGIN { FS = OFS = "\t" } $1 == unit { $4 = "landed" } { print }' conformance/units.tsv >.work/units.tsv
