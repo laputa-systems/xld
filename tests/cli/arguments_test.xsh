@@ -309,8 +309,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-q"],
     ["--discard-none"],
     ["--relocatable-merge-sections"],
-    ["--gc-sections"],
-    ["--print-gc-sections"],
     ["--icf=all"],
     ["--print-icf-sections"],
     ["--ignore-data-address-equality"],
@@ -416,7 +414,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["-pie"]) == "-pie"
   assert refused_option(["-s"]) == ""
   assert refused_option(["-S"]) == ""
-  assert refused_option(["--gc-sections"]) == "--gc-sections"
+  assert refused_option(["--gc-sections", "--print-gc-sections"]) == ""
   assert refused_option(["-l", "c"]) == ""
 }
 
