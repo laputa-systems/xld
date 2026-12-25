@@ -9,6 +9,7 @@ use src.cli.table
 use src.cli.values
 use src.contracts.failure
 use src.contracts.request
+use src.version.pattern
 
 ## What the command line asks for.
 export enum Action { Link(request.Request), ShowVersion }
@@ -29,6 +30,7 @@ type Progress = {
   libraries: List[Str] = [],
   version_shown: Bool = false,
   strip_debug_seen: Bool = false,
+  shuffle_seed: Int? = null,
 }
 
 pure usage(message: Str) -> failure.LinkError {
@@ -239,7 +241,11 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
     "default-symver" => r.wanted.default_symver = true
     "noinhibit-exec" => r.wanted.noinhibit_exec = true
     "shuffle-sections" => r.wanted.shuffle_sections = request.ShuffledRandomly
-    "shuffle-sections=" => r.wanted.shuffle_sections = request.ShuffledSeed(values.number("shuffle-sections", value)?)
+    "shuffle-sections=" => {
+      let seed = values.number("shuffle-sections", value)?
+      r.wanted.shuffle_sections = request.ShuffledSeed(seed)
+      r.shuffle_seed = seed
+    }
     "reverse-sections" => r.wanted.shuffle_sections = request.Reversed
     "rosegment" => r.wanted.rosegment = true
     "no-rosegment" => r.wanted.rosegment = false
@@ -247,7 +253,12 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
     "filler" => r.wanted.filler = values.hex("filler", value)?.word_and(255)
     "library-path" => r.wanted.library_paths += [value]
     "sysroot" => r.wanted.sysroot = value
-    "unique" => r.wanted.unique_globs += [value]
+    "unique" => {
+      match pattern.compile(value) {
+        Ok(_) => r.wanted.unique_globs += [value]
+        Err(_) => { return Err(usage(f"-unique: invalid glob pattern: {value}")) }
+      }
+    }
     "unresolved-symbols" => {
       if value in ["report-all", "ignore-in-shared-libs"] {
         r.wanted.report_undefined = true
@@ -541,6 +552,9 @@ pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
     if r.strip == request.StripAll { r.strip = request.StripDebug }
   }
   if r.separate_debug_file == "" { r.separate_debug_file = r.output + ".dbg" }
+  if r.shuffle_sections is request.ShuffledRandomly and progress.shuffle_seed != null {
+    r.shuffle_sections = request.ShuffledSeed(progress.shuffle_seed ?? 0)
+  }
   Ok(r)
 }
 

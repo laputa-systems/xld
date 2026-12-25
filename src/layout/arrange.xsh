@@ -6,8 +6,12 @@ use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
 use src.layout.initfini
+use src.layout.names
 use src.layout.notes
+use src.layout.placement
 use src.layout.relro
+use src.layout.section_order
+use src.layout.section_start
 use src.linker.buildid
 use src.linker.ehframe
 use src.linker.property
@@ -15,7 +19,6 @@ use src.linker.property
 const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
 const PROGRAM_HEADER_SIZE = 56
-const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss"]
 # The section flags an ordinary output section takes from its inputs: write, alloc, exec and TLS.
 const CHUNK_FLAGS = 1031
 # A merged section of the linker's object keeps merge and strings too.
@@ -33,17 +36,11 @@ pure page_size(machine: request.Machine) -> Int {
 
 ## Rounds value up to a power of two.
 export pure align_up(value: Int, align: Int) -> Int {
-  (value + align - 1) / align * align
+  if align <= 1 { value } else { (value + align - 1).word_and(0 - align) }
 }
 
-pure output_name(name: Str, kind: Int) -> Str {
-  let array = initfini.output_name(name, kind)
-  if array != null { return array }
-  if name == ".data.rel.ro" or name.starts_with(".data.rel.ro.") { return ".data.rel.ro" }
-  for base in MERGED_NAMES {
-    if name == base or name.starts_with(base + ".") { return base }
-  }
-  name
+pure output_name(name: Str, kind: Int, prepared: placement.Prepared) -> Str {
+  names.output_name(name, kind, prepared)
 }
 
 pure is_tls(flags: Int) -> Bool {
@@ -80,7 +77,8 @@ pure linker_table(unit: object.Object, section: object.Section) -> Bool {
   unit.name == "<linker>" and (section.kind in [abi.SHT_RELA, abi.SHT_DYNAMIC, SHT_HASH, SHT_DYNSYM, SHT_GNU_HASH] or section.name in [".dynstr", ".interp"])
 }
 
-pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, failure.LinkError] {
+pure admitted(unit: object.Object, section: object.Section, prepared: placement.Prepared) -> Result[Bool, failure.LinkError] {
+  if placement.discarded(prepared, section.name) { return Ok(false) }
   if section.kind == SHT_LLVM_ADDRSIG { return Ok(false) }
   if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>") or section.kind == abi.SHT_SYMTAB or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
   if section.flags.word_and(abi.SHF_EXCLUDE) != 0 or section.name in DROPPED_NAMES { return Ok(false) }
@@ -111,13 +109,13 @@ pure sort_key(chunk: plan.Chunk, pie: Bool, bind_now: Bool) -> Int {
   section_rank * 16 + order(chunk.kind, chunk.flags) % 4
 }
 
-pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool) -> Result[List[plan.Chunk], failure.LinkError] {
+pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: placement.Prepared, order_regular: Bool) -> Result[List[plan.Chunk], failure.LinkError] {
   var chunks: List[plan.Chunk] = []
   var known: Map[Int] = {}
   for object_index, unit in objects {
     for section_index, section in unit.sections {
-      if !admitted(unit, section)? { continue }
-      let name = output_name(section.name, section.kind)
+      if !admitted(unit, section, prepared)? { continue }
+      let name = output_name(section.name, section.kind, prepared)
       let section_rank = rank(section.kind, section.flags)
       let key = f"{section_rank} {name}"
       let merged = unit.name == "<linker>" and section.flags.word_and(abi.SHF_MERGE) != 0
@@ -137,7 +135,9 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool) -> Result[L
       if section.kind != abi.SHT_NOBITS { chunks[at].kind = section.kind }
     }
   }
-  let ordered = [initfini.ordered(chunk, objects) for chunk in chunks]
+  let aligned = placement.section_aligned(chunks, prepared)
+  let ordered = placement.ordered_members(aligned, objects, prepared)
+  if !order_regular { return Ok(ordered) }
   Ok(ordered |> sort-by { |chunk| sort_key(chunk, pie, bind_now) })
 }
 
@@ -165,11 +165,20 @@ pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment {
 ## Lays out an output. Segments with different permissions never share a page. Thread-local sections form a PT_TLS segment
 ## inside the data segment. A position-independent output has base address 0, and its RELRO region (see
 ## src/layout/relro.xsh) comes first among the writable sections and ends on a page boundary.
-export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind = request.Static, bind_now: Bool = false) -> Result[plan.Layout, failure.LinkError] {
+export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind = request.Static, bind_now: Bool = false, settings: placement.Settings = placement.Settings()) -> Result[plan.Layout, failure.LinkError] {
+  let prepared = placement.prepare(settings)?
   let page = page_size(machine)
   let pie = relro.position_independent(kind)
-  let base = if pie { 0 } else { IMAGE_BASE }
-  var chunks = gather(resolution.objects, pie, bind_now)?
+  let base = placement.base_address(prepared, kind, machine)?
+  var chunks = gather(resolution.objects, pie, bind_now, prepared, prepared.section_order.is_empty())?
+  if !prepared.section_order.is_empty() {
+    let ordered = section_order.layout(resolution, chunks, machine, limits, kind, base, prepared)?
+    return Ok({...ordered, segments: placement.apply_physical(ordered.segments, prepared.physical_image_base, page)})
+  }
+  if !prepared.section_start.is_empty() {
+    let started = section_start.layout(resolution, chunks, machine, limits, kind, base, prepared)?
+    return Ok({...started, segments: placement.apply_physical(started.segments, prepared.physical_image_base, page)})
+  }
   var ranks: List[Int] = [0]
   var template_align = 0
   var first_thread_local = -1
@@ -215,7 +224,6 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       continue
     }
     let group = if own_rank == 3 { 2 } else { own_rank }
-    if chunk.align > page { return Err(failure.unsupported(f"section {chunk.name} with alignment {chunk.align}")) }
     if group != current {
       current = group
       # The address keeps the file offset's position within a page, so the file needs no padding.
@@ -283,7 +291,8 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     segments += [plan.Segment(kind: abi.PT_GNU_RELRO, flags: abi.PF_R, offset: relro_offset, address: relro_start, file_size: offset - relro_offset, memory_size: memory_size, align: 1)]
   }
   segments += [plan.Segment(kind: abi.PT_GNU_STACK, flags: abi.PF_R + abi.PF_W, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 16)]
-  Ok(plan.Layout(chunks: chunks, segments: segments, addresses: addresses, file_size: offset, positions: positions))
+  let physical = placement.apply_physical(segments, prepared.physical_image_base, page)
+  Ok(plan.Layout(chunks: chunks, segments: physical, addresses: addresses, file_size: offset, positions: positions, ehdr_address: base, phdr_address: base + HEADER_SIZE, phdr_offset: HEADER_SIZE))
 }
 
 type Edges = {start: Int, end: Int}
@@ -304,7 +313,7 @@ pure image_start(layout: plan.Layout) -> plan.Segment {
 # The end of the last chunk that has every flag in required and, when contents is set, file contents. With none, the end of the headers.
 pure image_edge(layout: plan.Layout, required: Int, contents: Bool) -> Int {
   let headers = image_start(layout)
-  var edge = headers.address + headers.memory_size
+  var edge = if layout.ordered { 0 } else { headers.address + headers.memory_size }
   for chunk in layout.chunks {
     if chunk.flags.word_and(abi.SHF_ALLOC) == 0 or chunk.flags.word_and(required) != required or (contents and chunk.kind == abi.SHT_NOBITS) or is_tbss(chunk.kind, chunk.flags) { continue }
     if chunk.address + chunk.size > edge { edge = chunk.address + chunk.size }
@@ -352,10 +361,19 @@ pure address_of(resolution: plan.Resolution, layout: plan.Layout, site: plan.Sit
       let found = edges(layout, name)?
       Ok(found.end - found.start)
     }
-    object.ImageStart => Ok(image_start(layout).address)
+    object.ImageStart => if layout.ordered { Ok(layout.ehdr_address) } else { Ok(image_start(layout).address) }
     object.ImageEnd => Ok(image_edge(layout, 0, false))
     object.TextEnd => Ok(image_edge(layout, abi.SHF_EXECINSTR, false))
     object.DataEnd => Ok(image_edge(layout, 0, true))
     object.BssStart => Ok(bss_start(layout))
+    object.OrderSymbol(name) => placement.order_symbol(layout, name)
+    object.PhysChunkStart(name) => {
+      let found = edges(layout, name)?
+      Ok(placement.physical_address(layout, found.start))
+    }
+    object.PhysChunkEnd(name) => {
+      let found = edges(layout, name)?
+      Ok(placement.physical_address(layout, found.start) + (found.end - found.start))
+    }
   }
 }

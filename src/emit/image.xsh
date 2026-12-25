@@ -17,24 +17,24 @@ const PROGRAM_HEADER_SIZE = 56
 const ET_EXEC = 2
 const ET_DYN = 3
 
-pure file_header(machine: request.Machine, entry: Int, segment_count: Int, tail: sections.Tail, pie: Bool) -> Result[Bytes, failure.LinkError] {
+pure file_header(machine: request.Machine, entry: Int, segment_count: Int, tail: sections.Tail, pie: Bool, phdr_offset: Int = 64) -> Result[Bytes, failure.LinkError] {
   let code = match machine {
     request.Amd64 => 62
     request.Arm64 => 183
   }
   let file_type = if pie { ET_DYN } else { ET_EXEC }
-  let table = if segment_count == 0 { 0 } else { HEADER_SIZE }
+  let table = if segment_count == 0 { 0 } else { phdr_offset }
   Ok(bytes.concat([
     b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0",
-    pack.field(file_type, 2)?, pack.field(code, 2)?, pack.field(1, 4)?, pack.field(entry, 8)?, pack.field(table, 8)?, pack.field(tail.table_offset, 8)?, pack.field(0, 4)?,
+    pack.field(file_type, 2)?, pack.field(code, 2)?, pack.field(1, 4)?, pack.word(entry), pack.word(table), pack.word(tail.table_offset), pack.field(0, 4)?,
     pack.field(HEADER_SIZE, 2)?, pack.field(PROGRAM_HEADER_SIZE, 2)?, pack.field(segment_count, 2)?, pack.field(tail.header_size, 2)?, pack.field(tail.count, 2)?, pack.field(tail.names_index, 2)?,
   ]))
 }
 
 pure program_header(segment: plan.Segment) -> Result[Bytes, failure.LinkError] {
   Ok(bytes.concat([
-    pack.field(segment.kind, 4)?, pack.field(segment.flags, 4)?, pack.field(segment.offset, 8)?, pack.field(segment.address, 8)?, pack.field(segment.address, 8)?,
-    pack.field(segment.file_size, 8)?, pack.field(segment.memory_size, 8)?, pack.field(segment.align, 8)?,
+    pack.field(segment.kind, 4)?, pack.field(segment.flags, 4)?, pack.word(segment.offset), pack.word(segment.address), pack.word(segment.physical ?? segment.address),
+    pack.word(segment.file_size), pack.word(segment.memory_size), pack.word(segment.align),
   ]))
 }
 
@@ -82,6 +82,59 @@ pure chunk_offset(chunk: plan.Chunk, cursor: Int) -> Int {
   if chunk.flags.word_and(abi.SHF_ALLOC) != 0 or chunk.offset >= cursor { chunk.offset } else { aligned(cursor, chunk.align) }
 }
 
+type Run = {offset: Int, data: Bytes}
+
+pure ordered_image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool, debug_file: Bool, compression: request.DebugCompression, rules: symbols.Rules, gdb_index: Bytes?, prepared: sections.Tables?) -> Result[Bytes, failure.LinkError] {
+  var runs: List[Run] = []
+  var chunks: List[plan.Chunk] = []
+  var content_end = HEADER_SIZE
+  for chunk in layout.chunks {
+    if chunk.kind == abi.SHT_NOBITS {
+      chunks += [chunk]
+      continue
+    }
+    var data = chunk_contents(resolution, layout, chunk)?
+    if chunk.contents == null and compressed.eligible(compression, chunk.name, chunk.kind, chunk.flags, chunk.size) {
+      let squeezed = compressed.encode(compression, data, chunk.align, chunk.flags)?
+      if squeezed != null {
+        data = squeezed ?? data
+        chunks += [{...chunk, flags: compressed.compressed_flags(chunk.flags), align: 1, size: data.len()}]
+        runs += [Run(offset: chunk.offset, data: data)]
+        if chunk.offset + data.len() > content_end { content_end = chunk.offset + data.len() }
+        continue
+      }
+    }
+    chunks += [chunk]
+    runs += [Run(offset: chunk.offset, data: data)]
+    if chunk.offset + data.len() > content_end { content_end = chunk.offset + data.len() }
+  }
+  var program_data = b""
+  if !debug_file and !layout.segments.is_empty() {
+    var parts: List[Bytes] = []
+    for segment in layout.segments { parts += [program_header(segment)?] }
+    program_data = bytes.concat(parts)
+    runs += [Run(offset: layout.phdr_offset, data: program_data)]
+    if layout.phdr_offset + program_data.len() > content_end { content_end = layout.phdr_offset + program_data.len() }
+  }
+  let sized = {...layout, chunks: chunks}
+  var tables: sections.Tables? = prepared
+  if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file, rules)? }
+  let tail = sections.tail(sized, tables, content_end, rules.headers, gdb_index)?
+  runs += [Run(offset: 0, data: file_header(machine, entry, if debug_file { 0 } else { layout.segments.len() }, tail, pie, layout.phdr_offset)?)]
+  let sorted = runs |> sort-by { |item| item.offset }
+  var parts: List[Bytes] = []
+  var cursor = 0
+  for block in sorted {
+    if block.offset < cursor { return Err(failure.LinkError.Limit(limit: "output_bytes", message: "output sections overlap")) }
+    if block.offset > cursor { parts += [pack.padding(block.offset - cursor)?] }
+    parts += [block.data]
+    cursor = block.offset + block.data.len()
+  }
+  parts += [pack.padding(content_end - cursor)?]
+  parts += [tail.data]
+  Ok(bytes.concat(parts))
+}
+
 ## Builds the whole output file. entry is the address of the first instruction. strip leaves out .symtab and .strtab.
 ## pie makes the file ET_DYN, as a static or dynamic PIE and a shared library are. debug_file leaves out the program
 ## headers and writes symbols whose sections are not loaded with their offset in the section. compression squeezes
@@ -95,6 +148,9 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
     let ready = relocs.prepare(resolution, layout, rules)?
     base_layout = ready.layout
     prepared = ready.tables
+  }
+  if base_layout.ordered {
+    return ordered_image(resolution, base_layout, machine, entry, strip, pie, debug_file, compression, rules, gdb_index, prepared)
   }
   var parts: List[Bytes] = []
   let segment_count = if debug_file { 0 } else { base_layout.segments.len() }

@@ -31,9 +31,9 @@ export pure indices(resolution: plan.Resolution, layout: plan.Layout) -> List[Li
 
 pure encode(header: Header) -> Result[Bytes, failure.LinkError] {
   Ok(bytes.concat([
-    pack.field(header.name, 4)?, pack.field(header.kind, 4)?, pack.field(header.flags, 8)?, pack.field(header.address, 8)?,
-    pack.field(header.offset, 8)?, pack.field(header.size, 8)?, pack.field(header.link, 4)?, pack.field(header.info, 4)?,
-    pack.field(header.align, 8)?, pack.field(header.entry_size, 8)?,
+    pack.field(header.name, 4)?, pack.field(header.kind, 4)?, pack.word(header.flags), pack.word(header.address),
+    pack.word(header.offset), pack.word(header.size), pack.field(header.link, 4)?, pack.field(header.info, 4)?,
+    pack.word(header.align), pack.word(header.entry_size),
   ]))
 }
 

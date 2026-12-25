@@ -18,6 +18,7 @@ use src.io.inputs
 use src.io.report
 use src.io.scripts
 use src.layout.arrange
+use src.layout.placement
 use src.layout.discard
 use src.layout.merge
 use src.linker.assemble
@@ -85,7 +86,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
     Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
@@ -109,14 +109,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
     Refusal(asked: wanted.undefined_version, option: "--undefined-version"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
-    Refusal(asked: wanted.image_base != null, option: "--image-base"),
-    Refusal(asked: wanted.physical_image_base != null, option: "--physical-image-base"),
-    Refusal(asked: wanted.ttext_segment != null, option: "--Ttext-segment"),
-    Refusal(asked: !wanted.section_start.is_empty(), option: "--section-start"),
-    Refusal(asked: !wanted.section_align.is_empty(), option: "--section-align"),
-    Refusal(asked: !wanted.section_order.is_empty(), option: "--section-order"),
-    Refusal(asked: !wanted.discard_sections.is_empty(), option: "--discard-section"),
-    Refusal(asked: wanted.filler != null, option: "--filler"),
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
     Refusal(asked: wanted.spare_program_headers != 0, option: "--spare-program-headers"),
     Refusal(asked: wanted.omagic, option: "--omagic"),
@@ -125,7 +117,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.rosegment, option: "--no-rosegment"),
     Refusal(asked: wanted.execute_only, option: "--execute-only"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
-    Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
     Refusal(asked: wanted.directory != null, option: "-C"),
@@ -141,7 +132,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.z_dlopen, option: "-z nodlopen"),
     Refusal(asked: !wanted.z_dump, option: "-z nodump"),
     Refusal(asked: !wanted.z_copyreloc, option: "-z nocopyreloc"),
-    Refusal(asked: wanted.z_keep_text_section_prefix, option: "-z keep-text-section-prefix"),
     Refusal(asked: wanted.z_max_page_size != null, option: "-z max-page-size"),
     Refusal(asked: wanted.z_separate_code != request.PagesOverlap, option: "-z separate-code"),
     Refusal(asked: wanted.z_stack_size != 0, option: "-z stack-size"),
@@ -275,7 +265,17 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
   let resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
+  var settings = placement.settings_of(effective)
+  if settings.shuffle is request.ShuffledRandomly {
+    let drawn = entropy.secure(8)?
+    let seed = bytes.unpack_le(drawn, width: 8, offset: 0) ?? 0
+    settings = {...settings, shuffle: request.ShuffledSeed(seed)}
+  }
+  if let segment = effective.ttext_segment {
+    let page = placement.page_for(machine)
+    if segment % page != 0 { warnings += [f"-Ttext-segment is not a multiple of page size: {segment}"] }
+  }
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, settings)?
   var gdb_index_bytes: Bytes? = null
   if effective.gdb_index {
     let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
@@ -289,7 +289,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     )
     gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
   }
-  let pie = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
+  let pie_output = effective.output_kind != request.Static and effective.output_kind != request.Relocatable
+  let pie = pie_output and !(effective.ttext_segment != null and (effective.output_kind is request.Pie or effective.output_kind is request.StaticPie))
   let entry = if effective.output_kind == request.Shared and effective.entry == "_start" and "_start" not in resolution.sites { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)

@@ -53,8 +53,9 @@ pure standard(name: Str, arrays: Map[Bool]) -> object.Place? {
   }
 }
 
-## Defines each boundary symbol that an input refers to and none defines.
-export pure part(objects: List[object.Object], sites: Map[plan.Site]) -> linker.Part {
+## Defines each boundary symbol that an input refers to and none defines. With physical, also defines the physical
+## start and stop symbols of every allocated section with an identifier name, as --physical-image-base does.
+export pure part(objects: List[object.Object], sites: Map[plan.Site], physical: Bool = false) -> linker.Part {
   var section_names: Map[Bool] = {}
   var arrays: Map[Bool] = {}
   for unit in objects {
@@ -67,6 +68,19 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site]) -> linker.
   }
   var symbols: List[object.Symbol] = []
   var seen: Map[Bool] = {}
+  if physical {
+    for unit in objects {
+      for section in unit.sections {
+        if section.flags.word_and(abi.SHF_ALLOC) == 0 or !is_identifier(section.name) { continue }
+        for name in [f"__phys_start_{section.name}", f"__phys_stop_{section.name}"] {
+          if name in seen or name in sites { continue }
+          seen[name] = true
+          let place = if name.starts_with("__phys_start_") { object.PhysChunkStart(section.name) } else { object.PhysChunkEnd(section.name) }
+          symbols += [object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: place)]
+        }
+      }
+    }
+  }
   for unit in objects {
     for symbol in unit.symbols[unit.first_global..] {
       if !(symbol.place is object.Undefined) or symbol.name in sites or symbol.name in seen { continue }
