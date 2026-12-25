@@ -345,8 +345,6 @@ test a_plain_static_link_is_let_through {
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
-    ["-pie"],
-    ["-shared"],
     ["-I", "x"],
     ["-soname", "x"],
     ["-rpath", "x"],
@@ -434,7 +432,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     assert option != "", f"{argv.join(" ")} is accepted and does nothing"
     assert !option.starts_with("unsupported"), option
   }
-  assert refused_option(["-pie"]) == "-pie"
+  assert refused_option(["-pie"]) == ""
   assert refused_option(["-s"]) == ""
   assert refused_option(["-S"]) == ""
   assert refused_option(["--gc-sections", "--print-gc-sections"]) == ""
@@ -445,14 +443,17 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
 test a_static_pie_honors_what_it_implements_and_refuses_the_rest {
   assert refused_option(["-static", "-pie", "--no-dynamic-linker", "-z", "text", "-z", "now", "-z", "relro", "-Bsymbolic", "--hash-style=gnu", "--spare-dynamic-tags=1"]) == ""
   assert refused_option(["-static", "-pie", "-z", "norelro"]) == "-z norelro"
-  assert refused_option(["-pie", "--spare-dynamic-tags=1"]) == "-pie"
+  assert refused_option(["-pie", "--spare-dynamic-tags=1"]) == "--spare-dynamic-tags"
   assert refused_option(["-static", "--spare-dynamic-tags=1"]) == "--spare-dynamic-tags"
 }
 
 test options_that_matter_only_to_other_output_kinds_are_refused_there {
-  assert refused_option(["-pie", "-z", "now"]) == "-pie"
+  assert refused_option(["-pie", "-z", "now"]) == ""
+  assert refused_option(["-static", "-z", "now", "-z", "relro", "--hash-style=gnu"]) == ""
   let other = request.Request(inputs: [], limits: request.Limits(), z_relro: true)
   assert link.refuse_unimplemented(other) is Ok(_)
   let dynamic = request.Request(inputs: [], limits: request.Limits(), z_relro: true, output_kind: request.Pie)
-  assert link.refuse_unimplemented(dynamic) is Err(_)
+  assert link.refuse_unimplemented(dynamic) is Ok(_)
+  let norelro = request.Request(inputs: [], limits: request.Limits(), z_relro: false, output_kind: request.Shared)
+  assert link.refuse_unimplemented(norelro) is Err(_)
 }
