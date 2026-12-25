@@ -29,7 +29,7 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site]) -> linker.
   for {value: common} in largest(objects, sites) {
     let align = larger(common.value, 1)
     let offset = (size + align - 1) / align * align
-    symbols += [{...common, value: offset, bind: abi.STB_GLOBAL, visibility: 0, place: object.InSection(0)}]
+    symbols += [{...common, value: offset, bind: abi.STB_GLOBAL, place: object.InSection(0)}]
     size = offset + common.size
     widest = larger(widest, align)
   }

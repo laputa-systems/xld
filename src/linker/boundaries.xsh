@@ -4,11 +4,49 @@ use src.contracts.abi
 use src.contracts.linker
 use src.contracts.object
 use src.contracts.plan
+use src.elf.names
 use src.layout.initfini
+
+const STV_HIDDEN = 2
+const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss"]
 
 ## Whether a section name is a C identifier, so that `__start_NAME` and `__stop_NAME` can bound it.
 export pure is_identifier(name: Str) -> Bool {
   rx"^[A-Za-z_][A-Za-z0-9_]*$".matches(name)
+}
+
+pure merged_name(name: Str) -> Str {
+  if name == ".data.rel.ro" or name.starts_with(".data.rel.ro.") { return ".data.rel.ro" }
+  for base in MERGED_NAMES {
+    if name == base or name.starts_with(base + ".") { return base }
+  }
+  name
+}
+
+# The suffix of __start_NAME and __stop_NAME for an output section, or null when it gets none. A C identifier is used
+# as is; with --start-stop a section name loses its leading dot and each byte that is not a letter or digit becomes _.
+pure start_stop_suffix(name: Str, start_stop: Bool) -> Str? {
+  if is_identifier(name) { return name }
+  if !start_stop { return null }
+  let bare = names.encode(name)
+  var start = 0
+  if bare.len() > 0 and (bare.byte_at(0) ?? 0) == 46 { start = 1 }
+  var out: List[Int] = []
+  for index in range(start, bare.len()) {
+    let byte = bare.byte_at(index) ?? 0
+    if (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) {
+      out += [byte]
+    } else {
+      out += [95]
+    }
+  }
+  match bytes.from_ints(out) {
+    Ok(data) => match data.utf8() {
+      Ok(text) => text
+      Err(_) => ""
+    }
+    Err(_) => ""
+  }
 }
 
 pure boundary(name: Str, section_names: Map[Bool]) -> object.Place? {
@@ -53,20 +91,34 @@ pure standard(name: Str, arrays: Map[Bool]) -> object.Place? {
   }
 }
 
-## Defines each boundary symbol that an input refers to and none defines.
-export pure part(objects: List[object.Object], sites: Map[plan.Site]) -> linker.Part {
+## Defines each boundary symbol, for every section that has a C identifier name or, with --start-stop, a sanitized
+## one; protected makes them exported with default visibility instead of hidden. Standard names are defined only when
+## an input refers to them and none defines.
+export pure part(objects: List[object.Object], sites: Map[plan.Site], start_stop: Bool = false, protected: Bool = false) -> linker.Part {
   var section_names: Map[Bool] = {}
   var arrays: Map[Bool] = {}
   for unit in objects {
     for section in unit.sections {
       if section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
-      section_names[section.name] = true
+      section_names[merged_name(section.name)] = true
       let array = initfini.output_name(section.name, section.kind)
       if array != null { arrays[array] = true }
     }
   }
+  let visibility = if protected { 0 } else { STV_HIDDEN }
   var symbols: List[object.Symbol] = []
   var seen: Map[Bool] = {}
+  for {key: name} in section_names {
+    let suffix = start_stop_suffix(name, start_stop)
+    if suffix == null { continue }
+    for prefix in ["__start_", "__stop_"] {
+      let symbol_name = prefix + (suffix ?? "")
+      if symbol_name in seen { continue }
+      seen[symbol_name] = true
+      let place = if prefix == "__start_" { object.ChunkStart(name) } else { object.ChunkEnd(name) }
+      symbols += [object.Symbol(name: symbol_name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: visibility, place: place)]
+    }
+  }
   for unit in objects {
     for symbol in unit.symbols[unit.first_global..] {
       if !(symbol.place is object.Undefined) or symbol.name in sites or symbol.name in seen { continue }
@@ -74,7 +126,7 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site]) -> linker.
       let fixed = standard(symbol.name, arrays)
       let place = if fixed != null { fixed } else { boundary(symbol.name, section_names) }
       if place != null {
-        symbols += [object.Symbol(name: symbol.name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: place)]
+        symbols += [object.Symbol(name: symbol.name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: visibility, place: place)]
       }
     }
   }

@@ -68,17 +68,28 @@ pure preemptible(symbol: object.Symbol) -> Bool {
 
 type Export = {name: Str, symbol: object.Symbol}
 
-pure exports_of(objects: List[object.Object], sites: Map[plan.Site]) -> List[Export] {
+pure exports_of(objects: List[object.Object], sites: Map[plan.Site], base: object.Object) -> List[Export] {
   var result: List[Export] = []
+  var seen: Map[Bool] = {}
   for object_index, unit in objects {
     for index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[index]
       if !preemptible(symbol) { continue }
       if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
       if let Ok(site) = sites.get(symbol.name) {
-        if site.object == object_index and site.symbol == index { result += [Export(name: symbol.name, symbol: symbol)] }
+        if site.object == object_index and site.symbol == index {
+          seen[symbol.name] = true
+          result += [Export(name: symbol.name, symbol: symbol)]
+        }
       }
     }
+  }
+  for index in range(base.first_global, base.symbols.len()) {
+    let symbol = base.symbols[index]
+    if symbol.name == "" or symbol.name in seen or !preemptible(symbol) { continue }
+    if symbol.place is object.Undefined or symbol.place is object.Common { continue }
+    seen[symbol.name] = true
+    result += [Export(name: symbol.name, symbol: symbol)]
   }
   result
 }
@@ -184,23 +195,40 @@ pure sonames(libraries: List[inputs.DynamicInput]) -> List[Str] {
 type ImportInfo = {bind: Int, kind: Int, visibility: Int}
 
 pure import_info(name: Str, libraries: List[inputs.DynamicInput], objects: List[object.Object]) -> ImportInfo {
+  var defined: elfshared.Symbol? = null
   for input in libraries {
     for symbol in input.library.symbols {
       if symbol.name == name and !symbol.undefined and !symbol.hidden {
         if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
-        return ImportInfo(bind: symbol.bind, kind: symbol.kind, visibility: 0)
+        defined = symbol
       }
     }
   }
+  var first_kind = 0
+  var first_visibility = 0
+  var referenced = false
+  var strong = false
   for unit in objects {
     for index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[index]
       if symbol.name == name and symbol.place is object.Undefined {
-        return ImportInfo(bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility)
+        if !referenced {
+          first_kind = symbol.kind
+          first_visibility = symbol.visibility
+        }
+        referenced = true
+        if symbol.bind != abi.STB_WEAK { strong = true }
       }
     }
   }
-  ImportInfo(bind: abi.STB_GLOBAL, kind: 0, visibility: 0)
+  var kind = first_kind
+  var visibility = first_visibility
+  if let found = defined {
+    kind = found.kind
+    visibility = 0
+  }
+  let bind = if strong or (!referenced and defined == null) { abi.STB_GLOBAL } else { abi.STB_WEAK }
+  ImportInfo(bind: bind, kind: kind, visibility: visibility)
 }
 
 type DynEntry = {name: Str, info: Int, other: Int, size: Int, defined: Bool}
@@ -556,7 +584,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     if name not in sites and name not in imports { imports += [name] }
   }
   var exports: List[Export] = []
-  if kind == request.Shared { exports = exports_of(objects, sites) }
+  if kind == request.Shared { exports = exports_of(objects, sites, base) }
   let needed = sonames(libraries)
   var tail_strings: List[Str] = []
   for name in needed { tail_strings += [name] }
