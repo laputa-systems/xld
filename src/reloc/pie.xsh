@@ -32,6 +32,22 @@ export pure relative(machine: request.Machine) -> Int {
   }
 }
 
+## The dynamic relocation that fills a thread-local descriptor.
+export pure tlsdesc(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => 36
+    request.Arm64 => 1031
+  }
+}
+
+## The dynamic relocation that writes an offset from the thread pointer into a slot.
+export pure tpoff(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => 18
+    request.Arm64 => 1030
+  }
+}
+
 ## The 64-bit offset from the start of a thread-local block, which the dynamic linker adds its module's base to.
 export pure tls_offset(machine: request.Machine) -> Int {
   match machine {

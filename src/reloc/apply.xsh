@@ -72,10 +72,21 @@ pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, objec
 # The operand S: the symbol's address, its slot's address, the table's, the symbol's distance from the table, or its
 # distance from the thread pointer or the block's start.
 pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
-  let meaning = got.reference(resolution.objects[object_index].machine, entry.kind)
+  let unit = resolution.objects[object_index]
+  let meaning = got.reference(unit.machine, entry.kind)
   if meaning is relocation.GotBase { return got.base(resolution, layout) }
-  if meaning is relocation.TpOffset { return Ok(thread_local_target(resolution, layout, object_index, entry)? - frame(resolution, layout, object_index)?.thread_pointer) }
-  if meaning is relocation.DtpOffset { return Ok(thread_local_target(resolution, layout, object_index, entry)? - frame(resolution, layout, object_index)?.block_start) }
+  if meaning is relocation.TpOffset or meaning is relocation.DtpOffset {
+    let site = symbols.definition(resolution, object_index, entry.symbol)?
+    let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared
+    if site == null {
+      if dynamic { return Ok(0) }
+      return Err(failure.unsupported(f"{unit.name}: thread-local reference to undefined weak symbol {unit.symbols[entry.symbol].name}"))
+    }
+    let target = arrange.symbol_address(resolution, layout, site)?
+    let thread_frame = frame(resolution, layout, object_index)?
+    if meaning is relocation.TpOffset { return Ok(target - thread_frame.thread_pointer) }
+    return Ok(target - thread_frame.block_start)
+  }
   if meaning is relocation.Descriptor { return got.descriptor_address(resolution, layout, object_index, entry.symbol) }
   if meaning is relocation.ModuleSlot { return got.module_slot_address(resolution, layout, object_index, entry.symbol) }
   let site = symbols.definition(resolution, object_index, entry.symbol)?
