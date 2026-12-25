@@ -120,7 +120,7 @@ pure plt_names(objects: List[object.Object], sites: Map[plan.Site], import_set: 
 }
 
 # One dynamic relocation whose target has no name: a module identifier or a thread-local descriptor.
-type FixedSpec = {place_owner: Int, place_section: Int, place_offset: Int, kind: Int, addend: Int}
+type FixedSpec = {place_owner: Int, place_section: Int, place_offset: Int, kind: Int, addend: Int, target: object.Symbol? = null}
 
 # One relocatable place whose contents become the load address plus a linked address.
 type RelativeSpec = {place_owner: Int, place_section: Int, place_offset: Int, target: object.Symbol, addend: Int}
@@ -137,9 +137,9 @@ pure local_target(symbol: object.Symbol) -> object.Symbol? {
   }
 }
 
-pure input_local_target(unit_index: Int, symbol: object.Symbol, section: Int) -> object.Symbol? {
+pure input_local_target(unit_index: Int, symbol: object.Symbol) -> object.Symbol? {
   match symbol.place {
-    object.InSection(_) => object.Symbol(name: "", value: symbol.value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(unit_index, section))
+    object.InSection(section) => object.Symbol(name: "", value: symbol.value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(unit_index, section))
     object.InObject(_, _) => object.Symbol(name: "", value: symbol.value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: symbol.place)
     else => null
   }
@@ -346,7 +346,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
         let writable = section.flags.word_and(SHF_WRITE) != 0
         let target = unit.symbols[entry.symbol]
         if entry.symbol < unit.first_global {
-          let local = input_local_target(object_index, target, section_index)
+          let local = input_local_target(object_index, target)
           if local != null and writable {
             result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: local ?? target, addend: entry.addend)]
           }
@@ -386,13 +386,13 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
         if slot_key not in seen_fixed {
           seen_fixed[slot_key] = true
           let offset = first * WORD_SIZE
+          let symbol = unit.symbols[entry.symbol]
           if descriptor {
-            let symbol = unit.symbols[entry.symbol]
             var named = false
             if entry.symbol >= unit.first_global {
               match decide(symbol.name, kind, sites, objects, import_set) {
                 Named => {
-                  result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, name: symbol.name, addend: 0)]
+                  result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, name: symbol.name, addend: entry.addend)]
                   result.imports = add_unique(result.imports, symbol.name)
                   named = true
                 }
@@ -400,8 +400,16 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
               }
             }
             if !named {
-              let addend = if entry.symbol < unit.first_global { symbol.value } else { 0 }
-              result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, addend: addend)]
+              var target: object.Symbol? = null
+              if entry.symbol < unit.first_global {
+                target = input_local_target(object_index, symbol)
+              } else if symbol.name in sites {
+                target = global_reference(symbol.name)
+              } else if symbol.place is object.Absolute {
+                target = null
+              }
+              let constant = if target == null and entry.symbol < unit.first_global { symbol.value + entry.addend } else if target == null { entry.addend } else { 0 }
+              result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: arm64.R_AARCH64_TLSDESC, addend: constant, target: target)]
             }
           } else {
             result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: amd64.R_X86_64_DTPMOD64, addend: 0)]
@@ -451,13 +459,19 @@ pure build_relocations(machine: request.Machine, specs: Scan, objects_len: Int, 
     index += 1
   }
   for spec in specs.fixed {
-    data_parts += [pack.padding(8)?, pack.field(spec.kind, 8)?, pack.word(spec.addend)]
+    let literal = if spec.target == null { spec.addend } else { 0 }
+    data_parts += [pack.padding(8)?, pack.field(spec.kind, 8)?, pack.word(literal)]
     let place_key = f"p:{spec.place_owner}:{spec.place_section}"
     if place_key not in known {
       known[place_key] = symbols.len()
       symbols += [place_symbol(spec.place_owner, spec.place_section)]
     }
     fills += [object.Relocation(offset: index * RELA_SIZE, kind: absolute, symbol: known.get(place_key) ?? 0, addend: spec.place_offset)]
+    if spec.target != null {
+      let target_index = symbols.len()
+      symbols += [spec.target ?? global_reference("")]
+      fills += [object.Relocation(offset: index * RELA_SIZE + 16, kind: relocpie.tls_offset(machine), symbol: target_index, addend: spec.addend)]
+    }
     index += 1
   }
   let data = bytes.concat(data_parts)

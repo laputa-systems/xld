@@ -11,6 +11,7 @@ use src.dynamic.plt as pltcode
 use src.elf.fields
 use src.emit.pack
 use src.layout.arrange
+use src.layout.tls as thread
 use src.linker.ehframe
 use src.resolve.symbols
 
@@ -117,7 +118,11 @@ pure dynsym_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, 
     if entry.offset < 8 or (entry.offset - 8) % 24 != 0 { return Err(failure.malformed(LINKER, ".dynsym fill outside a symbol's value field")) }
     let site = symbols.definition(resolution, owner, entry.symbol)?
     if site == null { return Err(failure.malformed(LINKER, "a defined dynamic symbol has no definition")) }
-    let address = arrange.symbol_address(resolution, layout, site)?
+    let known = resolution.objects[site.object].symbols[site.symbol]
+    let template = thread.segment(layout)
+    let thread_local = known.kind == abi.STT_TLS
+    if thread_local and template == null { return Err(failure.malformed(LINKER, "a thread-local dynamic symbol in an output without thread-local data")) }
+    let address = if thread_local and template != null { arrange.symbol_address(resolution, layout, site)? - thread.block_start(template) } else { arrange.symbol_address(resolution, layout, site)? }
     let index = site_index(resolution, layout, site)?
     let start = (entry.offset - 8) / 24 * 24 + 6
     if start < cursor or start + 10 > data.len() { return Err(failure.malformed(LINKER, ".dynsym entry lies outside the table")) }

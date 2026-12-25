@@ -32,6 +32,14 @@ export pure relative(machine: request.Machine) -> Int {
   }
 }
 
+## The 64-bit offset from the start of a thread-local block, which the dynamic linker adds its module's base to.
+export pure tls_offset(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => 17
+    request.Arm64 => 1029
+  }
+}
+
 ## The dynamic relocation of one global offset table word.
 export pure glob_dat(machine: request.Machine) -> Int {
   match machine {
