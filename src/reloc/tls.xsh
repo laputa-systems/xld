@@ -32,6 +32,11 @@ const ARM64_TLSDESC_ADR_PAGE21 = 562
 const ARM64_TLSDESC_LD64_LO12 = 563
 const ARM64_TLSDESC_ADD_LO12 = 564
 const ARM64_TLSDESC_CALL = 569
+const ARM64_NONE = 0
+const ARM64_TLSLE_MOVW_TPREL_G1 = 545
+const ARM64_TLSLE_MOVW_TPREL_G0_NC = 548
+const ARM64_TLSLE_ADD_TPREL_HI12 = 549
+const ARM64_TLSLE_ADD_TPREL_LO12_NC = 551
 
 # The opcode bytes of x86-64 instructions.
 const MOV_LOAD = 139
@@ -256,6 +261,23 @@ export pure rewrite(machine: request.Machine, data: Bytes, entries: List[object.
     request.Arm64 => {
       if entry.kind == ARM64_TLSGD_ADR_PAGE21 { return arm64_general_dynamic(data, entries, index, symbol, frame) }
       arm64_descriptor(data, entry, symbol, frame)
+    }
+  }
+}
+
+## The relocation types that describe the instructions written for the sequence entries[index] starts and the
+## relocations it absorbs. Empty means the original types stay, as the donor leaves amd64 TLS sequences.
+export pure emitted_kinds(machine: request.Machine, entries: List[object.Relocation], index: Int, absorbed: Int) -> List[Int] {
+  let entry = entries[index]
+  match machine {
+    request.Amd64 => []
+    request.Arm64 => {
+      if entry.kind == ARM64_TLSDESC_ADR_PAGE21 { return [ARM64_NONE] }
+      if entry.kind == ARM64_TLSDESC_LD64_LO12 { return [ARM64_NONE] }
+      if entry.kind == ARM64_TLSDESC_ADD_LO12 { return [ARM64_TLSLE_MOVW_TPREL_G1] }
+      if entry.kind == ARM64_TLSDESC_CALL { return [ARM64_TLSLE_MOVW_TPREL_G0_NC] }
+      if entry.kind == ARM64_TLSGD_ADR_PAGE21 and absorbed == 2 { return [ARM64_NONE, ARM64_TLSLE_ADD_TPREL_HI12, ARM64_TLSLE_ADD_TPREL_LO12_NC] }
+      []
     }
   }
 }
