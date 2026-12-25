@@ -1,0 +1,157 @@
+##! Undefined symbols: the policy `--unresolved-symbols`, `--warn-unresolved-symbols` and `--noinhibit-exec` choose,
+##! the `--require-defined` names that must resolve, and the diagnostics the donor collects in one report.
+##! Donor: mold elf/passes.rs `claim_unresolved_symbols`, `report_undef_errors` and input_sections.rs
+##! `record_undefined_reference`.
+
+use src.contracts.abi
+use src.contracts.failure
+use src.contracts.object
+use src.contracts.plan
+use src.contracts.request
+use src.version.pattern
+
+const MAX_ERRORS = 3
+const STT_FUNC = 2
+const STT_FILE = 4
+const STV_INTERNAL = 1
+const STV_HIDDEN = 2
+
+## How a missing definition is treated: an error, a warning, or ignored.
+export enum Missing { MissingError, MissingWarn, MissingIgnore }
+
+## The kind of `--unresolved-symbols`: reporting defaults to on except for shared outputs.
+export pure policy(wanted: request.Request) -> Missing {
+  let report = wanted.report_undefined ?? (wanted.output_kind != request.Shared)
+  if !report { return MissingIgnore }
+  if wanted.error_unresolved { MissingError } else { MissingWarn }
+}
+
+## Compiles `--undefined-glob` patterns, refusing an invalid one with the donor's message.
+export pure globs(patterns: List[Str]) -> Result[List[pattern.Glob], failure.LinkError] {
+  var compiled: List[pattern.Glob] = []
+  for text in patterns {
+    match pattern.compile(text) {
+      Ok(glob) => compiled += [glob]
+      Err(_) => { return Err(failure.LinkError.Usage(message: f"--undefined-glob: invalid pattern: {text}")) }
+    }
+  }
+  Ok(compiled)
+}
+
+## True when a name matches one of the compiled patterns.
+export pure matches(compiled: List[pattern.Glob], name: Str) -> Bool {
+  for glob in compiled {
+    if pattern.matches(glob, name) { return true }
+  }
+  false
+}
+
+## Error and warning messages a link reports, each message possibly several lines.
+export type Finding = {errors: List[Str], warnings: List[Str]}
+
+## Every `--require-defined` name that no definition reaches. `--noinhibit-exec` makes them warnings.
+export pure require_defined(sites: Map[plan.Site], wanted: request.Request) -> Finding {
+  var errors: List[Str] = []
+  var warnings: List[Str] = []
+  for name in wanted.require_defined {
+    if name in sites { continue }
+    let message = f"--require-defined: undefined symbol: {name}"
+    if wanted.noinhibit_exec { warnings += [message] } else { errors += [message] }
+  }
+  Finding(errors: errors, warnings: warnings)
+}
+
+# The source file the compiler recorded as an STT_FILE local symbol, if any.
+pure source_name(unit: object.Object) -> Str? {
+  let limit = if unit.first_global < unit.symbols.len() { unit.first_global } else { unit.symbols.len() }
+  for index in range(limit) {
+    let symbol = unit.symbols[index]
+    if symbol.kind == STT_FILE { return symbol.name }
+  }
+  null
+}
+
+# The function symbol of the object whose range covers offset of section, as the donor finds it for `:({func})`.
+pure function_at(unit: object.Object, section: Int, offset: Int) -> Str? {
+  for symbol in unit.symbols {
+    if symbol.kind != STT_FUNC { continue }
+    match symbol.place {
+      object.InSection(at) => {
+        if at == section and symbol.value <= offset and offset < symbol.value + symbol.size { return symbol.name }
+      }
+      else => ()
+    }
+  }
+  null
+}
+
+# The two lines one undefined reference contributes, joined by a newline.
+pure reference_block(unit: object.Object, section_index: Int, section: object.Section, offset: Int) -> Str {
+  let source = source_name(unit)
+  let first = if source != null { f">>> referenced by {source ?? ""}" } else { f">>> referenced by {unit.name}:({section.name})" }
+  let func = function_at(unit, section_index, offset)
+  let second = if func != null { f">>>               {unit.name}:({func ?? ""})" } else { f">>>               {unit.name}" }
+  f"{first}\n{second}"
+}
+
+# Whether a message is an error under `kind`, the symbol's hidden visibility, and the request's warning options. Null
+# means the message is dropped.
+pure classed(kind: Missing, hidden: Bool, wanted: request.Request) -> Bool? {
+  if kind is MissingError or hidden {
+    if !wanted.noinhibit_exec { return true }
+    return if wanted.no_warnings { null } else if wanted.fatal_warnings { true } else { false }
+  }
+  if wanted.no_warnings { return null }
+  if wanted.fatal_warnings { return true }
+  false
+}
+
+## Every unresolved reference the request reports, grouped by symbol in first-reference order. References come from the
+## relocations of every object in input order; a weak reference, a definition reached from anywhere, a null symbol and
+## a reference in a discarded section are not unresolved. Up to three references of a symbol are shown, then the count
+## of the rest. Under `--unresolved-symbols=ignore-all` a non-hidden symbol is skipped;
+## `--warn-unresolved-symbols` warns; `--noinhibit-exec` turns errors into warnings. Hidden visibility is an error even
+## when unresolved symbols are ignored.
+export pure references(resolution: plan.Resolution, wanted: request.Request, kind: Missing) -> Finding {
+  var order: List[Str] = []
+  var messages: Map[List[Str]] = {}
+  var hidden: Map[Bool] = {}
+  for object_index, unit in resolution.objects {
+    for section_index, entries in unit.relocations {
+      if entries.is_empty() { continue }
+      let section = unit.sections[section_index]
+      for entry in entries {
+        let index = entry.symbol
+        if index == 0 or index < unit.first_global or index >= unit.symbols.len() { continue }
+        let symbol = unit.symbols[index]
+        if !(symbol.place is object.Undefined) { continue }
+        if symbol.bind == abi.STB_WEAK { continue }
+        if symbol.name in resolution.sites or symbol.name in resolution.imports { continue }
+        let is_hidden = symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL
+        if kind is MissingIgnore and !is_hidden { continue }
+        if symbol.name not in messages {
+          order += [symbol.name]
+          messages[symbol.name] = []
+          hidden[symbol.name] = is_hidden
+        } else if is_hidden {
+          hidden[symbol.name] = true
+        }
+        messages[symbol.name] = (messages.get(symbol.name) ?? []) + [reference_block(unit, section_index, section, entry.offset)]
+      }
+    }
+  }
+  var errors: List[Str] = []
+  var warnings: List[Str] = []
+  for name in order {
+    let refs = messages.get(name) ?? []
+    var lines: List[Str] = [f"undefined symbol: {name}"]
+    let shown = if refs.len() > MAX_ERRORS { MAX_ERRORS } else { refs.len() }
+    for index in range(shown) { lines += [refs[index]] }
+    if refs.len() > MAX_ERRORS { lines += [f">>> referenced {refs.len() - MAX_ERRORS} more times"] }
+    let message = lines.join("\n")
+    let severity = classed(kind, hidden.get(name) ?? false, wanted)
+    if severity == null { continue }
+    if severity ?? false { errors += [message] } else { warnings += [message] }
+  }
+  Finding(errors: errors, warnings: warnings)
+}

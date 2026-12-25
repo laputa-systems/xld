@@ -50,6 +50,18 @@ test values_join_or_separate {
   assert parsed(["-L", "a", "-Lb", "--library-path=c", "-library-path", "d"]).library_paths == ["a", "b", "c", "d"]
 }
 
+test report_options_choose_their_destinations {
+  assert parsed(["-Map=out.map"]).map == request.ToFile("out.map")
+  assert parsed(["-Map=-"]).map == request.ToStdout
+  assert parsed(["--print-map"]).map == request.ToStdout
+  assert parsed(["--dependency-file=dep"]).dependency_file == request.ToFile("dep")
+  assert parsed(["--dependency-file=-"]).dependency_file == request.ToStdout
+  assert parsed(["--dependency-file="]).dependency_file == null
+  assert parsed(["--trace"]).trace
+  assert parsed(["-y", "x"]).trace_symbols == ["x"]
+  assert parsed(["--print-dependencies"]).print_dependencies
+}
+
 test the_last_of_a_repeated_option_wins_and_lists_collect {
   assert parsed(["-o", "one", "-o", "two"]).output == "two"
   assert parsed(["-u", "a", "--undefined=b", "-ua"]).undefined == ["a", "b", "a"]
@@ -313,12 +325,14 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-m", "elf_x86_64", "-static", "-o", "out", "a.o"]) == ""
   assert refused_option(["a.o"]) == ""
   assert refused_option(["-r", "-o", "out.o", "a.o"]) == ""
-  assert refused_option(["-r", "--wrap=x", "a.o"]) == "--wrap"
-  assert refused_option(["-r", "-S", "a.o"]) == "-r with --strip-debug or --strip-all"
+  assert refused_option(["-r", "--wrap=x", "a.o"]) == ""
+  assert refused_option(["-r", "-S", "a.o"]) == ""
+  assert refused_option(["-r", "-s", "a.o"]) == ""
   assert refused_option(["-r", "--build-id", "a.o"]) == "-r with --build-id"
   assert refused_option(["-static", "--separate-debug-file", "-o", "out", "a.o"]) == ""
   assert refused_option(["-r", "--separate-debug-file", "a.o"]) == "-r with --separate-debug-file"
   assert refused_option(["-r", "--gc-sections", "a.o"]) == ""
+  assert refused_option(["-q", "a.o"]) == ""
   assert refused_option(["-static", "-Bsymbolic", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
   assert refused_option(["-static", "-z", "ibt", "-z", "shstk", "-z", "force-bti", "-z", "pac-plt", "-z", "gcs=always", "-z", "cet-report=error", "-z", "bti-report=warning", "-z", "gcs-report=warning", "-z", "x86-64-v3", "a.o"]) == ""
   assert refused_option(["-r", "-z", "ibt", "a.o"]) == "-z ibt"
@@ -339,22 +353,10 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--disable-new-dtags"],
     ["-x"],
     ["--retain-symbols-file=f"],
-    ["-q"],
     ["--discard-none"],
     ["--relocatable-merge-sections"],
-    ["--init=x"],
-    ["--fini=x"],
-    ["--undefined-glob=x"],
-    ["--require-defined=x"],
     ["--unique=x"],
-    ["--wrap=x"],
-    ["-y", "x"],
-    ["-t"],
-    ["--allow-multiple-definition"],
-    ["--unresolved-symbols=ignore-all"],
-    ["--warn-unresolved-symbols"],
     ["--allow-shlib-undefined"],
-    ["--noinhibit-exec"],
     ["--error-rwx-segments"],
     ["-E"],
     ["-shared", "-Bsymbolic"],
@@ -392,8 +394,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--reverse-sections"],
     ["--repro"],
     ["--start-stop"],
-    ["--print-dependencies"],
-    ["--dependency-file=d"],
     ["-C", "d"],
     ["--chroot=d"],
     ["-z", "execstack"],
@@ -425,6 +425,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   }
   assert refused_option(["-pie"]) == ""
   assert refused_option(["-s"]) == ""
+  assert refused_option(["--init=x", "--fini=y", "--undefined-glob=z", "--require-defined=r", "--wrap=w", "--allow-multiple-definition", "--unresolved-symbols=ignore-all", "--warn-unresolved-symbols", "--noinhibit-exec", "a.o"]) == ""
   assert refused_option(["-S"]) == ""
   assert refused_option(["--gc-sections", "--print-gc-sections"]) == ""
   assert refused_option(["--gdb-index"]) == ""

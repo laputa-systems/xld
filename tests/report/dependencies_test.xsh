@@ -1,0 +1,101 @@
+use src.contracts.abi
+use src.contracts.object
+use src.contracts.plan
+use src.contracts.request
+use src.report.dependencies
+
+pure section(name: Str, kind: Int, flags: Int) -> object.Section {
+  object.Section(name: name, kind: kind, flags: flags, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+}
+
+pure symbol(name: Str, place: object.Place, bind: Int = abi.STB_GLOBAL) -> object.Symbol {
+  object.Symbol(name: name, value: 0, size: 0, bind: bind, kind: 0, visibility: 0, place: place)
+}
+
+pure reloc(kind: Int, index: Int) -> object.Relocation {
+  object.Relocation(offset: 0, kind: kind, symbol: index, addend: 0)
+}
+
+# a.o refers to shared_value in b.o's .data, add in b.o's .text, and archive_fn in the archive member libx.a(c.o).
+# It repeats shared_value and gives one reference to a local symbol, one to its own definition and R_NONE, which
+# report nothing.
+pure fixture() -> plan.Resolution {
+  let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
+  let data = section(".data", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE)
+  let a = object.Object(
+    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
+    symbols: [
+      symbol("", object.Undefined), symbol("local", object.Undefined), symbol("global_a", object.InSection(1)),
+      symbol("shared_value", object.Undefined), symbol("add", object.Undefined), symbol("archive_fn", object.Undefined),
+    ],
+    first_global: 2,
+    relocations: [[], [reloc(1, 2), reloc(1, 3), reloc(0, 3), reloc(1, 3), reloc(1, 1), reloc(1, 4), reloc(1, 5)]],
+  )
+  let b = object.Object(
+    name: "dir/../b.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text, data],
+    symbols: [symbol("", object.Undefined), symbol("add", object.InSection(1)), symbol("shared_value", object.InSection(2))],
+    first_global: 1, relocations: [[], [], []],
+  )
+  let c = object.Object(
+    name: "libx.a(c.o)", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
+    symbols: [symbol("", object.Undefined), symbol("archive_fn", object.InSection(1))],
+    first_global: 1, relocations: [[], []],
+  )
+  plan.Resolution(
+    objects: [a, b, c],
+    sites: {
+      global_a: plan.Site(object: 0, symbol: 2),
+      add: plan.Site(object: 1, symbol: 1),
+      shared_value: plan.Site(object: 1, symbol: 2),
+      archive_fn: plan.Site(object: 2, symbol: 1),
+    },
+  )
+}
+
+test print_dependencies_has_the_donor_header_and_one_line_per_referenced_definition {
+  let lines = dependencies.lines(fixture())
+  assert lines[0] == "# This is an output of the mold linker's --print-dependencies option."
+  assert lines[1] == "#"
+  assert lines[4] == "# on <section2> to use <symbol>. <symbol-type> is either \"u\" or \"w\" for"
+  assert lines[5] == "# regular undefined or weak undefined, respectively."
+  assert lines[8] == "# compile source files with the -ffunction-sections compiler flag."
+  assert lines[9] == ""
+  assert lines[10] == "a.o:(.text)\tb.o:(.data)\tu\tshared_value"
+  assert lines[11] == "a.o:(.text)\tb.o:(.text)\tu\tadd"
+  assert lines[12] == "a.o:(.text)\tlibx.a(c.o):(.text)\tu\tarchive_fn"
+  assert lines.len() == 13
+}
+
+test a_weak_reference_is_marked_w {
+  let resolution = fixture()
+  let unit = resolution.objects[0]
+  var symbols = unit.symbols
+  symbols[4] = symbol("weak_only", object.Undefined, abi.STB_WEAK)
+  let reference = {...unit, symbols: symbols, relocations: [[], [reloc(1, 4)]]}
+  let b = resolution.objects[1]
+  var b_symbols = b.symbols
+  b_symbols[2] = symbol("weak_only", object.InSection(2), abi.STB_WEAK)
+  let target = {...b, symbols: b_symbols}
+  let lines = dependencies.lines({
+    ...resolution,
+    objects: [reference, target, resolution.objects[2]],
+    sites: {weak_only: plan.Site(object: 1, symbol: 2), archive_fn: plan.Site(object: 2, symbol: 1)},
+  })
+  assert lines.len() == 11
+  assert lines[10] == "a.o:(.text)\tb.o:(.data)\tw\tweak_only"
+}
+
+test a_definition_without_a_section_is_named_by_its_file {
+  let resolution = fixture()
+  let unit = resolution.objects[0]
+  let symbols = [symbol("", object.Undefined), symbol("archive_fn", object.InSection(1))]
+  let c = {...resolution.objects[2], symbols: symbols}
+  let b = {...resolution.objects[1], symbols: [symbol("", object.Undefined), symbol("add", object.InSection(1)), symbol("shared_value", object.Absolute)]}
+  let lines = dependencies.lines({...resolution, objects: [unit, b, c]})
+  assert lines[10] == "a.o:(.text)\tb.o\tu\tshared_value"
+}
+
+test dependency_file_lists_files_sorted_once_after_cleaning {
+  let lines = dependencies.dependency_file("out/x", ["b.o", "./a.o", "libx.a", "a.o", "dir/../b.o", "libx.a(c.o)"])
+  assert lines == ["out/x: a.o b.o libx.a libx.a(c.o)", "", "a.o:", "", "b.o:", "", "libx.a:", "", "libx.a(c.o):"]
+}

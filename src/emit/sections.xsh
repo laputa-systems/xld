@@ -64,8 +64,8 @@ export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int, gdb_in
   let strings = strtab.build(names)
   var headers = [Header(name: 0, kind: abi.SHT_NULL, flags: 0, address: 0, offset: 0, size: 0, link: 0, info: 0, align: 0, entry_size: 0)]
   for chunk in layout.chunks {
-    var link = 0
-    var info = 0
+    var link = chunk.link
+    var info = chunk.info
     var flags = chunk.flags
     if chunk.name == ".dynsym" {
       link = index_of(layout, ".dynstr")

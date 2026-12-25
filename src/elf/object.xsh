@@ -6,6 +6,7 @@ use src.contracts.object
 use src.contracts.request
 use src.elf.fields
 use src.codec.inflate
+use src.codec.zstd
 use src.elf.names
 
 type Header = {name: Int, kind: Int, flags: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
@@ -167,14 +168,18 @@ pure expand(name: Str, section_name: Str, header: Header, contents: Bytes, limit
   let kind = fields.u32(name, contents, 0)?
   let size = fields.u64(name, contents, 8)?
   let align = fields.u64(name, contents, 16)?
-  if kind == ELFCOMPRESS_ZSTD { return Err(failure.unsupported(f"{name}: zstd compressed section {section_name}")) }
-  if kind != ELFCOMPRESS_ZLIB { return Err(failure.malformed(name, f"{section_name} has compression type {kind}")) }
-  if align != 0 and !power_of_two(align) { return Err(failure.malformed(name, f"{section_name} has alignment {align}")) }
+  if kind != ELFCOMPRESS_ZLIB and kind != ELFCOMPRESS_ZSTD {
+    return Err(failure.malformed(name, f"{section_name} has compression type {kind}"))
+  }
+  if align < 0 or (align != 0 and !power_of_two(align)) { return Err(failure.malformed(name, f"{section_name} has alignment {align}")) }
   let packed = contents.len() - COMPRESSION_HEADER_SIZE
-  if size < 0 or size > limits.input_bytes or size > packed * MOST_EXPANSION + 1 {
+  if size < 0 or size > limits.input_bytes or (kind == ELFCOMPRESS_ZLIB and size > packed * MOST_EXPANSION + 1) {
     return Err(failure.malformed(name, f"{section_name} claims {size} bytes from {packed} compressed"))
   }
-  Ok(Expanded(data: inflate.zlib(f"{name}: {section_name}", contents.slice(COMPRESSION_HEADER_SIZE), size)?, align: if align == 0 { 1 } else { align }))
+  let payload = contents.slice(COMPRESSION_HEADER_SIZE)
+  let label = f"{name}: {section_name}"
+  let data = if kind == ELFCOMPRESS_ZSTD { zstd.decode(label, payload, size)? } else { inflate.zlib(label, payload, size)? }
+  Ok(Expanded(data: data, align: if align == 0 { 1 } else { align }))
 }
 
 ## Parses one object. name is only used in messages. Nothing in data is trusted.
