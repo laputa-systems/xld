@@ -105,14 +105,11 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: static_pie and wanted.z_relro == false, option: "-z norelro"),
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
-    Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
-    Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
     Refusal(asked: wanted.undefined_version, option: "--undefined-version"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
     Refusal(asked: wanted.image_base != null, option: "--image-base"),
     Refusal(asked: wanted.physical_image_base != null, option: "--physical-image-base"),
     Refusal(asked: wanted.ttext_segment != null, option: "--Ttext-segment"),
-    Refusal(asked: !wanted.section_start.is_empty(), option: "--section-start"),
     Refusal(asked: !wanted.section_align.is_empty(), option: "--section-align"),
     Refusal(asked: !wanted.section_order.is_empty(), option: "--section-order"),
     Refusal(asked: !wanted.discard_sections.is_empty(), option: "--discard-section"),
@@ -277,7 +274,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
   var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
   let bind_now = effective.z_now ?? false
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now)?
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, effective.section_start)?
   let applied = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
   resolution = {...resolution, objects: applied.objects}
   warnings += applied.warnings
