@@ -4,15 +4,21 @@ use src.contracts.failure
 use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
-use src.elf.object
+use src.emit.digest
 use src.emit.image
+use src.io.entropy
 use src.io.files
+use src.io.inputs
+use src.io.report
 use src.layout.arrange
 use src.layout.discard
 use src.layout.merge
 use src.linker.assemble
+use src.linker.ehframe
 use src.linker.got
 use src.resolve.comdat
+use src.resolve.gc
+use src.resolve.select as selection
 use src.resolve.symbols
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
@@ -54,14 +60,11 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.soname != null, option: "--soname"),
     Refusal(asked: !wanted.rpaths.is_empty(), option: "--rpath"),
     Refusal(asked: !wanted.enable_new_dtags, option: "--disable-new-dtags"),
-    Refusal(asked: wanted.build_id != request.NoId, option: "--build-id"),
     Refusal(asked: wanted.discard_all, option: "--discard-all"),
     Refusal(asked: wanted.retain_symbols_file != null, option: "--retain-symbols-file"),
     Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
     Refusal(asked: !wanted.discard_locals, option: "--discard-none"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.gc_sections, option: "--gc-sections"),
-    Refusal(asked: wanted.print_gc_sections != null, option: "--print-gc-sections"),
     Refusal(asked: wanted.icf != request.IcfOff, option: "--icf"),
     Refusal(asked: wanted.print_icf_sections != null, option: "--print-icf-sections"),
     Refusal(asked: wanted.ignore_data_address_equality, option: "--ignore-data-address-equality"),
@@ -93,7 +96,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
     Refusal(asked: wanted.default_symver, option: "--default-symver"),
     Refusal(asked: elsewhere and wanted.hash_style != null, option: "--hash-style"),
-    Refusal(asked: elsewhere and wanted.eh_frame_hdr != null, option: "--eh-frame-hdr"),
     Refusal(asked: elsewhere and wanted.z_now != null, option: "-z now"),
     Refusal(asked: elsewhere and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
@@ -167,29 +169,47 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   Ok(())
 }
 
-## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
-export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
+# The output file's bytes, and the lines `--print-gc-sections` reports.
+type Built = {image: Bytes, removed: List[Str]}
+
+proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
-  let loaded = files.load(wanted)?
+  let loaded = inputs.load(wanted)?
   if loaded.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
-  var objects: List[contract.Object] = []
-  for input in loaded {
-    let parsed = object.parse(input.name, input.data, wanted.limits)?
-    objects += [parsed]
-  }
+  var objects = selection.select(loaded, wanted.limits)?
+  if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(wanted, objects)?
   objects = comdat.deduplicate(objects)
   if wanted.strip != request.KeepAll { objects = discard.strip_debug(objects) }
+  var removed: List[Str] = []
+  if wanted.gc_sections {
+    let collected = gc.collect(symbols.resolve(objects)?, wanted)?
+    objects = collected.objects
+    removed = collected.removed
+  }
   let merged = merge.merge(objects)?
-  objects = merged.objects
-  let inputs = symbols.resolve(objects)?
-  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part)])?
+  let framed = ehframe.construct(merged.objects, machine, wanted.eh_frame_hdr ?? true)?
+  objects = framed.objects
+  let defined = symbols.resolve(objects)?
+  let resolved = symbols.resolve(objects + [assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, wanted.build_id)])?
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
-  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)
+  let built = image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)?
+  let random = if wanted.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
+  let stamped = digest.stamp(wanted.build_id, resolution, layout, built, random)?
+  Ok(Built(image: stamped, removed: removed))
+}
+
+## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
+export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
+  Ok(build_report(wanted)?.image)
 }
 
 ## Links and publishes the output. On failure the output path is untouched.
 export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
-  files.publish(wanted.output, build(wanted)?)
+  let built = build_report(wanted)?
+  if wanted.gc_sections {
+    if let target = wanted.print_gc_sections { report.gc_sections(target, built.removed)? }
+  }
+  files.publish(wanted.output, built.image)
 }
