@@ -31,6 +31,11 @@ export pure align_up(value: Int, align: Int) -> Int {
   (value + align - 1) / align * align
 }
 
+# The smallest offset at least as large as offset that is congruent to skew modulo align.
+pure align_with_skew(offset: Int, align: Int, skew: Int) -> Int {
+  offset + (skew - offset).word_and(align - 1)
+}
+
 pure output_name(name: Str, kind: Int, keep_text_prefix: Bool) -> Str {
   let array = initfini.output_name(name, kind)
   if array != null { return array }
@@ -269,7 +274,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     # A segment's file offset follows its address: start a zero-filled segment at start too, so later chunks in it
     # measure their bytes from the segment's start.
     if requested != null {
-      if file_chunk or new_segment { offset = align_up(offset, chunk.align) }
+      if file_chunk or new_segment { offset = align_with_skew(offset, if chunk.align > page { chunk.align } else { page }, start) }
     } else if file_chunk or new_segment {
       offset += start - address
     }

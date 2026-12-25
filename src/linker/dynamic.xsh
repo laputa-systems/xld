@@ -64,7 +64,9 @@ const DT_AARCH64_BTI_PLT = 1879048193
 const DT_AARCH64_PAC_PLT = 1879048195
 const DF_BIND_NOW = 8
 const DF_TEXTREL = 4
+const DF_STATIC_TLS = 16
 const DF_1_NOW = 1
+const DF_1_NOOPEN = 64
 const DF_1_PIE = 134217728
 const RELA_SIZE = 24
 
@@ -135,6 +137,8 @@ export type LinkFacts = {
   android_relocs: Bool = false,
   relr: Bool = false,
   android_relr_tags: Bool = false,
+  static_tls: Bool = false,
+  no_open: Bool = false,
   bti: Bool = false,
   pac: Bool = false,
   textrel: Bool = false,
@@ -214,9 +218,10 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
   if facts.gnu_hash { entries += [Entry(tag: DT_GNU_HASH, value: Address(".gnu.hash"))] }
   if facts.textrel { entries += [Entry(tag: DT_TEXTREL, value: Constant(0))] }
   var flags = if facts.now { DF_BIND_NOW } else { 0 }
+  if facts.static_tls { flags = flags.word_or(DF_STATIC_TLS) }
   if facts.textrel { flags = flags.word_or(DF_TEXTREL) }
   if flags != 0 { entries += [Entry(tag: DT_FLAGS, value: Constant(flags))] }
-  let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 })
+  let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 }) + (if facts.no_open { DF_1_NOOPEN } else { 0 })
   if flags1 != 0 { entries += [Entry(tag: DT_FLAGS_1, value: Constant(flags1))] }
   if facts.bti { entries += [Entry(tag: DT_AARCH64_BTI_PLT, value: Constant(0))] }
   if facts.pac { entries += [Entry(tag: DT_AARCH64_PAC_PLT, value: Constant(0))] }
