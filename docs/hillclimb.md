@@ -57,6 +57,9 @@ After `make cases` or `make score`, each case's full output is under `.work/case
 - Lists append with `+=`: `parts += [piece]`. Build bytes as a list of parts and join once with `bytes.concat`; repeated `+` on bytes is quadratic.
 - Records copy with changes: `{...section, size: 0}`. Record defaults must be literals.
 - `?` passes on an error only of the function's own error type. Library errors, for example from `bytes.unpack_le`, need a `match` that turns them into a `LinkError`; `src/elf/fields.xsh` does this for integers.
+- There is no `.contains()`: use `in`. Lists do not go in f-strings. A comprehension cannot take `for index, item`. Payloads in a pattern are written out: `Pair(_, _)`.
+- A function or module cannot be named like a standard module: `group`, `global`, `archive`, `hash`, `syntax`. `dev/purity.xsh` also refuses words such as `run`, `process` and `module` as names.
+- `1.word_shl(64)` fails at run time. An enum default in a record needs a `const`.
 - Bit operations are methods: `a.word_and(b)`, `word_or`, and what `xsht api search:word_` lists. `Int` is signed 64-bit.
 - `use src.elf.fields` binds `fields`. A module cannot have the name of a standard module (`elf`, `bytes`), nor a type the name of a built-in type.
 - `pure` functions have no effects; `proc` may. Effects live only in `src/io/`, `src/link.xsh` and `src/main.xsh`.

@@ -6,7 +6,9 @@ use src.contracts.object
 export type Site = {object: Int, symbol: Int}
 
 ## The result of symbol resolution. sites maps each global name that is defined to its definition.
-export type Resolution = {objects: List[object.Object], sites: Map[Site]}
+## slots numbers the symbols that have a global offset table slot, in order of first reference. src/linker/got.xsh
+## builds the keys: "g:" and the name for a global, "l:", the object's index, ":" and the index for a local symbol.
+export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}}
 
 ## One input section at an offset inside its output section.
 export type Piece = {object: Int, section: Int, offset: Int}
@@ -17,5 +19,7 @@ export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int,
 ## One program header.
 export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}
 
-## The complete layout. addresses[object][section] is null for a section that is not in memory.
-export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int}
+## The complete layout. addresses[object][section] is null for a section that is not in memory. positions[object][section]
+## is the offset inside its output section of a section that is in the file but not in memory, such as debug information,
+## and null for every other section.
+export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int, positions: List[List[Int?]] = []}
