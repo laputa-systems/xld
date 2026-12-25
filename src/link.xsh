@@ -35,6 +35,7 @@ use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
 use src.resolve.unresolved
+use src.version.names as version_names
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
   let first = objects[0].machine
@@ -202,7 +203,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
   let referenced = defsym.references(effective) + effective.require_defined
   let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
-  var objects = selected.objects
+  var objects = [version_names.normalize(unit) for unit in selected.objects]
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   var trace_lines: List[Str] = []

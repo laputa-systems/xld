@@ -24,6 +24,7 @@ export type Symbol = {
   undefined: Bool,
   align: Int,
   writable: Bool,
+  version_index: Int = 0,
 }
 
 ## A shared library. soname is the DT_SONAME entry, or null when there is none. needed lists DT_NEEDED in order.
@@ -283,7 +284,8 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
     let raw = if versym.is_empty() { VER_NDX_GLOBAL } else { fields.u16(name, versym, index * 2)? }
     if is_compatibility_alias(raw, undefined) { continue }
     let number = raw.word_and(VERSYM_INDEX)
-    if number == VER_NDX_LOCAL and !undefined { return Err(failure.malformed(name, f"invalid version index 0 for defined symbol {index}")) }
+    let symbol_name = text_at(name, symbol_strings, fields.u32(name, symbol_data, at)?)?
+    if number == VER_NDX_LOCAL and !undefined { return Err(failure.malformed(name, f"invalid version index 0 for defined symbol {symbol_name}")) }
     var version = ""
     if number > VER_NDX_GLOBAL {
       version = if number < versions.len() { versions[number] } else { "" }
@@ -292,7 +294,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
     let hidden = version != "" and raw.word_and(VERSYM_HIDDEN) != 0
     let info = symbol_data.byte_at(at + 4) ?? 0
     symbols += [Symbol(
-      name: text_at(name, symbol_strings, fields.u32(name, symbol_data, at)?)?,
+      name: symbol_name,
       version: version,
       default_version: version != "" and !hidden and !undefined,
       hidden: hidden,
@@ -304,6 +306,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
       undefined: undefined,
       align: align,
       writable: writable,
+      version_index: if version == "" { 0 } else { number },
     )]
   }
   Ok(Library(name: name, soname: soname, needed: needed, machine: machine, symbols: symbols))
