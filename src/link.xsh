@@ -17,6 +17,7 @@ use src.io.files
 use src.io.inputs
 use src.io.report
 use src.io.scripts
+use src.io.version_files
 use src.layout.arrange
 use src.layout.discard
 use src.layout.merge
@@ -27,6 +28,7 @@ use src.linker.dynamicout
 use src.linker.ehframe
 use src.linker.got
 use src.linker.property
+use src.linker.versioning
 use src.linker.provides
 use src.report.dependencies as report_dependencies
 use src.report.mapfile as report_map
@@ -89,16 +91,12 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
-    Refusal(asked: dynamic and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
-    Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
-    Refusal(asked: !wanted.dynamic_list.is_empty(), option: "--dynamic-list"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: !wanted.filters.is_empty(), option: "--filter"),
     Refusal(asked: !wanted.auxiliaries.is_empty(), option: "--auxiliary"),
     Refusal(asked: !wanted.audit.is_empty(), option: "--audit"),
     Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
-    Refusal(asked: wanted.default_symver, option: "--default-symver"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
     Refusal(asked: dynamic_output and wanted.z_relro == false, option: "-z norelro"),
@@ -107,7 +105,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
     Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
-    Refusal(asked: wanted.undefined_version, option: "--undefined-version"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
     Refusal(asked: wanted.image_base != null, option: "--image-base"),
     Refusal(asked: wanted.physical_image_base != null, option: "--physical-image-base"),
@@ -181,7 +178,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var retained: List[Str]? = null
   if let path = wanted.retain_symbols_file { retained = read_retained(path)? }
   let loaded = inputs.load_all(wanted)?
-  inputs.refuse_unapplied(loaded)?
+  let version_sources = version_files.read(wanted, loaded.versions)?
   let sources = loaded.sources
   if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
@@ -258,8 +255,18 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
+  let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
+  if !applied.warnings.is_empty() {
+    if effective.no_warnings {
+      ()
+    } else if effective.fatal_warnings {
+      return Err(failure.LinkError.Report(lines: applied.warnings))
+    } else {
+      warnings += applied.warnings
+    }
+  }
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, provided)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, applied, provided)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
@@ -269,7 +276,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
-  var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate}
+  var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized}
   let bind_now = effective.z_now ?? false
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping)?
   if segs.has_rwx(layout.segments) {
@@ -283,9 +290,9 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
       }
     }
   }
-  let applied = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
-  resolution = {...resolution, objects: applied.objects}
-  warnings += applied.warnings
+  let provided_result = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
+  resolution = {...resolution, objects: provided_result.objects}
+  warnings += provided_result.warnings
   var gdb_index_bytes: Bytes? = null
   if effective.gdb_index {
     let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
