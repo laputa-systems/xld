@@ -39,6 +39,7 @@ use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
 use src.resolve.unresolved
+use src.version.names as version_names
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
   let first = objects[0].machine
@@ -92,7 +93,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
-    Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
+    Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: !wanted.filters.is_empty(), option: "--filter"),
     Refusal(asked: !wanted.auxiliaries.is_empty(), option: "--auxiliary"),
     Refusal(asked: !wanted.audit.is_empty(), option: "--audit"),
@@ -186,9 +187,14 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
   let defined_names = defsym.names(effective)
   let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
-  let referenced = defsym.references(effective) + effective.require_defined
+  var referenced = defsym.references(effective) + effective.require_defined
+  if dynamic_output {
+    for name in versioning.library_references(loaded.libraries) {
+      if name not in referenced { referenced += [name] }
+    }
+  }
   let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
-  var objects = selected.objects
+  var objects = [version_names.normalize(unit) for unit in selected.objects]
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   var trace_lines: List[Str] = []

@@ -21,6 +21,7 @@ use src.linker.versioning
 use src.reloc.amd64
 use src.reloc.arm64
 use src.reloc.pie as relocpie
+use src.version.names as symnames
 
 const STV_INTERNAL = 1
 const STV_HIDDEN = 2
@@ -50,10 +51,16 @@ export pure external_names(objects: List[object.Object], libraries: List[inputs.
   var names: Map[Bool] = {}
   for input in libraries {
     for symbol in input.library.symbols {
-      if symbol.undefined or symbol.hidden { continue }
+      if symbol.undefined { continue }
       if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
       if symbol.bind != abi.STB_GLOBAL and symbol.bind != abi.STB_WEAK { continue }
-      names[symbol.name] = true
+      let name = symnames.base(symbol.name)
+      if symbol.version == "" {
+        names[name] = true
+      } else {
+        names[name + "@" + symbol.version] = true
+        if symbol.default_version { names[name] = true }
+      }
     }
   }
   if kind == request.Shared {
@@ -212,7 +219,7 @@ pure sonames(libraries: List[inputs.DynamicInput]) -> List[Str] {
   var seen: Map[Bool] = {}
   var names: List[Str] = []
   for input in libraries {
-    let name = input.library.soname ?? input.path
+    let name = versioning.library_name(input)
     if name not in seen {
       seen[name] = true
       names += [name]
@@ -221,34 +228,7 @@ pure sonames(libraries: List[inputs.DynamicInput]) -> List[Str] {
   names
 }
 
-type ImportInfo = {bind: Int, kind: Int, visibility: Int, binding: vtable.Binding}
-
-pure import_info(name: Str, libraries: List[inputs.DynamicInput], objects: List[object.Object]) -> ImportInfo {
-  for input in libraries {
-    for symbol in input.library.symbols {
-      if symbol.name == name and !symbol.undefined and !symbol.hidden {
-        if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
-        let binding = if symbol.version_index > 1 {
-          vtable.Needed(input.library.soname ?? input.path, symbol.version, symbol.version_index)
-        } else {
-          vtable.Plain
-        }
-        return ImportInfo(bind: symbol.bind, kind: symbol.kind, visibility: 0, binding: binding)
-      }
-    }
-  }
-  for unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol.name == name and symbol.place is object.Undefined {
-        return ImportInfo(bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility, binding: vtable.Undef)
-      }
-    }
-  }
-  ImportInfo(bind: abi.STB_GLOBAL, kind: 0, visibility: 0, binding: vtable.Undef)
-}
-
-type DynEntry = {name: Str, info: Int, other: Int, size: Int, defined: Bool}
+type DynEntry = {name: Str, key: Str, info: Int, other: Int, size: Int, defined: Bool, binding: vtable.Binding}
 
 # Builds the dynamic tables and their section parts: .hash, .gnu.hash, .dynsym, .dynstr, .gnu.version,
 # .gnu.version_d and .gnu.version_r.
@@ -263,19 +243,30 @@ type Tables = {
 }
 
 pure build_tables(objects: List[object.Object], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], sites: Map[plan.Site], import_names: List[Str], exports: List[Export], strings_tail: List[Str], applied: versioning.Applied?) -> Result[Tables, failure.LinkError] {
-  let export_names = [entry.name for entry in exports]
+  var entries: List[DynEntry] = []
+  var bindings: List[vtable.Binding] = []
+  var dynindex: Map[Int] = {}
+  var import_positions: Map[Int] = {}
+  for name in import_names {
+    let target = versioning.resolve_import(name, libraries, objects)
+    var position = -1
+    match import_positions.get(target.id) {
+      Ok(known) => position = known
+      Err(_) => {
+        position = entries.len()
+        import_positions[target.id] = position
+        entries += [DynEntry(name: target.name, key: name, info: target.bind * 16 + target.kind, other: target.visibility, size: 0, defined: false, binding: target.binding)]
+        bindings += [target.binding]
+      }
+    }
+    dynindex[name] = position + 1
+  }
+  let import_count = entries.len()
+  let export_names = [symnames.base(entry.name) for entry in exports]
   let order = hashes.gnu_order(export_names)
   var exports_ordered: List[Export] = []
   for index in order { exports_ordered += [exports[index]] }
-  var entries: List[DynEntry] = []
-  var bindings: List[vtable.Binding] = []
-  for name in import_names {
-    let info = import_info(name, libraries, objects)
-    entries += [DynEntry(name: name, info: info.bind * 16 + info.kind, other: info.visibility, size: 0, defined: false)]
-    bindings += [info.binding]
-  }
   for entry in exports_ordered {
-    entries += [DynEntry(name: entry.name, info: entry.symbol.bind * 16 + entry.symbol.kind, other: entry.symbol.visibility, size: entry.symbol.size, defined: true)]
     var binding = vtable.Plain
     if let settings = applied {
       match settings.version.get(entry.name) {
@@ -283,7 +274,10 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
         Err(_) => ()
       }
     }
+    let position = entries.len()
+    entries += [DynEntry(name: symnames.base(entry.name), key: entry.name, info: entry.symbol.bind * 16 + entry.symbol.kind, other: entry.symbol.visibility, size: entry.symbol.size, defined: true, binding: binding)]
     bindings += [binding]
+    dynindex[entry.name] = position + 1
   }
   var definitions: List[Str] = []
   if let settings = applied { definitions = settings.definitions }
@@ -296,8 +290,6 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
   var offsets: Map[Int] = {}
   for name in version_plan.strings { offsets[name] = strtab.offset(table, name) }
   let encoded = vtable.encode(version_plan, offsets)?
-  var dynindex: Map[Int] = {}
-  for index, entry in entries { dynindex[entry.name] = index + 1 }
   var dynsym_data_parts: List[Bytes] = [pack.padding(SYMBOL_SIZE)?]
   var dynsym_symbols: List[object.Symbol] = []
   var refs: Map[Int] = {}
@@ -309,11 +301,11 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
       pack.word(0), pack.field(entry.size, 8)?,
     ]
     if entry.defined {
-      if entry.name not in refs {
-        refs[entry.name] = dynsym_symbols.len()
-        dynsym_symbols += [global_reference(entry.name)]
+      if entry.key not in refs {
+        refs[entry.key] = dynsym_symbols.len()
+        dynsym_symbols += [global_reference(entry.key)]
       }
-      fills += [object.Relocation(offset: (index + 1) * SYMBOL_SIZE + 8, kind: relocpie.absolute_64(machine), symbol: refs[entry.name] ?? 0, addend: 0)]
+      fills += [object.Relocation(offset: (index + 1) * SYMBOL_SIZE + 8, kind: relocpie.absolute_64(machine), symbol: refs[entry.key] ?? 0, addend: 0)]
     }
   }
   let dynsym_data = bytes.concat(dynsym_data_parts)
@@ -335,8 +327,8 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
   }
   if style == request.HashGnu or style == request.HashBoth {
     var gnu_names: List[Str] = []
-    for entry in exports_ordered { gnu_names += [entry.name] }
-    let gnu_data = hashes.gnu(gnu_names, 1 + import_names.len())?
+    for entry in exports_ordered { gnu_names += [symnames.base(entry.name)] }
+    let gnu_data = hashes.gnu(gnu_names, 1 + import_count)?
     parts += [linker.Part(
       sections: [object.Section(name: ".gnu.hash", kind: SHT_GNU_HASH, flags: SHF_ALLOC, align: 8, entry_size: 0, size: gnu_data.len(), link: 0, info: 0, data: gnu_data)],
       symbols: [], relocations: [[]],
