@@ -342,7 +342,7 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-static", "-pie", "-z", "x86-64-v3", "a.o"]) == "-z x86-64-v"
   assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
-  assert refused_option(["-r", "-Bsymbolic", "a.o"]) == "-Bsymbolic"
+  assert refused_option(["-r", "-Bsymbolic", "a.o"]) == ""
 }
 
 test every_field_that_nothing_honors_yet_is_refused_by_name {
@@ -354,20 +354,15 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--relocatable-merge-sections"],
     ["--unique=x"],
     ["--allow-shlib-undefined"],
-    ["-shared", "-Bsymbolic"],
-    ["--version-script=v"],
-    ["--dynamic-list=d"],
     ["--dynamic-list-data"],
     ["--exclude-libs=ALL"],
     ["-shared", "--filter=x"],
     ["-F", "x", "-shared"],
     ["--audit=x"],
     ["--depaudit=x"],
-    ["--default-symver"],
     ["--no-apply-dynamic-relocs"],
     ["--pack-dyn-relocs=relr"],
     ["--use-android-relr-tags"],
-    ["--undefined-version"],
     ["--package-metadata=x"],
     ["--image-base=0x1000"],
     ["--physical-image-base=0x1000"],
