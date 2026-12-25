@@ -350,7 +350,7 @@ pure display(objects: List[object.Object], r: Ref) -> Str {
 ## that must keep a unique address, or else the first in input order.
 export pure fold(objects: List[object.Object], wanted: request.Request) -> Result[Folded, failure.LinkError] {
   if wanted.icf == request.IcfOff { return Ok(Folded(objects: objects, groups: [])) }
-  let resolution = symbols.resolve(objects, wanted.allow_multiple_definition or wanted.noinhibit_exec)?
+  let resolution = symbols.resolve(objects, allow_multiple: wanted.allow_multiple_definition or wanted.noinhibit_exec)?
   var candidates: List[Ref] = []
   var index_of: Map[Int] = {}
   for object_index, unit in objects {

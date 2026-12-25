@@ -126,7 +126,7 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
         let symbol = unit.symbols[index]
         if !(symbol.place is object.Undefined) { continue }
         if symbol.bind == abi.STB_WEAK { continue }
-        if symbol.name in resolution.sites { continue }
+        if symbol.name in resolution.sites or symbol.name in resolution.imports { continue }
         let is_hidden = symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL
         if kind is MissingIgnore and !is_hidden { continue }
         if symbol.name not in messages {

@@ -17,24 +17,39 @@ export const TABLE_SYMBOL = "_DYNAMIC"
 const STV_HIDDEN = 2
 
 const DT_NULL = 0
+const DT_NEEDED = 1
+const DT_PLTRELSZ = 2
+const DT_PLTGOT = 3
+const DT_HASH = 4
+const DT_STRTAB = 5
+const DT_SYMTAB = 6
 const DT_RELA = 7
 const DT_RELASZ = 8
 const DT_RELAENT = 9
+const DT_STRSZ = 10
+const DT_SYMENT = 11
 const DT_INIT = 12
 const DT_FINI = 13
+const DT_SONAME = 14
+const DT_RPATH = 15
+const DT_PLTREL = 20
 const DT_DEBUG = 21
+const DT_JMPREL = 23
 const DT_INIT_ARRAY = 25
 const DT_FINI_ARRAY = 26
 const DT_INIT_ARRAYSZ = 27
 const DT_FINI_ARRAYSZ = 28
+const DT_RUNPATH = 29
 const DT_FLAGS = 30
 const DT_PREINIT_ARRAY = 32
 const DT_PREINIT_ARRAYSZ = 33
 const DT_RELACOUNT = 1879048185
 const DT_FLAGS_1 = 1879048187
+const DT_GNU_HASH = 1879047925
 const DF_BIND_NOW = 8
 const DF_1_NOW = 1
 const DF_1_PIE = 134217728
+const RELA_SIZE = 24
 
 ## The name of the output section that holds the table.
 export const SECTION = ".dynamic"
@@ -74,6 +89,74 @@ export pure static_pie_entries(facts: Facts) -> List[Entry] {
   if facts.now { entries += [Entry(tag: DT_FLAGS, value: Constant(DF_BIND_NOW))] }
   entries += [Entry(tag: DT_FLAGS_1, value: Constant(DF_1_PIE + (if facts.now { DF_1_NOW } else { 0 })))]
   entries += [Entry(tag: DT_DEBUG, value: Constant(0))]
+  for _ in range(1 + facts.spare) { entries += [Entry(tag: DT_NULL, value: Constant(0))] }
+  entries
+}
+
+## What the entries of a linked dynamic output depend on. needed, soname and rpath are offsets in .dynstr; the counts
+## say which tables the output has; pie sets DF_1_PIE and debug adds DT_DEBUG for a debugger.
+export type LinkFacts = {
+  needed: List[Int],
+  soname: Int?,
+  runpath_tag: Int?,
+  runpath: Int?,
+  rela_count: Int,
+  relative_count: Int,
+  plt_count: Int,
+  hash: Bool,
+  gnu_hash: Bool,
+  got_plt: Bool,
+  init: Bool,
+  fini: Bool,
+  now: Bool,
+  pie: Bool,
+  debug: Bool,
+  spare: Int,
+}
+
+pure offset_entry(tag: Int, offset: Int?) -> List[Entry] {
+  if offset == null { return [] }
+  [Entry(tag: tag, value: Constant(offset ?? 0))]
+}
+
+## The entries of a dynamic PIE or shared library, ending with the null entry and the spare ones.
+export pure link_entries(facts: LinkFacts) -> List[Entry] {
+  var entries: List[Entry] = []
+  for offset in facts.needed { entries += [Entry(tag: DT_NEEDED, value: Constant(offset))] }
+  if facts.runpath_tag != null {
+    entries += [Entry(tag: facts.runpath_tag ?? DT_RUNPATH, value: Constant(facts.runpath ?? 0))]
+  }
+  entries += offset_entry(DT_SONAME, facts.soname)
+  if facts.rela_count > 0 {
+    entries += [
+      Entry(tag: DT_RELA, value: Address(".rela.dyn")),
+      Entry(tag: DT_RELASZ, value: Size(".rela.dyn")),
+      Entry(tag: DT_RELAENT, value: Constant(RELA_SIZE)),
+      Entry(tag: DT_RELACOUNT, value: Constant(facts.relative_count)),
+    ]
+  }
+  if facts.plt_count > 0 {
+    entries += [
+      Entry(tag: DT_JMPREL, value: Address(".rela.plt")),
+      Entry(tag: DT_PLTRELSZ, value: Size(".rela.plt")),
+      Entry(tag: DT_PLTREL, value: Constant(DT_RELA)),
+    ]
+  }
+  if facts.got_plt { entries += [Entry(tag: DT_PLTGOT, value: Address(".got.plt"))] }
+  entries += [
+    Entry(tag: DT_SYMTAB, value: Address(".dynsym")),
+    Entry(tag: DT_SYMENT, value: Constant(24)),
+    Entry(tag: DT_STRTAB, value: Address(".dynstr")),
+    Entry(tag: DT_STRSZ, value: Size(".dynstr")),
+  ]
+  if facts.init { entries += [Entry(tag: DT_INIT, value: Defined("_init"))] }
+  if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined("_fini"))] }
+  if facts.hash { entries += [Entry(tag: DT_HASH, value: Address(".hash"))] }
+  if facts.gnu_hash { entries += [Entry(tag: DT_GNU_HASH, value: Address(".gnu.hash"))] }
+  if facts.now { entries += [Entry(tag: DT_FLAGS, value: Constant(DF_BIND_NOW))] }
+  let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 })
+  if flags1 != 0 { entries += [Entry(tag: DT_FLAGS_1, value: Constant(flags1))] }
+  if facts.debug { entries += [Entry(tag: DT_DEBUG, value: Constant(0))] }
   for _ in range(1 + facts.spare) { entries += [Entry(tag: DT_NULL, value: Constant(0))] }
   entries
 }

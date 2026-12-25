@@ -50,6 +50,8 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
   if meaning is relocation.GotBase { return got.base(resolution, layout) }
   if meaning is relocation.TpOffset { return Ok(thread_local_target(resolution, layout, object_index, entry)? - frame(resolution, layout, object_index)?.thread_pointer) }
   if meaning is relocation.DtpOffset { return Ok(thread_local_target(resolution, layout, object_index, entry)? - frame(resolution, layout, object_index)?.block_start) }
+  if meaning is relocation.Descriptor { return got.descriptor_address(resolution, layout, object_index, entry.symbol) }
+  if meaning is relocation.ModuleSlot { return got.module_slot_address(resolution, layout, object_index, entry.symbol) }
   let site = symbols.definition(resolution, object_index, entry.symbol)?
   if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
   if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, entry.symbol) }
@@ -77,6 +79,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   let section = unit.sections[section_index]
   let entries = unit.relocations[section_index]
   if entries.is_empty() { return Ok(section.data) }
+  let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared
   let loaded = layout.addresses[object_index][section_index]
   # A section that is in the file but not in memory has its offset in its output section as P.
   var base = loaded
@@ -88,7 +91,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   var position = 0
   while position < ordered.len() {
     let entry = ordered[position]
-    if sequence.rewrites(unit.machine, section.data, entry) {
+    if !dynamic and sequence.rewrites(unit.machine, section.data, entry) {
       let patch = rewritten(resolution, layout, object_index, section_index, ordered, position)?
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
       if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
