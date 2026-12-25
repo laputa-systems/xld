@@ -50,4 +50,50 @@ Seed stage 0 = externally built pinned XSH/xsht, compiler/assembler and mold/lld
 
 ## Status
 
-The judge, the lab for both processors and a minimal static linker have landed. `make status` gives the units and the recorded passes. Next: the units `make next` lists; `options`, `reader`, `symtab` and `got` are on the critical path.
+The campaign is paused, not blocked. No worker is running. main holds the judge, the lab for both processors, and a linker for static executables, static PIE with musl, static TLS and `-r`. Next step for a coordinator: read `coordinating.md`, then start at "Resume here".
+
+### Where it stands
+
+31 of 83 units have landed, none is accepted, 46 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively, at `8a8e83a`:
+
+| Suite | aarch64 | x86_64 |
+| --- | --- | --- |
+| Own ladder | 32 of 36 | 33 of 36 |
+| Donor, static | 6 of 46 | 8 of 54 |
+| Donor, dynamic | 1 of 395 | 1 of 433 |
+
+The ladder rungs that need a dynamic output (50, 51 and 52) fail on both processors. `-pie`, `-shared` and `--dynamic-linker` stop most of the failing cases: about 370 failures in the x86_64 run name one of them. No gate has been attempted.
+
+### Resume here
+
+Three units have unfinished work on `origin/hill/UNIT`. The branch is also the claim, so `make next` shows them as claimed and `make claim` refuses them. `coordinating.md` says how to check one out. Nobody has reviewed these diffs, and all three are behind main.
+
+| Unit | Branch | State | What is left |
+| --- | --- | --- | --- |
+| `plt-code` | `f8a9deb` | encoder and 23 tests pass | check the brief's list; the commit is a snapshot, not a finished unit |
+| `script-inputs` | `5da996c` | code and tests drafted | the tests do not type-check: named arguments and a removed membership method |
+| `version-tables` | `08760d5` | code drafted | no tests yet |
+
+Suggested order:
+
+1. Finish `plt-code`. It is the only thing `dynamic-pie` still waits for. `shared-library` waits for `dynamic-pie`, and most donor cases wait for those two. This chain decides how long the campaign takes.
+2. `pack-static` at the same time. It is ready, and `static-gate` needs it.
+3. `script-inputs` and `version-tables`, then the other ready units of `make next`. They build features that need no dynamic output, so that the packs only have to connect them. `section-placement`, `segment-options` and `thunks` all edit `src/layout/arrange.xsh`: run them one after another.
+4. Score x86_64 natively after each group (`coordinating.md`, "Scoring x86_64").
+
+### Known gaps to carry into later units
+
+- `ladder/08-overflow` fails on aarch64 only because of wording. The link is refused, but `src/reloc/arm64.xsh:137` says "is not in [...)" where the rung expects "out of range" or "does not fit", as the amd64 encoder says. `src/reloc/tls.xsh` words it the same way.
+- `src/elf/inflate.xsh` reads zlib-compressed input sections bit by bit over lists, which is slow for a large section. `compressed-debug` moves it to `src/codec/` and measures it; do not keep two.
+- `-r` refuses strip options and `--build-id`, concatenates `.eh_frame` as an ordinary section, and refuses a kept relocation into a dropped COMDAT group. The last is common in C++ objects. All belong to `pack-relocatable`.
+- `--gc-sections` does not treat `--init` and `--fini` as roots; `symbol-options` implements those options.
+- `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
+- `.comment` and `.debug_str` are not deduplicated.
+- Linker scripts and shared objects as inputs are refused in `src/io/inputs.xsh`. The `libc.so` of glibc is a script, so `script-inputs` comes before most dynamic donor cases.
+- The review against the coding standards for everything since `e359f28` has not been done. It is due before the campaign is called finished.
+- The commit `e704d4c` is titled as a documentation change but holds the judge and the first linker; the commit after it says so.
+
+### For the owner
+
+- Decided: `--repro`, `--chroot`, `--gdb-index` and `--icf` are in scope. They are ordinary linking features that need no other program. `-run` is out of scope: it starts another program with the linker substituted, which the agent contract forbids. xld refuses it by name, and `conformance/cases.tsv` excludes its four donor cases with that reason. Before that decision the static totals were 50 and 58.
+- crabc artifacts, `buildlib`, the canary, self-hosting, Mach-O and graduation stay blocked.

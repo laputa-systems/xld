@@ -600,10 +600,10 @@ donor/missing-error	aarch64	52d9e916a07febe787863a91c3422e28c58ac3dc6bd1cd844cf0
 donor/missing-error	x86_64	52d9e916a07febe787863a91c3422e28c58ac3dc6bd1cd844cf0c1494f80e338	static	
 donor/mold-jobs	aarch64	d1a675943a65a9ac27b40c4254cd004d5cba997961d079b219e4a3032d00b1b2	excluded	vacuous: passes with a linker that writes a stub
 donor/mold-jobs	x86_64	d1a675943a65a9ac27b40c4254cd004d5cba997961d079b219e4a3032d00b1b2	excluded	vacuous: passes with a linker that writes a stub
-donor/mold-wrapper	aarch64	857c1b5e7adaaf755a27b2519df89ec6c2aa1ec5148e25ea7939d89940dde2c2	static	-run
-donor/mold-wrapper	x86_64	857c1b5e7adaaf755a27b2519df89ec6c2aa1ec5148e25ea7939d89940dde2c2	static	-run
-donor/mold-wrapper2	aarch64	9508aeee359f27306c60c982f83d623c73d42c17a4d3fef181134ba6611d32e2	static	-c -run
-donor/mold-wrapper2	x86_64	9508aeee359f27306c60c982f83d623c73d42c17a4d3fef181134ba6611d32e2	static	-c -run
+donor/mold-wrapper	aarch64	857c1b5e7adaaf755a27b2519df89ec6c2aa1ec5148e25ea7939d89940dde2c2	excluded	-run starts another program, which is out of scope
+donor/mold-wrapper	x86_64	857c1b5e7adaaf755a27b2519df89ec6c2aa1ec5148e25ea7939d89940dde2c2	excluded	-run starts another program, which is out of scope
+donor/mold-wrapper2	aarch64	9508aeee359f27306c60c982f83d623c73d42c17a4d3fef181134ba6611d32e2	excluded	-run starts another program, which is out of scope
+donor/mold-wrapper2	x86_64	9508aeee359f27306c60c982f83d623c73d42c17a4d3fef181134ba6611d32e2	excluded	-run starts another program, which is out of scope
 donor/nmagic	aarch64	6faea35642a8c23d28a35aff4821e9052ecda44a4a1d3e458d3c0ccd8d1a5b77	dynamic	--as-needed --build-id --eh-frame-hdr --hash-style= -EL -L -X -dynamic-linker -n -nmagic -pie -z now
 donor/nmagic	x86_64	6faea35642a8c23d28a35aff4821e9052ecda44a4a1d3e458d3c0ccd8d1a5b77	dynamic	--as-needed --build-id --eh-frame-hdr --hash-style= -L -dynamic-linker -n -nmagic -pie -z now
 donor/no-allow-shlib-undefined	aarch64	6a2f3e238bb4b317400ce664443b99423645f2c5d885ca2ad409eafdf383394e	dynamic	--as-needed --build-id --eh-frame-hdr --hash-style= --no-allow-shlib-undefined --pop-state --push-state -EL -L -X -dynamic-linker -l -pie -shared -z now
@@ -800,10 +800,10 @@ donor/rosegment	aarch64	a94f6f5d06d18b25ba7693cdd0d331c8947e073c19fcb6dc91aedd71
 donor/rosegment	x86_64	a94f6f5d06d18b25ba7693cdd0d331c8947e073c19fcb6dc91aedd7197a24706	dynamic	--as-needed --build-id --eh-frame-hdr --hash-style= --no-rosegment --pop-state --push-state --rosegment -L -dynamic-linker -l -pie -z now
 donor/rpath	aarch64	3083acf24292b9f4800c715e3fc1dd7013fde8b1dec8bf7773f7be6015de2f86	dynamic	--as-needed --build-id --eh-frame-hdr --hash-style= --pop-state --push-state -EL -L -R/ -R/no/such/directory -X -dynamic-linker -l -pie -rpath -z now
 donor/rpath	x86_64	3083acf24292b9f4800c715e3fc1dd7013fde8b1dec8bf7773f7be6015de2f86	dynamic	--as-needed --build-id --eh-frame-hdr --hash-style= --pop-state --push-state -L -R/ -R/no/such/directory -dynamic-linker -l -pie -rpath -z now
-donor/run	aarch64	a5496247f3500b58c83ee566944a8e716b4a7da9ace4df169650f562ee790556	static	--version -B/usr/bin -run
-donor/run	x86_64	a5496247f3500b58c83ee566944a8e716b4a7da9ace4df169650f562ee790556	static	--version -B/usr/bin -run
-donor/run-clang	aarch64	ee64c5586df1e4e6b0704411bdafbc504f35ac97739a47a69c08f4028b71e7b5	static	-fuse-ld= -no-pie -run
-donor/run-clang	x86_64	ee64c5586df1e4e6b0704411bdafbc504f35ac97739a47a69c08f4028b71e7b5	static	-fuse-ld= -no-pie -run
+donor/run	aarch64	a5496247f3500b58c83ee566944a8e716b4a7da9ace4df169650f562ee790556	excluded	-run starts another program, which is out of scope
+donor/run	x86_64	a5496247f3500b58c83ee566944a8e716b4a7da9ace4df169650f562ee790556	excluded	-run starts another program, which is out of scope
+donor/run-clang	aarch64	ee64c5586df1e4e6b0704411bdafbc504f35ac97739a47a69c08f4028b71e7b5	excluded	-run starts another program, which is out of scope
+donor/run-clang	x86_64	ee64c5586df1e4e6b0704411bdafbc504f35ac97739a47a69c08f4028b71e7b5	excluded	-run starts another program, which is out of scope
 donor/section-align	aarch64	516d165d14e3ebd9e66a45efbccb12d94e81263908aa5d242f4602328dc978b4	dynamic	--as-needed --build-id --eh-frame-hdr --hash-style= --pop-state --push-state --section-align= -EL -L -X -dynamic-linker -l -pie -z now
 donor/section-align	x86_64	516d165d14e3ebd9e66a45efbccb12d94e81263908aa5d242f4602328dc978b4	dynamic	--as-needed --build-id --eh-frame-hdr --hash-style= --pop-state --push-state --section-align= -L -dynamic-linker -l -pie -z now
 donor/section-attributes	aarch64	933452ec2bd58065e4ac88691012679b9a4431e6120c5e17ef03334f0ba724c1	dynamic	--as-needed --build-id --eh-frame-hdr --hash-style= --pop-state --push-state -EL -L -X -dynamic-linker -l -pie -z now
