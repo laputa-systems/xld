@@ -295,7 +295,7 @@ test a_plain_static_link_is_let_through {
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-pie"], ["-static", "-pie"], ["-shared"], ["-r"], ["-I", "x"], ["-soname", "x"], ["-rpath", "x"], ["--disable-new-dtags"],
-    ["--build-id"], ["--build-id=none", "--build-id=uuid"], ["-s"], ["-S"], ["-x"], ["--retain-symbols-file=f"], ["-q"], ["--discard-none"],
+    ["--build-id"], ["--build-id=none", "--build-id=uuid"], ["-S"], ["-x"], ["--retain-symbols-file=f"], ["-q"], ["--discard-none"],
     ["--relocatable-merge-sections"], ["--gc-sections"], ["--print-gc-sections"], ["--icf=all"], ["--print-icf-sections"],
     ["--ignore-data-address-equality"], ["--init=x"], ["--fini=x"], ["-u", "x"], ["--undefined-glob=x"], ["--require-defined=x"],
     ["--unique=x"], ["--wrap=x"], ["-y", "x"], ["-t"], ["--defsym=a=1"], ["--allow-multiple-definition"],
@@ -323,7 +323,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     assert !option.starts_with("unsupported"), option
   }
   assert refused_option(["-pie"]) == "-pie"
-  assert refused_option(["-s"]) == "--strip-all"
+  assert refused_option(["-s"]) == ""
   assert refused_option(["-S"]) == "--strip-debug"
   assert refused_option(["--gc-sections"]) == "--gc-sections"
   assert refused_option(["-l", "c"]) == ""

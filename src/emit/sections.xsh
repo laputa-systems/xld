@@ -1,0 +1,75 @@
+##! The section header table and the tables that follow the segments: .symtab, .strtab and .shstrtab.
+
+use src.contracts.abi
+use src.contracts.failure
+use src.contracts.plan
+use src.emit.pack
+use src.emit.strtab
+
+const HEADER_SIZE = 64
+const SYMBOL_SIZE = 24
+# Section indices from SHN_LORESERVE up are reserved, and the count must stay below them.
+const MOST_SECTIONS = 65279
+
+## The symbol table and its strings, ready to write. first_global is the index of the first non-local symbol.
+export type Tables = {symtab: Bytes, strtab: Bytes, first_global: Int}
+
+## What follows the segments: the bytes from the end of the file contents, where the header table starts, and its counts.
+export type Tail = {data: Bytes, table_offset: Int, count: Int, names_index: Int}
+
+type Header = {name: Int, kind: Int, flags: Int, address: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
+
+## The section header index of every input section that is in the output, and 0 for the others.
+export pure indices(resolution: plan.Resolution, layout: plan.Layout) -> List[List[Int]] {
+  var found = [[0 for _ in unit.sections] for unit in resolution.objects]
+  for position, chunk in layout.chunks {
+    for piece in chunk.pieces { found[piece.object][piece.section] = position + 1 }
+  }
+  found
+}
+
+pure encode(header: Header) -> Result[Bytes, failure.LinkError] {
+  Ok(bytes.concat([
+    pack.field(header.name, 4)?, pack.field(header.kind, 4)?, pack.field(header.flags, 8)?, pack.field(header.address, 8)?,
+    pack.field(header.offset, 8)?, pack.field(header.size, 8)?, pack.field(header.link, 4)?, pack.field(header.info, 4)?,
+    pack.field(header.align, 8)?, pack.field(header.entry_size, 8)?,
+  ]))
+}
+
+pure aligned(value: Int, align: Int) -> Int {
+  (value + align - 1) / align * align
+}
+
+## Builds the tables and the section header table for a file whose contents end at content_end. A null symbols leaves
+## .symtab and .strtab out. Header order: null, one per chunk in layout order, then .symtab, .strtab, .shstrtab.
+export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int) -> Result[Tail, failure.LinkError] {
+  let count = 1 + layout.chunks.len() + (if symbols == null { 1 } else { 3 })
+  if count > MOST_SECTIONS { return Err(failure.unsupported(f"{count} output sections, more than {MOST_SECTIONS}")) }
+  var names = [chunk.name for chunk in layout.chunks]
+  if symbols != null { names += [".symtab", ".strtab"] }
+  names += [".shstrtab"]
+  let strings = strtab.build(names)
+  var headers = [Header(name: 0, kind: abi.SHT_NULL, flags: 0, address: 0, offset: 0, size: 0, link: 0, info: 0, align: 0, entry_size: 0)]
+  for chunk in layout.chunks {
+    headers += [Header(name: strtab.offset(strings, chunk.name), kind: chunk.kind, flags: chunk.flags, address: chunk.address, offset: chunk.offset, size: chunk.size, link: 0, info: 0, align: chunk.align, entry_size: 0)]
+  }
+  var parts: List[Bytes] = []
+  var cursor = content_end
+  if symbols != null {
+    let symtab_start = aligned(cursor, 8)
+    let strtab_start = symtab_start + symbols.symtab.len()
+    parts += [pack.padding(symtab_start - cursor)?, symbols.symtab, symbols.strtab]
+    let symtab_index = headers.len()
+    headers += [Header(name: strtab.offset(strings, ".symtab"), kind: abi.SHT_SYMTAB, flags: 0, address: 0, offset: symtab_start, size: symbols.symtab.len(), link: symtab_index + 1, info: symbols.first_global, align: 8, entry_size: SYMBOL_SIZE)]
+    headers += [Header(name: strtab.offset(strings, ".strtab"), kind: abi.SHT_STRTAB, flags: 0, address: 0, offset: strtab_start, size: symbols.strtab.len(), link: 0, info: 0, align: 1, entry_size: 0)]
+    cursor = strtab_start + symbols.strtab.len()
+  }
+  let names_index = headers.len()
+  headers += [Header(name: strtab.offset(strings, ".shstrtab"), kind: abi.SHT_STRTAB, flags: 0, address: 0, offset: cursor, size: strings.data.len(), link: 0, info: 0, align: 1, entry_size: 0)]
+  parts += [strings.data]
+  cursor += strings.data.len()
+  let table_offset = aligned(cursor, 8)
+  parts += [pack.padding(table_offset - cursor)?]
+  for header in headers { parts += [encode(header)?] }
+  Ok(Tail(data: bytes.concat(parts), table_offset: table_offset, count: headers.len(), names_index: names_index))
+}

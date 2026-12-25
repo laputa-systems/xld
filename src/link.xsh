@@ -8,6 +8,7 @@ use src.elf.object
 use src.emit.image
 use src.io.files
 use src.layout.arrange
+use src.layout.merge
 use src.linker.assemble
 use src.resolve.symbols
 
@@ -40,13 +41,6 @@ pure kind_option(kind: request.OutputKind) -> Str {
   }
 }
 
-pure strip_option(strip: request.Strip) -> Str {
-  match strip {
-    request.StripAll => "--strip-all"
-    else => "--strip-debug"
-  }
-}
-
 ## Refuses, by name, an option the request carries that no stage honors yet. An accepted option that does nothing is a defect.
 ## The unit that implements a field deletes its line.
 export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failure.LinkError] {
@@ -58,7 +52,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.rpaths.is_empty(), option: "--rpath"),
     Refusal(asked: !wanted.enable_new_dtags, option: "--disable-new-dtags"),
     Refusal(asked: wanted.build_id != request.NoId, option: "--build-id"),
-    Refusal(asked: wanted.strip != request.KeepAll, option: strip_option(wanted.strip)),
+    Refusal(asked: wanted.strip == request.StripDebug, option: "--strip-debug"),
     Refusal(asked: wanted.discard_all, option: "--discard-all"),
     Refusal(asked: wanted.retain_symbols_file != null, option: "--retain-symbols-file"),
     Refusal(asked: wanted.emit_relocs, option: "--emit-relocs"),
@@ -177,12 +171,19 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   let loaded = files.load(wanted)?
   if loaded.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   var objects: List[contract.Object] = []
-  for input in loaded { objects += [object.parse(input.name, input.data, wanted.limits)?] }
+  for input in loaded {
+    let parsed = object.parse(input.name, input.data, wanted.limits)?
+    # Until the comdat unit lands, a COMDAT group would be kept once per object and link wrongly.
+    if parsed.groups |> any { .comdat } { return Err(failure.unsupported(f"{input.name}: COMDAT section groups")) }
+    objects += [parsed]
+  }
   let machine = machine_for(wanted, objects)?
+  let merged = merge.merge(objects)?
+  objects = merged.objects
   let inputs = symbols.resolve(objects)?
-  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine)])?
+  let resolution = symbols.resolve(objects + [assemble.linker_object(objects, inputs.sites, machine, merged.part)])?
   let layout = arrange.arrange(resolution, machine, wanted.limits)?
-  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?)
+  image.image(resolution, layout, machine, entry_address(wanted, resolution, layout)?, wanted.strip == request.StripAll)
 }
 
 ## Links and publishes the output. On failure the output path is untouched.
