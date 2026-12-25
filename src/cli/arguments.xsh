@@ -38,6 +38,8 @@ export pure parse(argv: List[Str]) -> Result[Action, failure.LinkError] {
       continue
     } else if option == "-s" or option == "--strip-all" {
       wanted.strip_all = true
+    } else if option == "-S" or option == "--strip-debug" {
+      wanted.strip_debug = true
     } else if option.starts_with("-") {
       return Err(failure.unsupported(f"option {option}"))
     } else {

@@ -17,5 +17,7 @@ export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int,
 ## One program header.
 export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}
 
-## The complete layout. addresses[object][section] is null for a section that is not in memory.
-export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int}
+## The complete layout. addresses[object][section] is null for a section that is not in memory. positions[object][section]
+## is the offset inside its output section of a section that is in the file but not in memory, such as debug information,
+## and null for every other section.
+export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int, positions: List[List[Int?]] = []}

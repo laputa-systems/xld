@@ -8,6 +8,7 @@ use src.contracts.request
 use src.layout.arrange
 use src.reloc.amd64
 use src.reloc.arm64
+use src.reloc.tombstone
 use src.resolve.symbols
 
 pure field_width(machine: request.Machine, kind: Int) -> Int? {
@@ -30,8 +31,11 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   let section = unit.sections[section_index]
   let entries = unit.relocations[section_index]
   if entries.is_empty() { return Ok(section.data) }
-  let base = layout.addresses[object_index][section_index]
-  if base == null { return Err(failure.malformed(unit.name, f"relocations for section {section.name}, which is not loaded")) }
+  let loaded = layout.addresses[object_index][section_index]
+  # A section that is in the file but not in memory has its offset in its output section as P.
+  var base = loaded
+  if base == null { base = layout.positions[object_index][section_index] }
+  if base == null { return Err(failure.malformed(unit.name, f"relocations for section {section.name}, which is not in the output")) }
   var parts: List[Bytes] = []
   var cursor = 0
   for entry in entries |> sort-by .offset {
@@ -41,9 +45,24 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
     if entry.offset < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
     if entry.offset + width > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
     let site = symbols.definition(resolution, object_index, entry.symbol)?
-    let target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
+    var target = 0
+    var addend = entry.addend
+    if site != null and loaded != null {
+      target = arrange.symbol_address(resolution, layout, site)?
+    } else if site != null {
+      if tombstone.in_debug(section.name) and tombstone.is_dead(resolution, layout, site) {
+        # Other relocation kinds take S as 0, as the donor does.
+        let mark = tombstone.value(unit.machine, entry.kind, section.name)
+        if mark != null {
+          target = mark
+          addend = 0
+        }
+      } else {
+        target = arrange.symbol_in_file(resolution, layout, site)?
+      }
+    }
     let before = section.data.slice(entry.offset, length: width)
-    match encoded(unit.machine, entry.kind, before, relocation.Operands(symbol: target, addend: entry.addend, place: base + entry.offset)) {
+    match encoded(unit.machine, entry.kind, before, relocation.Operands(symbol: target, addend: addend, place: base + entry.offset)) {
       Ok(field) => { parts += [section.data.slice(cursor, length: entry.offset - cursor), field] }
       Err(problem) => {
         let name = unit.symbols[entry.symbol].name
