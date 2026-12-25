@@ -27,14 +27,14 @@ export pure width(kind: Int) -> Int? {
 pure unsigned(value: Int, size: Int) -> Result[Bytes, relocation.EncodeError] {
   match bytes.pack_le(value, size) {
     Ok(field) => Ok(field)
-    Err(_) => Err(relocation.EncodeError.OutOfRange(message: f"{value} is outside the unsigned range 0..{(1).word_shl(size * 8) - 1}"))
+    Err(_) => Err(relocation.EncodeError.OutOfRange(message: f"{value} does not fit: outside the unsigned range 0..{(1).word_shl(size * 8) - 1}"))
   }
 }
 
 pure signed(value: Int, size: Int) -> Result[Bytes, relocation.EncodeError] {
   match bytes.pack_signed(value, size, "little") {
     Ok(field) => Ok(field)
-    Err(_) => Err(relocation.EncodeError.OutOfRange(message: f"{value} is outside the signed range {0 - (1).word_shl(size * 8 - 1)}..{(1).word_shl(size * 8 - 1) - 1}"))
+    Err(_) => Err(relocation.EncodeError.OutOfRange(message: f"{value} does not fit: outside the signed range {0 - (1).word_shl(size * 8 - 1)}..{(1).word_shl(size * 8 - 1) - 1}"))
   }
 }
 

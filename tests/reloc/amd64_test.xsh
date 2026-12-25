@@ -24,15 +24,15 @@ test widths_of_implemented_types {
 
 test unsigned_8_error_names_value_and_range {
   let message = failure_message(14, bytes.from_ints([0])?, 256)
-  assert message == "256 is outside the unsigned range 0..255", message
+  assert message == "256 does not fit: outside the unsigned range 0..255", message
 }
 
 test signed_pc8_error_names_value_and_range {
   let message = failure_message(15, bytes.from_ints([0])?, 128)
-  assert message == "128 is outside the signed range -128..127", message
+  assert message == "128 does not fit: outside the signed range -128..127", message
 }
 
 test signed_32_error_names_value_and_range {
   let message = failure_message(11, bytes.from_ints([0, 0, 0, 0])?, 2147483648)
-  assert message == "2147483648 is outside the signed range -2147483648..2147483647", message
+  assert message == "2147483648 does not fit: outside the signed range -2147483648..2147483647", message
 }
