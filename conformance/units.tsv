@@ -52,7 +52,7 @@ pack-archives	cheap	inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives
 pack-archives-dynamic	cheap	inputs,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-archives-dynamic
 pack-non-utf8	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh @pack-non-utf8
 pack-map	cheap	dynamic-pie,map	pending	+src/,+tests/	sh dev/cases.sh @pack-map
-pack-relr	strong	shared-library,relr	pending	+src/,+tests/	sh dev/cases.sh @pack-relr
+pack-relr	strong	shared-library,relr	landed	+src/,+tests/	sh dev/cases.sh @pack-relr
 pack-emit-relocs	strong	dynamic-pie,relocatable,emit-relocs	pending	+src/,+tests/	sh dev/cases.sh @pack-emit-relocs
 pack-thunks	strong	thunks-plan,dynamic-pie,thunks	pending	+src/,+tests/	sh dev/cases.sh @pack-thunks
 pack-gc	cheap	gc,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-gc

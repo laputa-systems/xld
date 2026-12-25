@@ -211,8 +211,10 @@ donor/noinhibit-exec	aarch64	native
 donor/noinhibit-exec	x86_64	native
 donor/nostdlib	aarch64	native
 donor/nostdlib	x86_64	native
+donor/oformat-binary	aarch64	native
 donor/omagic	aarch64	native
 donor/omagic	x86_64	native
+donor/pack-dyn-relocs-android	aarch64	native
 donor/pie	aarch64	native
 donor/pie	x86_64	native
 donor/pltgot	aarch64	native
@@ -227,6 +229,7 @@ donor/range-extension-thunk4	aarch64	native
 donor/range-extension-thunk4	x86_64	native
 donor/relacount	aarch64	native
 donor/relacount	x86_64	native
+donor/relative-vtables	aarch64	native
 donor/relative-vtables	x86_64	native
 donor/relax-got-load	x86_64	native
 donor/relocatable-archive	aarch64	native
@@ -346,6 +349,7 @@ donor/unresolved-symbols	aarch64	native
 donor/unresolved-symbols	x86_64	native
 donor/unresolved-symbols2	aarch64	native
 donor/unresolved-symbols2	x86_64	native
+donor/use-android-relr-tags	aarch64	native
 donor/version-script	aarch64	native
 donor/version-script	x86_64	native
 donor/version-script-backslash	aarch64	native
@@ -442,6 +446,7 @@ donor/z-max-page-size	aarch64	native
 donor/z-max-page-size	x86_64	native
 donor/z-now	aarch64	native
 donor/z-now	x86_64	native
+donor/z-pack-relative-relocs	aarch64	native
 donor/z-sectionheader	aarch64	native
 donor/z-sectionheader	x86_64	native
 donor/z-stack-size	aarch64	native

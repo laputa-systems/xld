@@ -65,7 +65,7 @@ pure exec_request() -> request.Request {
   request.Request(inputs: [], limits: request.Limits(), output_kind: request.Exec)
 }
 
-pure section_named(parts: List[linker.Part], name: Str) -> linker.Part? {
+pure part_holding(parts: List[linker.Part], name: Str) -> linker.Part? {
   for part in parts {
     for section in part.sections {
       if section.name == name { return part }
@@ -126,7 +126,7 @@ test an_exec_copy_relocation_allocates_copyrel_and_aliases {
   assert copy.sections[0].align == 8
   assert copy.sections[0].size == 4
   assert [symbol.name for symbol in copy.symbols if symbol.bind != abi.STB_LOCAL] == ["value", "alias"]
-  assert section_named(built, ".rela.dyn") != null
+  assert part_holding(built, ".rela.dyn") != null
 }
 
 test an_exec_copy_relocation_refuses_protected_symbols_and_nocopyreloc {
@@ -148,13 +148,13 @@ test an_exec_address_of_an_imported_function_creates_a_plt_entry {
   let machine = request.Amd64
   let object = call_object(machine, R_X86_64_PC32, "fn", 2)
   let built = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), libc_like(machine, "fn", 2), {})?
-  assert section_named(built, ".copyrel") == null
+  assert part_holding(built, ".copyrel") == null
   let plts = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".plt"]
   assert plts.len() == 1
   let plt = plts[0]
   assert "fn$plt" in [symbol.name for symbol in plt.symbols]
   assert "fn" in [symbol.name for symbol in plt.symbols]
-  assert section_named(built, ".dynsym") != null
+  assert part_holding(built, ".dynsym") != null
 }
 
 test an_exec_copyrel_export_carries_the_library_version_binding {
@@ -165,9 +165,9 @@ test an_exec_copyrel_export_carries_the_library_version_binding {
     value: 0, size: 4, kind: 1, bind: 1, visibility: 0, undefined: false, align: 1, writable: true,
   )
   let built = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), library_of(machine, [versioned]), {})?
-  assert section_named(built, ".gnu.version") != null
-  assert section_named(built, ".gnu.version_r") != null
-  assert section_named(built, ".gnu.version_d") == null
+  assert part_holding(built, ".gnu.version") != null
+  assert part_holding(built, ".gnu.version_r") != null
+  assert part_holding(built, ".gnu.version_d") == null
 }
 
 test an_exec_exports_a_definition_the_version_assignment_marks {
@@ -206,8 +206,8 @@ test an_exec_versioned_reference_resolves_to_the_library_default_version {
   let dynstr = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".dynstr"][0].sections[0].data
   assert dynstr.find(b"value") != null
   assert dynstr.find(b"value@V1") == null
-  assert section_named(built, ".gnu.version") != null
-  assert section_named(built, ".gnu.version_r") != null
+  assert part_holding(built, ".gnu.version") != null
+  assert part_holding(built, ".gnu.version_r") != null
 }
 
 test an_exec_plain_and_versioned_references_share_one_copyrel {
@@ -233,4 +233,85 @@ test an_exec_plain_and_versioned_references_share_one_copyrel {
   assert copies[0].sections[0].size == 4
   let names = [symbol.name for symbol in copies[0].symbols if symbol.bind != abi.STB_LOCAL]
   assert names == ["value@V1", "value"]
+}
+
+const R_X86_64_64 = 1
+const SHF_WRITE = 1
+const SHT_ANDROID_RELA = 1610612738
+
+pure pointer_object(machine: request.Machine, kind: Int, offsets: List[Int], align: Int) -> object.Object {
+  let null_section = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+  let data = object.Section(name: ".data", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_WRITE, align: align, entry_size: 0, size: 16, link: 0, info: 0, data: bytes.zero(16)?)
+  let local = object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InSection(1))
+  let start = object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1))
+  let entries = [object.Relocation(offset: offset, kind: kind, symbol: 0, addend: 0) for offset in offsets]
+  object.Object(name: "ptr.o", machine: machine, sections: [null_section, data], symbols: [local, start], first_global: 1, relocations: [[], entries])
+}
+
+pure packed_request(pack: request.PackRelocs) -> request.Request {
+  let base = pie_request()
+  {...base, pack_dyn_relocs: pack}
+}
+
+pure section_named(parts: List[linker.Part], name: Str) -> object.Section {
+  for part in parts {
+    for section in part.sections {
+      if section.name == name { return section }
+    }
+  }
+  object.Section(name: "<missing>", kind: 0, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+}
+
+pure part_named(parts: List[linker.Part], name: Str) -> linker.Part {
+  for part in parts {
+    for section in part.sections {
+      if section.name == name { return part }
+    }
+  }
+  linker.Part(sections: [], symbols: [], relocations: [])
+}
+
+test relr_packs_aligned_relative_relocations_and_leaves_rela_dyn_out {
+  let machine = request.Amd64
+  let object = pointer_object(machine, R_X86_64_64, [0, 8], 8)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, packed_request(request.PackRelr), [], {})?
+  assert section_named(built, ".relr.dyn").name == ".relr.dyn"
+  assert section_named(built, ".relr.dyn").size == 16
+  assert section_named(built, ".relr.dyn").data.slice(8) == bytes.from_ints([3, 0, 0, 0, 0, 0, 0, 0])?
+  assert section_named(built, ".rela.dyn").name == "<missing>"
+  let relr = part_named(built, ".relr.dyn")
+  assert relr.relocations[0].len() == 1
+  assert relr.relocations[0][0].offset == 0
+  assert relr.relocations[0][0].addend == 0
+}
+
+test relr_leaves_an_unaligned_relative_relocation_in_rela_dyn {
+  let machine = request.Amd64
+  let object = pointer_object(machine, R_X86_64_64, [4], 8)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, packed_request(request.PackRelr), [], {})?
+  assert section_named(built, ".relr.dyn").name == ".relr.dyn"
+  assert section_named(built, ".relr.dyn").size == 0
+  assert section_named(built, ".rela.dyn").name == ".rela.dyn"
+  assert section_named(built, ".rela.dyn").size == 24
+}
+
+test android_packs_all_dynamic_relocations_as_aps2 {
+  let machine = request.Amd64
+  let object = pointer_object(machine, R_X86_64_64, [0, 8], 8)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, packed_request(request.PackAndroid), [], {})?
+  let rela = section_named(built, ".rela.dyn")
+  assert rela.kind == SHT_ANDROID_RELA
+  assert rela.align == 1
+  assert rela.entry_size == 0
+  assert rela.data.slice(0, length: 4) == b"APS2"
+  assert section_named(built, ".relr.dyn").name == "<missing>"
+}
+
+test android_with_relr_splits_relative_relocations_into_relr {
+  let machine = request.Amd64
+  let object = pointer_object(machine, R_X86_64_64, [0, 8], 8)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, packed_request(request.PackAndroidRelr), [], {})?
+  assert section_named(built, ".rela.dyn").kind == SHT_ANDROID_RELA
+  assert section_named(built, ".relr.dyn").size == 16
+  assert section_named(built, ".relr.dyn").kind == 19
 }

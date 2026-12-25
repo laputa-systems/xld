@@ -71,6 +71,22 @@ pure kind_option(kind: request.OutputKind) -> Str {
   }
 }
 
+# Whether the request asks for dynamic output: PIE and shared always, and a non-PIE executable when it names a shared
+# library, a linker script, the interpreter or a dynamic export. Everything else links statically.
+pure dynamic_output_kind(wanted: request.Request) -> Bool {
+  if wanted.output_kind is request.Pie or wanted.output_kind is request.Shared { return true }
+  if wanted.output_kind != request.Exec { return false }
+  if wanted.dynamic_linker != null or wanted.export_dynamic or !wanted.dynamic_list.is_empty() or wanted.dynamic_list_data { return true }
+  for input in wanted.inputs {
+    match input {
+      request.Library(_) => { return true }
+      request.Script(_) => { return true }
+      else => ()
+    }
+  }
+  false
+}
+
 ## Refuses, by name, an option the request carries that no stage honors yet. An accepted option that does nothing is a defect.
 ## The unit that implements a field deletes its line.
 export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failure.LinkError] {
@@ -79,7 +95,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   let static_pie = wanted.output_kind == request.StaticPie
   # What only a dynamic output has: a static PIE has no dynamic symbols, so no hash table either.
   let dynamic = elsewhere and !static_pie
-  let dynamic_output = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared or wanted.output_kind is request.Exec
+  let dynamic_output = dynamic_output_kind(wanted)
   let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
     Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
@@ -105,13 +121,10 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: static_pie and wanted.z_relro == false, option: "-z norelro"),
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
-    Refusal(asked: wanted.pack_dyn_relocs != request.PackNone, option: "--pack-dyn-relocs"),
-    Refusal(asked: wanted.use_android_relr_tags, option: "--use-android-relr-tags"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
     Refusal(asked: wanted.image_base != null, option: "--image-base"),
     Refusal(asked: wanted.physical_image_base != null, option: "--physical-image-base"),
     Refusal(asked: wanted.ttext_segment != null, option: "--Ttext-segment"),
-    Refusal(asked: !wanted.section_start.is_empty(), option: "--section-start"),
     Refusal(asked: !wanted.section_align.is_empty(), option: "--section-align"),
     Refusal(asked: !wanted.section_order.is_empty(), option: "--section-order"),
     Refusal(asked: !wanted.discard_sections.is_empty(), option: "--discard-section"),
@@ -287,7 +300,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
   var resolution = {...resolved, slots: dynamic_slots, imports: imports, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized, relax: effective.relax}
   let bind_now = effective.z_now ?? false
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping)?
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, effective.section_start)?
   if segs.has_rwx(layout.segments) {
     let warn_rwx = effective.warn_rwx_segments ?? true
     let message = f"{effective.output} has a LOAD segment with RWX permissions"

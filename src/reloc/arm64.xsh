@@ -46,6 +46,8 @@ const R_AARCH64_LDST128_ABS_LO12_NC = 299
 const R_AARCH64_GOT_LD_PREL19 = 309
 const R_AARCH64_ADR_GOT_PAGE = 311
 const R_AARCH64_LD64_GOT_LO12_NC = 312
+const R_AARCH64_PLT32 = 314
+const R_AARCH64_GOTPCREL32 = 315
 const R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21 = 541
 const R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC = 542
 const R_AARCH64_TLSLE_MOVW_TPREL_G2 = 544
@@ -100,7 +102,7 @@ const FOUR_BYTE_TYPES = [
   R_AARCH64_LDST16_ABS_LO12_NC, R_AARCH64_LDST32_ABS_LO12_NC, R_AARCH64_LDST64_ABS_LO12_NC, R_AARCH64_LDST128_ABS_LO12_NC,
   R_AARCH64_MOVW_PREL_G0, R_AARCH64_MOVW_PREL_G0_NC, R_AARCH64_MOVW_PREL_G1, R_AARCH64_MOVW_PREL_G1_NC,
   R_AARCH64_MOVW_PREL_G2, R_AARCH64_MOVW_PREL_G2_NC, R_AARCH64_MOVW_PREL_G3,
-  R_AARCH64_GOT_LD_PREL19, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC,
+  R_AARCH64_GOT_LD_PREL19, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC, R_AARCH64_PLT32, R_AARCH64_GOTPCREL32,
   R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21, R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC,
   R_AARCH64_TLSLE_MOVW_TPREL_G2, R_AARCH64_TLSLE_MOVW_TPREL_G1, R_AARCH64_TLSLE_MOVW_TPREL_G1_NC,
   R_AARCH64_TLSLE_MOVW_TPREL_G0, R_AARCH64_TLSLE_MOVW_TPREL_G0_NC,
@@ -134,13 +136,13 @@ export pure width(kind: Int) -> Int? {
 
 ## Whether a branch goes through the procedure linkage table when its target is not defined here.
 export pure call_through_plt(kind: Int) -> Bool {
-  kind == R_AARCH64_CALL26 or kind == R_AARCH64_JUMP26
+  kind == R_AARCH64_CALL26 or kind == R_AARCH64_JUMP26 or kind == R_AARCH64_PLT32
 }
 
 ## What S means for a relocation: the slot, for the three that go through the global offset table; the thread-pointer
 ## slot or offset for thread-local storage.
 export pure reference(kind: Int) -> relocation.Reference {
-  if kind in [R_AARCH64_GOT_LD_PREL19, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC] { return relocation.Slot }
+  if kind in [R_AARCH64_GOT_LD_PREL19, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC, R_AARCH64_GOTPCREL32] { return relocation.Slot }
   if kind in [R_AARCH64_TLSDESC_ADR_PAGE21, R_AARCH64_TLSDESC_LD64_LO12, R_AARCH64_TLSDESC_ADD_LO12] { return relocation.Descriptor }
   if kind in [R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21, R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC] { return relocation.TpSlot }
   if kind == R_AARCH64_TLS_DTPREL64 { return relocation.DtpOffset }
@@ -333,6 +335,10 @@ export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> R
   }
   if kind == R_AARCH64_PREL32 {
     if !fits(distance, -2147483648, 4294967296) { return Err(out_of_range(distance, -2147483648, 4294967296)) }
+    return packed(distance, 4)
+  }
+  if kind == R_AARCH64_PLT32 or kind == R_AARCH64_GOTPCREL32 {
+    if !fits(distance, -2147483648, 2147483648) { return Err(out_of_range(distance, -2147483648, 2147483648)) }
     return packed(distance, 4)
   }
   if kind == R_AARCH64_ABS16 {

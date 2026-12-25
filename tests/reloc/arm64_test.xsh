@@ -141,3 +141,11 @@ test data_fields_write_the_low_bytes {
   assert patched(260, [0, 0, 0, 0, 0, 0, 0, 0], PLACE - 8, 0) == "f8ffffffffffffff"
   assert patched(262, [0, 0], PLACE - 32769, 0) == "out-of-range"
 }
+
+test relative_vtable_relocations_use_four_byte_fields {
+  assert arm64.width(314) == 4
+  assert arm64.width(315) == 4
+  assert arm64.reference(315) is relocation.Slot
+  assert patched(314, [0, 0, 0, 0], PLACE + 100, 0) == "64000000"
+  assert patched(315, [0, 0, 0, 0], PLACE + 8, -4) == "04000000"
+}
