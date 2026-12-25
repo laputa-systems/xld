@@ -28,8 +28,10 @@ const R_AARCH64_ADD_ABS_LO12_NC = 277
 const R_AARCH64_LDST8_ABS_LO12_NC = 278
 const R_AARCH64_TSTBR14 = 279
 const R_AARCH64_CONDBR19 = 280
-const R_AARCH64_JUMP26 = 282
-const R_AARCH64_CALL26 = 283
+## The relative branch without link.
+export const R_AARCH64_JUMP26 = 282
+## The relative branch with link.
+export const R_AARCH64_CALL26 = 283
 const R_AARCH64_LDST16_ABS_LO12_NC = 284
 const R_AARCH64_LDST32_ABS_LO12_NC = 285
 const R_AARCH64_LDST64_ABS_LO12_NC = 286
@@ -297,6 +299,25 @@ export pure relax_got_pair(adrp: Bytes, ldr: Bytes, target: Int, place: Int) -> 
   let add = 2432696320.word_or(register.word_shl(5)).word_or(register).word_or(target.word_and(4095).word_shl(10))
   let low = instruction_word(add)?
   Ok(bytes.concat([high, low]))
+}
+
+## Whether a relocation is a direct branch that a range extension thunk can replace.
+export pure branch(kind: Int) -> Bool {
+  kind == R_AARCH64_CALL26 or kind == R_AARCH64_JUMP26
+}
+
+## The 12-byte stub that branches from an entry at place to target: adrp x16; add x16, x16, lo; br x16.
+export pure thunk_entry(target: Int, place: Int) -> Result[Bytes, relocation.EncodeError] {
+  let operands = relocation.Operands(symbol: target, addend: 0, place: place)
+  match encode(R_AARCH64_ADR_PREL_PG_HI21, bytes.from_ints([16, 0, 0, 144]) ?? b"", operands) {
+    Ok(adrp) => {
+      match encode(R_AARCH64_ADD_ABS_LO12_NC, bytes.from_ints([16, 2, 0, 145]) ?? b"", operands) {
+        Ok(add) => Ok(bytes.concat([adrp, add, bytes.from_ints([0, 2, 31, 214]) ?? b""]))
+        Err(problem) => Err(problem)
+      }
+    }
+    Err(problem) => Err(problem)
+  }
 }
 
 ## Computes the patched field. before holds the field's width(kind) bytes from the input section.
