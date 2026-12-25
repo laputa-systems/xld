@@ -14,6 +14,8 @@ use src.reloc.tls as sequence
 use src.reloc.tombstone
 use src.resolve.symbols
 
+type Ordered = {slot: Int, entry: object.Relocation}
+
 pure field_width(machine: request.Machine, kind: Int) -> Int? {
   match machine {
     request.Amd64 => amd64.width(kind)
@@ -136,4 +138,31 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
     cursor = entry.offset + width
   }
   Ok(bytes.concat(parts + [section.data.slice(cursor)]))
+}
+
+## The relocation type each input relocation is emitted with under --emit-relocs: a rewritten instruction sequence is
+## described by the types of the instructions written there, or R_*_NONE when no relocation describes one.
+export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int) -> Result[List[Int], failure.LinkError] {
+  let unit = resolution.objects[object_index]
+  let section = unit.sections[section_index]
+  let entries = unit.relocations[section_index]
+  var kinds = [entry.kind for entry in entries]
+  var ordered: List[Ordered] = []
+  for slot, entry in entries { ordered += [Ordered(slot: slot, entry: entry)] }
+  let sorted = ordered |> sort-by { |item| item.entry.offset }
+  let mapped = [item.entry for item in sorted]
+  var position = 0
+  while position < sorted.len() {
+    let entry = sorted[position].entry
+    if sequence.rewrites(unit.machine, section.data, entry) {
+      let patch = rewritten(resolution, layout, object_index, section_index, mapped, position)?
+      let replacements = sequence.emitted_kinds(unit.machine, mapped, position, patch.absorbed)
+      if position + 1 + patch.absorbed > sorted.len() { return Err(failure.malformed(unit.name, f"a relocation sequence in {section.name} lies outside the section")) }
+      for offset, kind in replacements { kinds[sorted[position + offset].slot] = kind }
+      position += 1 + patch.absorbed
+      continue
+    }
+    position += 1
+  }
+  Ok(kinds)
 }
