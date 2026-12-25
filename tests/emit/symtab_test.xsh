@@ -1,0 +1,159 @@
+use src.contracts.abi
+use src.contracts.object
+use src.contracts.plan
+use src.contracts.request
+use src.emit.sections
+use src.emit.strtab
+use src.emit.symbols
+
+const NO_DATA = b""
+
+pure section(name: Str, kind: Int, size: Int) -> object.Section {
+  object.Section(name: name, kind: kind, flags: abi.SHF_ALLOC, align: 1, entry_size: 0, size: size, link: 0, info: 0, data: NO_DATA)
+}
+
+pure symbol(name: Str, bind: Int, kind: Int, visibility: Int, place: object.Place, value: Int) -> object.Symbol {
+  object.Symbol(name: name, value: value, size: 4, bind: bind, kind: kind, visibility: visibility, place: place)
+}
+
+pure unit(name: Str, symbols: List[object.Symbol], first_global: Int) -> object.Object {
+  object.Object(
+    name: name,
+    machine: request.Amd64,
+    sections: [section("", abi.SHT_NULL, 0), section(".text", abi.SHT_PROGBITS, 16), section(".data", abi.SHT_PROGBITS, 16)],
+    symbols: symbols,
+    first_global: first_global,
+    relocations: [[], [], []],
+  )
+}
+
+pure null_symbol() -> object.Symbol {
+  symbol("", abi.STB_LOCAL, 0, 0, object.Undefined, 0)
+}
+
+# Two objects, each with .text at 4096 + 16 * object and .data at 8192 + 16 * object, in chunks .text and .data.
+pure fixture() -> plan.Resolution {
+  let first = unit("a.o", [
+    null_symbol(),
+    symbol("a.c", abi.STB_LOCAL, 4, 0, object.Absolute, 0),
+    symbol("", abi.STB_LOCAL, abi.STT_SECTION, 0, object.InSection(1), 0),
+    symbol(".Lskipped", abi.STB_LOCAL, 0, 0, object.InSection(1), 2),
+    symbol("helper", abi.STB_LOCAL, 2, 0, object.InSection(1), 4),
+    symbol("main", abi.STB_GLOBAL, 2, 0, object.InSection(1), 0),
+    symbol("shared", abi.STB_WEAK, 1, 0, object.InSection(2), 0),
+    symbol("internal_only", abi.STB_GLOBAL, 1, 2, object.InSection(2), 8),
+    symbol("missing", abi.STB_WEAK, 0, 0, object.Undefined, 0),
+    symbol("required", abi.STB_GLOBAL, 0, 0, object.Undefined, 0),
+  ], 5)
+  let second = unit("b.o", [
+    null_symbol(),
+    symbol("helper", abi.STB_LOCAL, 2, 0, object.InSection(1), 4),
+    symbol("shared", abi.STB_GLOBAL, 1, 0, object.InSection(2), 0),
+    symbol("missing", abi.STB_WEAK, 0, 0, object.Undefined, 0),
+    symbol("required", abi.STB_GLOBAL, 2, 0, object.InSection(1), 8),
+  ], 2)
+  plan.Resolution(objects: [first, second], sites: {
+    main: plan.Site(object: 0, symbol: 5),
+    shared: plan.Site(object: 1, symbol: 2),
+    internal_only: plan.Site(object: 0, symbol: 7),
+    required: plan.Site(object: 1, symbol: 4),
+  })
+}
+
+pure layout_of() -> plan.Layout {
+  plan.Layout(
+    chunks: [
+      plan.Chunk(name: ".text", kind: abi.SHT_PROGBITS, flags: 6, align: 4, address: 4096, offset: 4096, size: 32, pieces: [plan.Piece(object: 0, section: 1, offset: 0), plan.Piece(object: 1, section: 1, offset: 16)]),
+      plan.Chunk(name: ".data", kind: abi.SHT_PROGBITS, flags: 3, align: 8, address: 8192, offset: 8192, size: 32, pieces: [plan.Piece(object: 0, section: 2, offset: 0), plan.Piece(object: 1, section: 2, offset: 16)]),
+    ],
+    segments: [],
+    addresses: [[null, 4096, 8192], [null, 4112, 8208]],
+    file_size: 8224,
+  )
+}
+
+pure word(table: Bytes, index: Int, at: Int, width: Int) -> Int {
+  bytes.unpack_le(table, width: width, offset: index * 24 + at) ?? -1
+}
+
+pure header_word(table: Bytes, index: Int, at: Int, width: Int) -> Int {
+  bytes.unpack_le(table, width: width, offset: index * 64 + at) ?? -1
+}
+
+pure name_at(strings: Bytes, offset: Int) -> Str {
+  let end = strings.find(b"\0", start: offset) ?? offset
+  strings[offset..end].utf8() ?? "?"
+}
+
+test string_table_shares_whole_strings_only {
+  let table = strtab.build(["main", "", "mainly", "main"])
+  assert table.data == b"\0main\0mainly\0"
+  assert strtab.offset(table, "main") == 1
+  assert strtab.offset(table, "mainly") == 6
+  assert strtab.offset(table, "") == 0
+}
+
+test symbol_table_orders_locals_then_globals_with_final_addresses {
+  let tables = symbols.build(fixture(), layout_of())?
+  let table = tables.symtab
+  let names = [name_at(tables.strtab, word(table, index, 0, 4)) for index in range(table.len() / 24)]
+  # The hidden global is written local, after the object's own locals.
+  assert names == ["", "a.c", "helper", "internal_only", "helper", "main", "missing", "shared", "required"], names.join(",")
+  assert tables.first_global == 5
+  assert word(table, 0, 0, 8) == 0
+  assert word(table, 1, 6, 2) == abi.SHN_ABS
+  assert word(table, 2, 8, 8) == 4100
+  assert word(table, 2, 6, 2) == 1
+  assert word(table, 3, 8, 8) == 8200
+  assert word(table, 3, 4, 1) == 1
+  assert word(table, 4, 8, 8) == 4116
+  assert word(table, 5, 8, 8) == 4096
+  assert word(table, 5, 4, 1) == 18
+  assert word(table, 6, 6, 2) == 0
+  assert word(table, 6, 4, 1) == 32
+  assert word(table, 7, 6, 2) == 2
+  assert word(table, 7, 8, 8) == 8208
+  assert word(table, 8, 8, 8) == 4120
+}
+
+test section_header_table_names_every_chunk_and_the_tables {
+  let tables = sections.Tables(symtab: b"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", strtab: b"\0", first_global: 1)
+  let tail = sections.tail(layout_of(), tables, 8222)?
+  assert tail.count == 6
+  assert tail.names_index == 5
+  assert tail.table_offset % 8 == 0
+  let base = tail.table_offset - 8222
+  assert tail.data.len() == base + 6 * 64
+  let table = tail.data[base..]
+  assert header_word(table, 0, 4, 4) == abi.SHT_NULL
+  assert header_word(table, 1, 4, 4) == abi.SHT_PROGBITS
+  assert header_word(table, 1, 16, 8) == 4096
+  assert header_word(table, 2, 8, 8) == 3
+  assert header_word(table, 3, 4, 4) == abi.SHT_SYMTAB
+  assert header_word(table, 3, 40, 4) == 4
+  assert header_word(table, 3, 44, 4) == 1
+  assert header_word(table, 3, 56, 8) == 24
+  assert header_word(table, 4, 4, 4) == abi.SHT_STRTAB
+  assert header_word(table, 5, 4, 4) == abi.SHT_STRTAB
+  assert header_word(table, 3, 24, 8) == 8224
+  assert header_word(table, 4, 24, 8) == 8248
+  assert header_word(table, 5, 24, 8) == 8249
+}
+
+test stripping_leaves_only_the_name_table {
+  let tail = sections.tail(layout_of(), null, 8222)?
+  assert tail.count == 4
+  assert tail.names_index == 3
+}
+
+test too_many_output_sections_are_refused_by_name {
+  let chunk = plan.Chunk(name: ".x", kind: abi.SHT_PROGBITS, flags: 2, align: 1, address: 0, offset: 0, size: 0, pieces: [])
+  let many = plan.Layout(chunks: [chunk for _ in range(65280)], segments: [], addresses: [], file_size: 0)
+  match sections.tail(many, null, 0) {
+    Ok(_) => assert false, "accepted 65282 sections"
+    Err(problem) => assert problem.message.starts_with("unsupported:"), problem.message
+  }
+  let fits = plan.Layout(chunks: [chunk for _ in range(65277)], segments: [], addresses: [], file_size: 0)
+  let tail = sections.tail(fits, null, 0)?
+  assert tail.count == 65279
+}

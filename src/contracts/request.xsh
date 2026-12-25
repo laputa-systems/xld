@@ -21,5 +21,6 @@ export type Request = {
   inputs: List[Input],
   output: Str = "a.out",
   entry: Str = "_start",
+  strip_all: Bool = false,
   limits: Limits,
 }
