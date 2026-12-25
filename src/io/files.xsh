@@ -11,7 +11,14 @@ export proc load(wanted: request.Request) -> Result[List[Loaded], failure.LinkEr
   var loaded: List[Loaded] = []
   var total = 0
   for input in wanted.inputs {
-    let name = match input { request.File(path) => path }
+    let name = match input {
+      request.File(path) => path
+      request.Library(library) => { return Err(failure.unsupported(f"-l{library}")) }
+      request.Script(script) => { return Err(failure.unsupported(f"--script {script}")) }
+      request.State(request.WholeArchive(true)) => { return Err(failure.unsupported("--whole-archive")) }
+      request.State(request.StartLib) => { return Err(failure.unsupported("--start-lib")) }
+      else => { continue }
+    }
     let data = match fp"{name}".read_bytes() {
       Ok(contents) => contents
       Err(error) => { return Err(failure.LinkError.Io(path: name, message: f"cannot open {name}: {error.message}")) }
