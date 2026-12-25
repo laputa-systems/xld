@@ -299,7 +299,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
-  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll, rules)? } else { [] }
+  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll or effective.oformat_binary, rules, effective.oformat_binary)? } else { [] }
   let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }
   let dependency_lines = if effective.print_dependencies { report_dependencies.lines(resolution) } else { [] }
   let dependency_file_lines = if effective.dependency_file != null { report_dependencies.dependency_file(effective.output, loaded.opened) } else { [] }

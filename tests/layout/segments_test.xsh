@@ -6,6 +6,7 @@ use src.contracts.request
 use src.emit.image
 use src.layout.arrange
 use src.layout.segments
+use src.report.mapfile
 
 const LIMITS = request.Limits()
 const BASE = 2097152
@@ -371,6 +372,19 @@ test oformat_binary_writes_only_loaded_contents_without_headers {
   let normal = arrange.arrange(res, request.Amd64, LIMITS)?
   let elf = image.image(res, normal, request.Amd64, BASE, true)?
   assert elf.starts_with(b"\x7fELF")
+}
+
+test a_binary_map_lists_only_the_raw_contents {
+  let unit_sections = [text_section(".text", b"\x90\x91\x92\x93\x94\x95\x96\x97")]
+  let res = resolution(unit_sections)
+  let layout = arrange.arrange(res, request.Amd64, LIMITS, request.Static, false, segments.Options(binary: true))?
+  let mapped = mapfile.lines(res, layout, true, binary: true)?
+  let text = mapped.join("\n")
+  assert text.find("EHDR") == null
+  assert text.find("PHDR") == null
+  assert text.find("SHDR") == null
+  assert text.find(".shstrtab") == null
+  assert text.find(".text") != null
 }
 
 test rwx_detection_ignores_empty_segments {
