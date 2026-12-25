@@ -76,6 +76,8 @@ donor/entry	x86_64	native
 donor/error-execstack	aarch64	native
 donor/error-execstack	x86_64	native
 donor/exception-multiple-ehframe	aarch64	native
+donor/execstack	aarch64	native
+donor/execute-only	aarch64	native
 donor/gc-sections-start-stop	aarch64	native
 donor/gdb-index-compress-output	aarch64	native
 donor/gdb-index-compress-output	x86_64	native
@@ -125,6 +127,8 @@ donor/icf-symtab	x86_64	native
 donor/issue646	aarch64	native
 donor/large-alignment	aarch64	native
 donor/large-alignment-dso	aarch64	native
+donor/large-max-page-size	aarch64	native
+donor/large-max-page-size-strip	aarch64	native
 donor/large-text	aarch64	native
 donor/large-text	x86_64	native
 donor/library	aarch64	native
@@ -166,6 +170,7 @@ donor/noinhibit-exec	aarch64	native
 donor/noinhibit-exec	x86_64	native
 donor/nostdlib	aarch64	native
 donor/nostdlib	x86_64	native
+donor/omagic	aarch64	native
 donor/pie	aarch64	native
 donor/pie	x86_64	native
 donor/pltgot	aarch64	native
@@ -212,6 +217,7 @@ donor/response-file-quoting	aarch64	native
 donor/response-file-quoting	x86_64	native
 donor/retain-symbols-file	aarch64	native
 donor/retain-symbols-file	x86_64	native
+donor/rosegment	aarch64	native
 donor/rpath	aarch64	native
 donor/rpath	x86_64	native
 donor/separate-debug-file	aarch64	native
@@ -224,6 +230,7 @@ donor/soname	aarch64	native
 donor/soname	x86_64	native
 donor/sort-debug-info-merged-str	aarch64	native
 donor/sort-debug-info-merged-str	x86_64	native
+donor/spare-program-headers	aarch64	native
 donor/start-lib	aarch64	native
 donor/start-lib	x86_64	native
 donor/static-archive	aarch64	native
@@ -282,6 +289,7 @@ donor/visibility	aarch64	native
 donor/visibility	x86_64	native
 donor/warn-once	aarch64	native
 donor/warn-once	x86_64	native
+donor/warn-rwx-segments	aarch64	native
 donor/warn-unresolved-symbols	aarch64	native
 donor/warn-unresolved-symbols	x86_64	native
 donor/weak-export-dso	aarch64	native
@@ -298,10 +306,12 @@ donor/whole-archive	aarch64	native
 donor/whole-archive	x86_64	native
 donor/wrap	aarch64	native
 donor/wrap	x86_64	native
+donor/z-max-page-size	aarch64	native
 donor/z-now	aarch64	native
 donor/z-now	x86_64	native
 donor/z-sectionheader	aarch64	native
 donor/z-sectionheader	x86_64	native
+donor/z-stack-size	aarch64	native
 donor/zero-to-bss	aarch64	native
 donor/zero-to-bss	x86_64	native
 ladder/01-exit	aarch64	native
