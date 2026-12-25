@@ -8,5 +8,7 @@ export error EncodeError = OutOfRange(message: Str) | Misaligned(message: Str)
 
 ## What the operand S of a relocation stands for. Address is the symbol's address. Slot is the address of the symbol's
 ## global offset table slot. GotBase is the table's address, whatever the symbol. GotOffset is the symbol's address
-## minus the table's.
-export enum Reference { Address, Slot, GotBase, GotOffset }
+## minus the table's. TpOffset is the symbol's address minus the thread pointer that the output's PT_TLS segment implies,
+## and DtpOffset its address minus the start of that segment. TpSlot is the address of the symbol's thread-pointer slot,
+## which holds the TpOffset the way a Slot holds an address.
+export enum Reference { Address, Slot, GotBase, GotOffset, TpOffset, DtpOffset, TpSlot }

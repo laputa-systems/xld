@@ -14,7 +14,9 @@ use src.linker.ehframe
 const IMAGE_BASE = 2097152
 const HEADER_SIZE = 64
 const PROGRAM_HEADER_SIZE = 56
-const MERGED_NAMES = [".text", ".rodata", ".data", ".bss"]
+const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss"]
+# The section flags that an output section takes from its inputs.
+const CHUNK_FLAGS = 1031
 const DROPPED_NAMES = [".note.GNU-stack"]
 const SHT_LLVM_ADDRSIG = 1879002115
 const NOT_LOADED = 4
@@ -41,13 +43,29 @@ pure output_name(name: Str, kind: Int) -> Str {
   name
 }
 
+pure is_tls(flags: Int) -> Bool {
+  flags.word_and(abi.SHF_TLS) != 0
+}
+
+# The zero-filled part of the thread-local template. It has addresses in the template but takes none of the address space.
+pure is_tbss(kind: Int, flags: Int) -> Bool {
+  is_tls(flags) and kind == abi.SHT_NOBITS
+}
+
 # Sections with equal rank share a segment. The order is read-only, code, data, zero-filled data, and last the sections
-# that are in the file but not in memory.
+# that are in the file but not in memory. Thread-local sections are data: .tdata and .tbss lead the data segment, and
+# .tbss is not zero-filled memory.
 pure rank(kind: Int, flags: Int) -> Int {
   if flags.word_and(abi.SHF_ALLOC) == 0 { return NOT_LOADED }
   if flags.word_and(abi.SHF_EXECINSTR) != 0 { return 1 }
   if flags.word_and(abi.SHF_WRITE) == 0 { return 0 }
-  if kind == abi.SHT_NOBITS { 3 } else { 2 }
+  if kind == abi.SHT_NOBITS and !is_tls(flags) { 3 } else { 2 }
+}
+
+# The order of output sections: by rank, and within the data rank .tdata, then .tbss, then the rest.
+pure order(kind: Int, flags: Int) -> Int {
+  let sub_order = if !is_tls(flags) { 2 } else if kind == abi.SHT_NOBITS { 1 } else { 0 }
+  rank(kind, flags) * 4 + sub_order
 }
 
 # The tables the linker adds to a position-independent output: dynamic relocations and the dynamic section.
@@ -65,19 +83,24 @@ pure admitted(unit: object.Object, section: object.Section) -> Result[Bool, fail
     if section.kind != abi.SHT_PROGBITS or section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind} that is not loaded")) }
     return Ok(true)
   }
-  if section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: thread-local section {section.name}")) }
   if section.flags.word_and(abi.SHF_WRITE) != 0 and section.flags.word_and(abi.SHF_EXECINSTR) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} that is writable and executable")) }
   if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and !linker_table(unit, section) and initfini.output_name(section.name, section.kind) == null and section.name != ".eh_frame" { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind}")) }
   Ok(true)
 }
 
+# Whether a writable section is read-only once the program is relocated. Thread-local ones are: they are only a template.
+pure in_region(chunk: plan.Chunk) -> Bool {
+  is_tls(chunk.flags) or relro.covers(chunk.name)
+}
+
 # Within a rank, a position-independent output puts the dynamic relocations first and the RELRO region before other data.
+# Thread-local sections stay together at the start of the data either way.
 pure sort_key(chunk: plan.Chunk, pie: Bool) -> Int {
   let section_rank = rank(chunk.kind, chunk.flags)
-  if !pie { return section_rank * 16 }
+  if !pie or section_rank == 1 or section_rank == 3 { return section_rank * 16 + order(chunk.kind, chunk.flags) % 4 }
   if section_rank == 0 { return relro.leading(chunk.name) }
-  if section_rank == 2 { return section_rank * 16 + relro.order(chunk.name) }
-  section_rank * 16
+  if section_rank == 2 and !is_tls(chunk.flags) { return section_rank * 16 + 2 + relro.order(chunk.name) }
+  section_rank * 16 + order(chunk.kind, chunk.flags) % 4
 }
 
 pure gather(objects: List[object.Object], pie: Bool) -> Result[List[plan.Chunk], failure.LinkError] {
@@ -96,7 +119,7 @@ pure gather(objects: List[object.Object], pie: Bool) -> Result[List[plan.Chunk],
       }
       let at = known.get(key) ?? 0
       let offset = align_up(chunks[at].size, section.align)
-      chunks[at].flags = chunks[at].flags.word_or(section.flags.word_and(7))
+      chunks[at].flags = chunks[at].flags.word_or(section.flags.word_and(CHUNK_FLAGS))
       chunks[at].align = if section.align > chunks[at].align { section.align } else { chunks[at].align }
       chunks[at].size = offset + section.size
       chunks[at].pieces += [plan.Piece(object: object_index, section: section_index, offset: offset)]
@@ -113,24 +136,47 @@ pure segment_flags(section_rank: Int) -> Int {
   abi.PF_R + abi.PF_W
 }
 
-## Lays out an output. Segments with different permissions never share a page. A position-independent output has base
-## address 0, and its RELRO region (see src/layout/relro.xsh) comes first among the writable sections and ends on a page boundary.
+# The PT_TLS segment: from the first thread-local chunk through the last. .tdata is its file contents, .tbss its tail.
+pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment {
+  let members = [chunk for chunk in chunks if is_tls(chunk.flags)]
+  let first = members[0]
+  var end = first.address
+  var contents = 0
+  var align = 1
+  for chunk in members {
+    if chunk.address + chunk.size > end { end = chunk.address + chunk.size }
+    if !is_tbss(chunk.kind, chunk.flags) { contents = chunk.address + chunk.size - first.address }
+    if chunk.align > align { align = chunk.align }
+  }
+  plan.Segment(kind: abi.PT_TLS, flags: abi.PF_R, offset: first.offset, address: first.address, file_size: contents, memory_size: end - first.address, align: align)
+}
+
+## Lays out an output. Segments with different permissions never share a page. Thread-local sections form a PT_TLS segment
+## inside the data segment. A position-independent output has base address 0, and its RELRO region (see
+## src/layout/relro.xsh) comes first among the writable sections and ends on a page boundary.
 export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind = request.Static) -> Result[plan.Layout, failure.LinkError] {
   let page = page_size(machine)
   let pie = relro.position_independent(kind)
   let base = if pie { 0 } else { IMAGE_BASE }
   var chunks = gather(resolution.objects, pie)?
   var ranks: List[Int] = [0]
-  for chunk in chunks {
+  var template_align = 0
+  var first_thread_local = -1
+  for index, chunk in chunks {
     if rank(chunk.kind, chunk.flags) == NOT_LOADED { continue }
     let group = if rank(chunk.kind, chunk.flags) == 3 { 2 } else { rank(chunk.kind, chunk.flags) }
     if group not in ranks { ranks += [group] }
+    if !is_tls(chunk.flags) { continue }
+    if first_thread_local < 0 { first_thread_local = index }
+    if chunk.align > template_align { template_align = chunk.align }
   }
+  # The template starts at its own alignment, so that each thread's copy can be aligned the same way.
+  if first_thread_local >= 0 { chunks[first_thread_local].align = template_align }
   let table = chunks |> where .name == ehframe.HEADER_NAME
   let has_dynamic = pie and (chunks |> any { |chunk| chunk.name == ".dynamic" })
-  let has_relro = pie and (chunks |> any { |chunk| rank(chunk.kind, chunk.flags) == 2 and relro.covers(chunk.name) })
+  let has_relro = pie and (chunks |> any { |chunk| rank(chunk.kind, chunk.flags) == 2 and in_region(chunk) and !is_tbss(chunk.kind, chunk.flags) })
   let dynamic_segments = (if pie { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 })
-  let extra = (if table.is_empty() { 1 } else { 2 }) + dynamic_segments
+  let extra = (if table.is_empty() { 1 } else { 2 }) + (if first_thread_local >= 0 { 1 } else { 0 }) + dynamic_segments
   let segment_count = ranks.len() + extra + notes.segments(chunks).len()
   let headers = HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count
   var segments: List[plan.Segment] = [plan.Segment(kind: abi.PT_LOAD, flags: abi.PF_R, offset: 0, address: base, file_size: headers, memory_size: headers, align: page)]
@@ -163,7 +209,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       address = align_up(address, page) + offset % page
       segments += [plan.Segment(kind: abi.PT_LOAD, flags: segment_flags(group), offset: offset, address: address, file_size: 0, memory_size: 0, align: page)]
     }
-    let in_relro = pie and own_rank == 2 and relro.covers(chunk.name)
+    let in_relro = pie and own_rank == 2 and in_region(chunk)
     if relro_start != null and relro_end == null and !in_relro {
       # The first section after the region starts on a new page, so the pages of the region can be protected alone.
       let end = align_up(address, page)
@@ -172,16 +218,18 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       relro_end = end
     }
     let start = align_up(address, chunk.align)
-    if own_rank != 3 { offset += start - address }
-    if in_relro and relro_start == null {
+    let beyond = is_tbss(chunk.kind, chunk.flags)
+    if own_rank != 3 and !beyond { offset += start - address }
+    if in_relro and relro_start == null and !beyond {
       relro_start = start
       relro_offset = offset
     }
-    address = start + chunk.size
+    # The section after .tbss starts where .tdata ended: only the template, not the address space, has room for .tbss.
+    if !beyond { address = start + chunk.size }
     chunks[index].address = start
     chunks[index].offset = offset
     for piece in chunk.pieces { addresses[piece.object][piece.section] = start + piece.offset }
-    if own_rank != 3 { offset += chunk.size }
+    if own_rank != 3 and !beyond { offset += chunk.size }
     if offset > limits.output_bytes { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes")) }
     let last = segments.len() - 1
     segments[last].file_size = offset - segments[last].offset
@@ -202,6 +250,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   if !dynamic.is_empty() and pie {
     segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: abi.PF_R + abi.PF_W, offset: dynamic[0].offset, address: dynamic[0].address, file_size: dynamic[0].size, memory_size: dynamic[0].size, align: 8)]
   }
+  if first_thread_local >= 0 { segments += [template_segment(chunks)] }
   segments += notes.segments(chunks)
   if !table.is_empty() {
     let found = chunks |> where .name == ehframe.HEADER_NAME
@@ -235,7 +284,7 @@ pure image_edge(layout: plan.Layout, required: Int, contents: Bool) -> Int {
   let headers = image_start(layout)
   var edge = headers.address + headers.memory_size
   for chunk in layout.chunks {
-    if chunk.flags.word_and(abi.SHF_ALLOC) == 0 or chunk.flags.word_and(required) != required or (contents and chunk.kind == abi.SHT_NOBITS) { continue }
+    if chunk.flags.word_and(abi.SHF_ALLOC) == 0 or chunk.flags.word_and(required) != required or (contents and chunk.kind == abi.SHT_NOBITS) or is_tbss(chunk.kind, chunk.flags) { continue }
     if chunk.address + chunk.size > edge { edge = chunk.address + chunk.size }
   }
   edge
@@ -243,7 +292,7 @@ pure image_edge(layout: plan.Layout, required: Int, contents: Bool) -> Int {
 
 # The first zero-filled chunk's address; with none, where the contents end.
 pure bss_start(layout: plan.Layout) -> Int {
-  let zero = layout.chunks |> where .kind == abi.SHT_NOBITS
+  let zero = [chunk for chunk in layout.chunks if chunk.kind == abi.SHT_NOBITS and !is_tbss(chunk.kind, chunk.flags)]
   if zero.is_empty() { image_edge(layout, 0, true) } else { zero[0].address }
 }
 

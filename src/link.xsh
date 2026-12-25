@@ -6,6 +6,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.emit.digest
 use src.emit.image
+use src.emit.relocatable
 use src.io.entropy
 use src.io.files
 use src.io.inputs
@@ -57,8 +58,11 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   let static_pie = wanted.output_kind == request.StaticPie
   # What only a dynamic output has: a static PIE has no dynamic symbols, so no hash table either.
   let dynamic = elsewhere and !static_pie
+  let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
-    Refusal(asked: dynamic, option: kind_option(wanted.output_kind)),
+    Refusal(asked: dynamic and !relocated, option: kind_option(wanted.output_kind)),
+    Refusal(asked: relocated and wanted.strip != request.KeepAll, option: "-r with --strip-debug or --strip-all"),
+    Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
     Refusal(asked: wanted.dynamic_linker != null, option: "--dynamic-linker"),
     Refusal(asked: wanted.soname != null, option: "--soname"),
     Refusal(asked: !wanted.rpaths.is_empty(), option: "--rpath"),
@@ -182,6 +186,9 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var objects = selection.select(loaded, wanted.limits)?
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(wanted, objects)?
+  if wanted.output_kind == request.Relocatable {
+    return Ok(Built(image: relocatable.combine(objects, machine, wanted.limits)?, removed: []))
+  }
   objects = comdat.deduplicate(objects)
   if wanted.strip != request.KeepAll { objects = discard.strip_debug(objects) }
   var removed: List[Str] = []
@@ -216,9 +223,10 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
 
 ## Links and publishes the output. On failure the output path is untouched.
 export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
+  let mode = if wanted.output_kind == request.Relocatable { 0o644 } else { 0o755 }
   let built = build_report(wanted)?
   if wanted.gc_sections {
     if let target = wanted.print_gc_sections { report.gc_sections(target, built.removed)? }
   }
-  files.publish(wanted.output, built.image)
+  files.publish(wanted.output, built.image, mode)
 }
