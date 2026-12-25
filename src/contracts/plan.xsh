@@ -1,0 +1,21 @@
+##! The link between parsing and writing: which definition each reference uses, and where everything goes.
+
+use src.contracts.object
+
+## The symbol that defines a name: symbols[symbol] of objects[object].
+export type Site = {object: Int, symbol: Int}
+
+## The result of symbol resolution. sites maps each global name that is defined to its definition.
+export type Resolution = {objects: List[object.Object], sites: Map[Site]}
+
+## One input section at an offset inside its output section.
+export type Piece = {object: Int, section: Int, offset: Int}
+
+## One output section. NOBITS sections have a file offset but no file contents.
+export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int, offset: Int, size: Int, pieces: List[Piece]}
+
+## One program header.
+export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}
+
+## The complete layout. addresses[object][section] is null for a section that is not in memory.
+export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int}

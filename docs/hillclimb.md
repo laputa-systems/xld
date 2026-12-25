@@ -1,31 +1,63 @@
-# Evidence-driven hillclimb
+# Working on a unit
 
-## Workflow
+For a worker with one unit. Coordinators read `coordinating.md`.
 
-Coordinator owns contracts, pins, harness, admission manifest and ledger. Bootstrap uses buildlib tasks and xsht, shell only for bootstrap or external oracle scripts. Provide task commands (names are planned, not implemented): setup, check, pure, unit UNIT, next, score, ratchet, conformance, fuzz, bench, qualify TARGET/HOST, repro CASE. Reuse existing fleet worktree/orchestration; no new agent scheduler, heartbeat or merge queue. Use small commits with failing reference/negative controls before implementation. Unit tests must pass and regressions remain frozen; record dependency, path ownership, evidence, gate and host. States pending/active/blocked/landed/accepted; landed does not imply qualified. Store all evidence under disposable work roots and commit small public fixture manifests/results. Never overwrite an existing output until fully validated; ensure atomic replacement, cleanup on error and no symlink escape. Failed or unsupported link must not leave executable-looking artifacts.
+## The loop
 
-## Correctness contract
+1. `make brief UNIT=name` in your worktree prints the outcome, the files you may write, and the check that decides.
+2. Read `docs/architecture.md`, then the files the brief names. The donor's source is `.work/src/mold`: read how it does the thing before you write.
+3. Make the smallest change that turns something green. Run it, commit, repeat.
+4. `make unit UNIT=name` runs the native checks and the unit's own check. Done means it exits 0.
+5. `make ratchet` shows that no recorded case was lost.
+6. `git fetch origin && git merge origin/main`, solve conflicts by keeping both sides' behavior, repeat steps 4 and 5, `sh dev/scope.sh name`, and push your branch `hill/name`.
 
-Primary differential oracle mold 3.1.0 at locked SHA. Secondary independent lld and GNU ld (pin exact version/checksum during B0), ELF psABI and actual loader/runtime behavior decide disputed behavior. mold is not infallible; a known oracle bug gets minimized and separately documented. Port selected upstream tests with MIT/third-party notices; keep external reference commands independent of xld. Never choose an oracle after seeing a failing result. Compare exit status, semantic diagnostics, resolved symbols/visibility/version, relocation values, section/segment permissions and alignment, dynamic dependencies/interpreter, runtime stdout/exit/ABI/unwind and ELF structure; do not require mold's byte layout unless specified. Require xld byte-for-byte determinism across repeated runs, worker counts, input-identical hosts and hash seeds where profile promises it; preserve declared input ordering when semantic. Independently inspect using readelf/llvm-readobj, buildlib ELF inspector, and executable tests. Do not normalize away differing relocation values or hardening. Record raw and canonical hashes when toolchain legitimately adds metadata.
+## Commands
 
-Build test layers: pure checked field/range vectors; handcrafted and real assembler fixtures; generated small graphs of symbols/sections/relocations with independent simple reference; malformed byte fuzzing with shrinker; upstream test selection; compiler-driver replay; full consumer build and runtime. Fuzz input truncation, extended ELF counts, integer wrap, overlapping sections, cycles, archive name traversal, response recursion, duplicate/undefined symbols, incompatible targets, relocation overflow, malformed scripts and bad notes. Resource limits for input/output bytes, symbols, archive expansion, recursion, steps and work budget; explicit error on exhausted budget. Reject unadmitted relocation, script, flags, LTO bitcode, thin archive or dynamic feature (unless supported in manifest); no quiet skipping. For LTO, distinguish ordinary objects, fat LTO objects and IR-only input; no LTO claims until pinned compiler plugin contract is separately scoped and qualified. No plugin execution from untrusted input by default. Formal pilot: Lean/executable model for checked alignment/range and relocation patch arithmetic, with a small symbol resolution model; prove invariants where feasible, keep proof boundary explicit. Never claim whole-linker proof.
+| Command | Use |
+| --- | --- |
+| `.work/tools/xsht check src tests` | types, in a second |
+| `.work/tools/xsht test tests/PATH` | native tests |
+| `make cases ONLY="ladder/13-archive donor/whole-archive @pack-gc"` | named cases, or all of a pack |
+| `sh dev/lab.sh sh dev/lab/try.sh xld x86_64 tests/ladder/13-archive.sh` | one ladder rung, showing all output; `donor` in place of `xld` shows the right answer |
+| `sh dev/lab.sh sh` | a shell in the lab, with clang, llvm tools, `/opt/donor/mold`, `/opt/donor/tests`, `/opt/sysroot`; the repository is `/xld` |
+| `make score` | the whole score and what blocks the most cases |
 
-Security gates: hardened profile enforces no overlapping load mappings except valid documented boundary sharing, no W+X PT_LOAD, NX stack, correct RELRO/BIND_NOW for applicable dynamic links, static PIE no interpreter/dependencies, explicit sysroot/loader, no unexpected RPATH/RUNPATH, valid entry/segment ranges, safe publication, compatible GNU properties for CET/IBT and arm64 BTI/PAC where required and supported; test real loader behavior, don't just inspect flags. Keep generic GNU CLI compatibility separate from hardened fleet profile. No private data. Run adversarial test workload isolated and capped.
+After `make cases` or `make score`, each case's full output is under `.work/cases.tsv.d/` or `.work/score.tsv.d/`.
 
-## Admission and qualification
+## Reading a failure
 
-At B0 create machine-readable manifest: case ID, donor path/revision, feature, target/output kind, required host, tool/sysroot hashes, fixture hash, expectation and exact reason for excluded cases. Freeze per gate before implementation; scope additions versioned, no removing failures to inflate score. All required cases must pass (100%) for relevant static/dynamic gate, with zero unexpected failures; missing tool/host = unqualified, not pass. Fuzz smoke and longer bounded run record seeds/counts/timeouts; no known unexplained crash/hang or invalid accepted output. Independent validator must detect deliberately corrupted relocation, segment permissions, missing archive member and malformed ELF. Native amd64 and arm64 Linux runs for each target; macOS arm64 cross-link allowed but not native execution evidence. crabc and musl cells separate. Report emulated tests separately, not substituted for native gates. Per-gate results include revision, tool receipts, command exit codes, test counts and explicit omissions. A coverage number without denominator is invalid.
+- `xld: error: unsupported: X`: X is the next thing to build.
+- `malformed` on an object a compiler made: the reader is wrong, not the object.
+- The link passes and the program crashes: compare `llvm-readelf -aW` and `llvm-objdump -dr` of xld's output with the donor's for the same objects. The first section whose contents differ in kind is the lead.
+- `verify:` lines come from `dev/lab/verify.xsh`: the file breaks a rule of the format. Fix the output.
+- A donor script fails on a `grep`: run the command by hand with the donor and with xld, and compare.
 
-## Performance campaign
+## Rules
 
-Begin with C1 static correctness; H2 after C2 dynamic correctness. Earlier bounded feasibility experiments only on isolated primitives; don't tune an incorrect whole linker. Baseline mold 3.1.0 default and single-threaded, also lld and GNU ld for context. Measure identical input object closure, equivalent flags/output type/hardening/debug, same compiler-produced objects, same filesystem/cache policy, same CPU/thread limit, no concurrent worker contention. Record warm/cold separately; do not flush shared machine caches. Separate process startup, prepared XSH runtime/library steady-state, parsing, symbols, GC, layout, relocation and emission. Record wall time, CPU time, peak RSS, output bytes, input bytes/objects/relocations, faults/I/O, optional allocator metrics. Paired interleaved runs >=7, more near noise, median and p95 (label small sample quantile), raw samples and variance. Native isolated Linux amd64/arm64; macOS arm64 cross-link as separate host. No PGO before XSH Era 4.
+- Never edit `dev/`, `conformance/`, or an existing file in `tests/ladder/`. They are the judge. If the judge is wrong, stop and report the evidence.
+- No case names, file names of tests, or expected outputs in `src/`. No subprocess, no other linker, no built-in ELF inspection. `dev/purity.xsh` checks this.
+- An option, section type or relocation that is not implemented is refused by name with `failure.unsupported`. Silently ignoring one is the worst defect here.
+- The same inputs give the same bytes: no clock, randomness, path or map order in the output, unless the option asks for it.
+- Nothing in an input file is trusted: check every offset, count and index. A runtime error is a defect, also on garbage.
+- Files marked `+` in your brief are shared. Keep changes there small, put new code in new files, and leave files alone that another unit claims without a `+`.
+- Tests state behavior: inputs and the bytes or failure expected. Commit them with the code.
+- Code taken closely from the donor keeps its MIT notice at the top of the file.
+- Comments: `##` on exported items, and constraints from outside the code. No narration.
+- Commits: `type(scope): lowercase subject`, at most 72 characters, no final period. The body says why. No personal paths.
+- After three failed attempts at one problem, write down what you saw, take another part of the unit, and report it.
 
-Corpus: tiny hello/exit and multi-object C, Rust static PIE with unwind/TLS, large synthetic high-symbol/high-reloc/large archive with sparse selection, XSH runtime link, selected public fleet-sized C/Rust workload, ultimately Chromium-class workload if admitted; debug-heavy and stripped separately. Capture input objects once, same manifests for all linkers. Full build wall time secondary, not a substitute for linker-only comparison. Prevent faster score from dropped debug, GC semantics, hardening or output work. Measure per workload and geometric mean of ratios; no hiding catastrophic outliers.
+## XSH notes
 
-Targets (aspirational, not measurements): H1 initial executable baseline, then >=0.25x mold throughput, >=0.5x, >=0.8x, parity and stretch >1x. Throughput ratio = mold median seconds / xld median seconds; 0.8x means xld <=1.25x mold wall time. Initial fleet canary target >=0.8x geometric mean on representative warm static links, no representative link >2x mold wall time, peak RSS <=1.5x mold; tiny link startup and cold paths report separately with explicit acceptable thresholds before canary. Dynamic track same provisional thresholds, require proof before switch. Investigate any large regression even if aggregate passes. No perf-driven weakening of semantics. Ratchet only reproducible wins with full correctness suite and deterministic outputs. Benchmark crabc-hosted XSH against same sysroot/inputs with allocator comparison separately; do not attribute allocator wins to link algorithm.
+`.work/tools/xsht guide` is the language guide, and `.work/tools/xsht api` answers `module:bytes`, `method:Bytes.slice`, `method:Int.word_and`, `search:WORDS`. Look functions up; do not guess. What surprises people:
 
-Optimization order based on measured phase profile: avoid copies and boxed per-field overhead, indexed intern tables, batched parsing, bounded work-stealing/parallel maps with stable reduction, partitioned relocation/output writes, locality/arena lifetime and bulk byte primitives, then safe relaxations/ICF as admitted. Avoid global locks, process-global caches and unsafe aliasing. Incremental parsed-object cache optional only after correctness and cold baseline, keyed by content+format+engine version. Incremental full linking deferred until deterministic invalidation proven. Typed invocation may save spawn/argv cost but must compare same actual work.
-
-## Rollout
-
-Explicit feature flag on isolated buildlib tasks; dual-link same inputs, compare receipts and run tests. Use separate output dirs; failures surfaced, optional rescue mold is explicit and recorded, never hidden. Canary selected nonessential packages, then XSH runtime build, then disposable Laputa successor boot/rollback and crabc fixtures. Confirm reproducible release build, exact-green native suites, no new linker runtime dependency beyond qualified XSH and no ambient system linker calls. Tier 1 graduation only with owner approval, target matrix qualified, fleet workload closure and performance gate met, independent cold bootstrap/recovery, maintenance owner and rollback drill. Asterinas kernel/boot and dynamic production profiles each need additional gates. No system-wide ld symlink, PATH interception, package manager replacement or removing seed linker as part of this plan.
+- No hex literals. Decimal, or octal as `0o777`.
+- `match` arms go on separate lines. The catch-all is `else =>`. A match on a `Result` ends with `Err(_) =>`.
+- Variant names in patterns are qualified by module: `request.Amd64 =>`. Payloads are positional: `object.InSection(index)`. Test a variant with `place is object.Common`.
+- Loops: `for item in list`, `for index, item in list`, `for {key, value} in map`, `range(n)`.
+- Lists append with `+=`: `parts += [piece]`. Build bytes as a list of parts and join once with `bytes.concat`; repeated `+` on bytes is quadratic.
+- Records copy with changes: `{...section, size: 0}`. Record defaults must be literals.
+- `?` passes on an error only of the function's own error type. Library errors, for example from `bytes.unpack_le`, need a `match` that turns them into a `LinkError`; `src/elf/fields.xsh` does this for integers.
+- Bit operations are methods: `a.word_and(b)`, `word_or`, and what `xsht api search:word_` lists. `Int` is signed 64-bit.
+- `use src.elf.fields` binds `fields`. A module cannot have the name of a standard module (`elf`, `bytes`), nor a type the name of a built-in type.
+- `pure` functions have no effects; `proc` may. Effects live only in `src/io/`, `src/link.xsh` and `src/main.xsh`.
+- Never run `xsht fmt`.

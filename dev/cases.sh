@@ -1,0 +1,26 @@
+#!/bin/sh
+# Runs the named cases with xld on every machine this host can judge and fails unless all of them pass.
+# Usage: cases.sh ladder/13-archive donor/whole-archive @pack-gc ...   (@UNIT means the donor cases packs.tsv gives UNIT)
+set -eu
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT"
+[ "$#" -gt 0 ] || { echo "usage: cases.sh CASE..." >&2; exit 2; }
+mkdir -p .work/tmp
+: >.work/tmp/wanted
+for name in "$@"; do
+    case "$name" in
+        @*) awk -v want="${name#@}" -f dev/packs.awk conformance/packs.tsv conformance/cases.tsv ;;
+        *) echo "$name" ;;
+    esac
+done >.work/tmp/names
+[ -s .work/tmp/names ] || { echo "cases: nothing matches $*" >&2; exit 2; }
+while read -r id; do
+    awk -F '\t' -v id="$id" '$1 == id { print $1 "\t" $2; found = 1 } END { exit !found }' conformance/cases.tsv >>.work/tmp/wanted ||
+        { echo "cases: no such case: $id" >&2; exit 2; }
+done <.work/tmp/names
+sh dev/lab.sh sh -c 'sh dev/lab/tools.sh check && exec xsh dev/lab/suite.xsh -- xld .work/cases.tsv --list .work/tmp/wanted --jobs "$1"' sh "${XLD_JOBS:-0}"
+status=0
+awk -v mode=require -f dev/score.awk conformance/cases.tsv conformance/passing.tsv .work/cases.tsv || status=$?
+[ "$status" -eq 0 ] || echo "cases: full logs are in .work/cases.tsv.d/" >&2
+exit "$status"

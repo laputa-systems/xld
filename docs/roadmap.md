@@ -11,13 +11,13 @@ Host and output are independent dimensions:
 
 ## Architecture and ownership
 
-Library boundaries are proposed, not claims about existing XSH signatures. Establish exact exported types against pinned xsht in bootstrap. Use dense typed IDs (FileId, SectionId, SymbolId, ChunkId), checked arithmetic, immutable input buffers/views where available, ordered stable indices, per-invocation context and explicit phase results. Avoid per-byte boxed lists and giant nested dynamic records; no raw host pointers exposed. Separate I/O effects from pure layout and resolution. Do not convert arbitrary ELF byte strings into lossy Unicode.
+`architecture.md` describes the code as it is; this section gives the target. Use dense integer indices, checked arithmetic, immutable input buffers/views where available, ordered stable indices, per-invocation context and explicit phase results. Avoid per-byte boxed lists and giant nested dynamic records; no raw host pointers exposed. Separate I/O effects from pure layout and resolution. Do not convert arbitrary ELF byte strings into lossy Unicode.
 
 | Module | Responsibility and donor anchors |
 | --- | --- |
 | src/contracts/ | Target, LinkRequest, InputSpec, Sysroot, policy, limits, diagnostics, receipts, typed IDs; coordinator only |
 | src/io/ | bounded file reads, response files, archives, atomic output; common/{archive_file,mapped_file,output_file,response_file}.rs |
-| src/elf/read/ | validated ELF headers/sections/symbols/RELA/groups/notes; elf/{elf,reader,input_files,input_sections}.rs |
+| src/elf/ | validated ELF headers/sections/symbols/RELA/groups/notes; elf/{elf,reader,input_files,input_sections}.rs |
 | src/resolve/ | global symbols, weak/common/strong, archive selection, COMDAT and reachability; elf/{symbol,passes,gc_sections}.rs |
 | src/layout/ | chunks, deterministic alignment, sections, segments, permissions, offsets; common/layout.rs, elf/chunks/ |
 | src/reloc/amd64/ | amd64 relocations, checked ranges, relaxations; elf/arch/ and arch/elf-x86_64 |
@@ -32,38 +32,13 @@ One typed request contains target, ordered input objects/archives/search paths, 
 
 Existing substrate to inspect/reuse before writing: XSH src/modules/bytes.rs, fs.rs and fs/ (positioned I/O at pinned revision), archive/, src/modules/elf.rs (inspection, not an engine), core/stdlib, xsht API. Buildlib src/buildlib/xsh/{elf_file,image_bytes,macho_file,c_build,targets,tool_lock,tool_install,task_runner}.xsh. Buildlib elf_file.xsh already parses output program headers and hardening in XSH; reuse as external cross-check or consolidate generic byte primitives with ownership approval, not duplicate a third inspector. XSH native elf inspection is also a cross-check. Potential substrate gaps: unsigned checked arithmetic/bit operations, zero-copy immutable byte ranges, bounded mutable byte builders/positioned writes, compact typed arrays, symbol interning, deterministic parallel reductions and allocator telemetry. Verify exact capabilities and profile before proposing generic enhancements; do not smuggle entire linker into Rust. First vertical slice may use simple bounded byte arrays and serial execution.
 
-## Dependency-driven units and gates
+## Units and gates
 
-Bootstrap B0 is the only global prerequisite: pin all actual executable versions and checksums, fetch donor/tests with notices, create buildlib-compatible task catalog and reproducible local harness, validate xsht API, define minimal common types and test fixtures. Freeze admitted test manifest and explicit exclusions, create failing negative controls. Keep compiler/assembler and oracle executable pins and toolchain/sysroot SHA256 in lock before evidence; no floating dependencies. No need to wait for published XSH if exact locally built pair qualifies.
+`conformance/units.tsv` is the only list of units, their dependencies, owners and state; `conformance/briefs.md` describes each. `make next` and `make status` read them. Order: the ladder up to static musl, then static PIE and the dynamic outputs, then one pack of donor cases per feature, then the gates.
 
-| Unit | Needs | Deliverable / acceptance |
-| --- | --- | --- |
-| B0 | — | bootstrap, source provenance, contracts, oracle capture/replay and test runner |
-| P1 | B0 | object and archive validation; malformed offsets, counts, overflows, truncation, hostile names |
-| R1 | B0 | synthetic symbol resolution/archives/COMDAT, weak/common/duplicate/undefined fixtures |
-| L1 | B0 | synthetic layout/alignment/segment model, checked arithmetic, independently verified bytes |
-| A1 | B0 | amd64 relocation vectors from ABI plus real assembler objects |
-| A2 | B0 | arm64 relocation vectors, branch reach/range and thunk fixtures |
-| V1 | B0 | independent reference adapter, ELF structural validator, fuzz generator and shrinker, oracle negative controls |
-| E1 | P1,R1,L1,A1,V1 | amd64 freestanding ET_EXEC hello/exit plus cross-object call; link via CLI and typed API, run native |
-| E2 | E1,A2 | equivalent arm64 vertical slice and cross-host link reproducibility |
-| S1 | E1,E2 | static archives, section GC, COMDAT, merge sections, alignment, relocatable -r where required; real C and Rust fixtures |
-| S2 | S1 | static PIE: ET_DYN no PT_INTERP, correct self-relocations/CRT, TLS, unwind, constructors, real musl static binaries, required debug behavior |
-| D1 | S1 | DSO/dynamic PIE, GOT/PLT, dynsym/dynstr/hash, RELA, TLS, init/fini, versions, search paths, RELRO/NOW; qualify actual loader |
-| Q1 | B0 | independent compiler-driver invocation inventory for musl/crabc/Rust/Laputa; derive supported script/flag manifest, record captured public reproducible workloads |
-| Q2 | S1,Q1 | necessary GNU script and response subset, version scripts, archive group semantics, driver option compatibility; fail closed otherwise |
-| C1 | S2,Q2 | complete static admitted corpus against musl, two native architectures, macOS ELF cross-host byte equality where same inputs/options |
-| C2 | C1,D1 | complete dynamic admitted corpus against musl, execution with selected loader, dlopen/TLS/unwind/version regression |
-| C3 | C1 | qualify crabc static sysroot on each owner-approved architecture, pin actual artifact and run its consumer tests |
-| C4 | C2,C3 | qualify crabc dynamic loader/CRT with exact installed products; blocked until owner qualifies upstream |
-| H1 | C1 | benchmark static scope, generic substrate profiling, parallel implementation with deterministic reduction |
-| H2 | C2 | dynamic performance; repeat security/correctness after each optimization |
-| I1 | C1 | opt-in buildlib integration on disposable builds; typed request and receipt/cache closure |
-| I2 | I1,H1,C3 | isolated fleet canary and native crabc-host runtime cell when available; exact supported profile only |
-| I3 | I2 | XSH AOT/own build integration if backend exists; staged self-host/independent rebuild with external seed and rescue |
-| M1 | C2 | optional native Mach-O arm64 track; independent donor tests and qualification; no COFF |
-
-Coordinator starts P1/R1/L1/A1/A2/V1 immediately after B0; Q1 can run when a worker frees, or coordinator captures invocations. Synthetic contracts unblock independent lanes; integrate E1 as soon as minimal features land, not when all lane work finishes. One writer per path; hand off only tested commits. In parallel with correctness, verify isolated kernels/measure substrate to identify architectural impossibility, not an optimization campaign. Do not wait for all dynamic work to qualify static scope. D1 and Q2 run in parallel after S1. Track landed vs accepted per host and exact admitted scope.
+- `static-gate`: every ladder and static case passes natively on both processors, with the same bytes from every host.
+- `dynamic-gate`: every counted case passes natively on both processors.
+- `performance` starts after `static-gate`. The crabc units, buildlib integration, the canary, self-hosting and Mach-O need the owner.
 
 ## Integration and bootstrap independence
 
@@ -75,4 +50,4 @@ Seed stage 0 = externally built pinned XSH/xsht, compiler/assembler and mold/lld
 
 ## Status
 
-B0 landed: tool pins, donor manifest triaged into gates, oracle capture and replay, controls and typed ID contracts; no linker code. All other units pending.
+The judge, the lab for both processors and a minimal static linker have landed. `make status` gives the units and the recorded passes. Next: the units `make next` lists; `options`, `reader`, `symtab` and `got` are on the critical path.

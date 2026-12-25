@@ -1,25 +1,68 @@
-unit	depends	state	owner_path
-B0	-	landed	contracts,harness,locks
-P1	B0	pending	src/io,src/elf/read
-R1	B0	pending	src/resolve
-L1	B0	pending	src/layout,src/emit
-A1	B0	pending	src/reloc/amd64
-A2	B0	pending	src/reloc/arm64
-V1	B0	pending	tests/verify,tests/fuzz
-E1	P1,R1,L1,A1,V1	pending	src/link.xsh,src/cli
-E2	E1,A2	pending	src/link.xsh
-S1	E1,E2	pending	coordinator-assigned
-S2	S1	pending	coordinator-assigned
-D1	S1	pending	src/dynamic
-Q1	B0	pending	tests/driver
-Q2	S1,Q1	pending	src/scripts,src/cli
-C1	S2,Q2	pending	conformance/static
-C2	C1,D1	pending	conformance/dynamic
-C3	C1	pending	conformance/crabc-static
-C4	C2,C3	pending	conformance/crabc-dynamic
-H1	C1	pending	bench/static
-H2	C2	pending	bench/dynamic
-I1	C1	pending	integration/buildlib
-I2	I1,H1,C3	pending	integration/canary
-I3	I2	pending	integration/bootstrap
-M1	C2	pending	src/macho
+# unit	worker	needs	state	owns (+ is shared with other units)	check
+judge	coordinator	-	landed	dev/,conformance/	make controls
+skeleton	coordinator	judge	landed	src/link.xsh	sh dev/cases.sh ladder/01-exit ladder/02-call ladder/03-data ladder/04-bss
+options	strong	skeleton	pending	src/cli/,+src/contracts/,+src/link.xsh,+src/io/,+tests/	xsht test tests/cli
+inputs	strong	options,archive-reader	pending	+src/,+tests/	sh dev/cases.sh ladder/13-archive ladder/14-library-search ladder/15-groups
+archive-reader	cheap	skeleton	pending	src/archive/,tests/archive/	xsht test tests/archive
+reloc-amd64	cheap	skeleton	pending	src/reloc/amd64.xsh,tests/reloc/amd64_test.xsh	xsh dev/vectors.xsh -- x86_64
+reloc-arm64	strong	skeleton	pending	src/reloc/arm64.xsh,tests/reloc/arm64_test.xsh	xsh dev/vectors.xsh -- aarch64
+reader	strong	skeleton	pending	src/elf/,tests/elf/,+src/contracts/,+src/link.xsh	xsht test tests/elf
+comdat	cheap	reader	pending	+src/,+tests/	sh dev/cases.sh ladder/17-comdat
+symtab	strong	skeleton	pending	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
+boundary-symbols	cheap	skeleton	pending	+src/linker/,+src/layout/,+tests/,+src/contracts/,+src/link.xsh	sh dev/cases.sh ladder/19-linker-symbols ladder/20-init-array
+got	strong	reloc-amd64,reloc-arm64	pending	+src/,+tests/	sh dev/cases.sh ladder/24-got
+static-musl	strong	inputs,got,boundary-symbols,comdat	pending	+src/,+tests/	sh dev/cases.sh ladder/40-musl-hello
+tls-static	strong	got,options	pending	+src/,+tests/	sh dev/cases.sh ladder/41-musl-tls
+static-pie	strong	static-musl,options	pending	+src/,+tests/	sh dev/cases.sh ladder/42-musl-static-pie
+merge-strings	cheap	skeleton	pending	+src/,+tests/	sh dev/cases.sh ladder/23-merge-strings
+gc	cheap	options	pending	+src/,+tests/	sh dev/cases.sh ladder/22-gc-sections
+debug	cheap	symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/25-debug
+eh-frame	strong	symtab,reader,options	pending	+src/,+tests/	sh dev/cases.sh ladder/26-eh-frame
+relocatable	strong	reader,symtab,options	pending	+src/,+tests/	sh dev/cases.sh ladder/27-relocatable
+defsym	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh ladder/28-defsym
+response-files	cheap	options	pending	src/cli/response.xsh,+src/main.xsh,+src/cli/,+src/io/,+tests/cli/	sh dev/cases.sh ladder/29-response-file
+build-id	cheap	options,symtab	pending	+src/,+tests/	sh dev/cases.sh ladder/30-build-id
+tables	cheap	skeleton	pending	src/dynamic/hash.xsh,tests/dynamic/	xsht test tests/dynamic
+script-parser	strong	skeleton	pending	src/script/,tests/script/	xsht test tests/script
+version-script-parser	cheap	skeleton	pending	src/version/,tests/version/	xsht test tests/version
+demangle	cheap	skeleton	pending	src/demangle/,tests/demangle/	xsht test tests/demangle
+thunks-plan	cheap	reloc-arm64	pending	src/layout/thunks.xsh,tests/layout/thunks_test.xsh	xsht test tests/layout/thunks_test.xsh
+dynamic-read	strong	reader	pending	src/elf/shared.xsh,tests/elf/shared_test.xsh	xsht test tests/elf/shared_test.xsh
+dynamic-pie	strong	static-pie,dynamic-read,tables,tls-static	pending	+src/,+tests/	sh dev/cases.sh ladder/50-dynamic-pie
+shared-library	strong	dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh ladder/51-shared-library ladder/52-dlopen
+pack-static	strong	static-pie,tls-static	pending	+src/,+tests/	sh dev/cases.sh @pack-static
+pack-archives	cheap	inputs,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-archives
+pack-run	cheap	dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-run
+pack-map	cheap	dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-map
+pack-relr	strong	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-relr
+pack-emit-relocs	strong	dynamic-pie,relocatable	pending	+src/,+tests/	sh dev/cases.sh @pack-emit-relocs
+pack-thunks	strong	thunks-plan,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-thunks
+pack-gc	cheap	gc,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-gc
+pack-debug-sections	strong	debug,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-debug-sections
+pack-separate-debug	cheap	debug,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-separate-debug
+pack-icf	strong	gc,eh-frame,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-icf
+pack-weak	cheap	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-weak
+pack-gdb-index	strong	debug,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-gdb-index
+pack-strip	cheap	symtab,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-strip
+pack-copyrel-plt	strong	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-copyrel-plt
+pack-symbol-versions	strong	shared-library,version-script-parser	pending	+src/,+tests/	sh dev/cases.sh @pack-symbol-versions
+pack-section-order	strong	dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-section-order
+pack-hardening	strong	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-hardening
+pack-scripts	strong	script-parser,shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-scripts
+pack-exports	strong	shared-library,version-script-parser	pending	+src/,+tests/	sh dev/cases.sh @pack-exports
+pack-files	cheap	dynamic-pie,response-files	pending	+src/,+tests/	sh dev/cases.sh @pack-files
+pack-tls	strong	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-tls
+pack-needed	cheap	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-needed
+pack-relocatable	strong	relocatable,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-relocatable
+pack-diagnostics	cheap	demangle,shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-diagnostics
+pack-version-scripts	strong	version-script-parser,shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-version-scripts
+pack-dynamic	strong	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-dynamic
+static-gate	coordinator	pack-static,pack-archives,merge-strings,eh-frame,build-id,response-files,defsym	pending	+src/,+tests/,+docs/	sh dev/cases.sh @pack-static
+dynamic-gate	coordinator	static-gate,shared-library,pack-run,pack-map,pack-relr,pack-emit-relocs,pack-thunks,pack-gc,pack-debug-sections,pack-separate-debug,pack-icf,pack-weak,pack-gdb-index,pack-strip,pack-copyrel-plt,pack-symbol-versions,pack-section-order,pack-hardening,pack-scripts,pack-exports,pack-files,pack-tls,pack-needed,pack-relocatable,pack-diagnostics,pack-version-scripts,pack-dynamic	pending	+src/,+tests/,+docs/	make score
+performance	coordinator	static-gate	pending	+src/,+tests/,+docs/	make score
+crabc-static	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
+crabc-dynamic	coordinator	dynamic-gate,crabc-static	blocked	+src/,+tests/,+docs/	make score
+buildlib	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
+canary	coordinator	buildlib,performance,crabc-static	blocked	+src/,+tests/,+docs/	make score
+self-host	coordinator	canary	blocked	+src/,+tests/,+docs/	make score
+macho	coordinator	dynamic-gate	blocked	+src/,+tests/,+docs/	make score

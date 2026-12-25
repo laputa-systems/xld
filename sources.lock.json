@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "planning: source commits verified via GitHub; executable digests and secondary tool pins required in B0",
+  "status": "source commits verified; tool digests are in tools.toml and conformance/lab",
   "sources": [
     {
       "name": "mold",
@@ -54,11 +54,7 @@
     }
   ],
   "required_before_evidence": [
-    "xsh and xsht executable SHA256",
-    "mold executable SHA256",
-    "lld and GNU ld exact versions and SHA256",
-    "compiler/assembler and readelf pins",
-    "musl and optional crabc installed sysroot manifest and SHA256",
-    "architecture psABI references and upstream test manifests"
+    "lld and GNU ld exact versions and SHA256, for the performance unit",
+    "crabc installed sysroot manifest and SHA256, for the crabc units"
   ]
 }
