@@ -51,7 +51,7 @@ pure default_page(machine: request.Machine) -> Int {
 }
 
 pure align_up(value: Int, align: Int) -> Int {
-  (value + align - 1) / align * align
+  if align <= 1 { value } else { (value + align - 1).word_and(0 - align) }
 }
 
 pure usage(message: Str) -> failure.LinkError {

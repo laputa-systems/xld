@@ -9,7 +9,7 @@ use src.emit.strtab
 const HEADER_SIZE = 64
 const SYMBOL_SIZE = 24
 # Section indices from SHN_LORESERVE up are reserved, and the count must stay below them.
-const MOST_SECTIONS = 65279
+const MOST_SECTIONS = abi.MOST_OUTPUT_SECTIONS
 
 ## The symbol table and its strings, ready to write. first_global is the index of the first non-local symbol.
 export type Tables = {symtab: Bytes, strtab: Bytes, first_global: Int}
@@ -31,9 +31,9 @@ export pure indices(resolution: plan.Resolution, layout: plan.Layout) -> List[Li
 
 pure encode(header: Header) -> Result[Bytes, failure.LinkError] {
   Ok(bytes.concat([
-    pack.field(header.name, 4)?, pack.field(header.kind, 4)?, pack.field(header.flags, 8)?, pack.field(header.address, 8)?,
-    pack.field(header.offset, 8)?, pack.field(header.size, 8)?, pack.field(header.link, 4)?, pack.field(header.info, 4)?,
-    pack.field(header.align, 8)?, pack.field(header.entry_size, 8)?,
+    pack.field(header.name, 4)?, pack.field(header.kind, 4)?, pack.word(header.flags), pack.word(header.address),
+    pack.word(header.offset), pack.word(header.size), pack.field(header.link, 4)?, pack.field(header.info, 4)?,
+    pack.word(header.align), pack.word(header.entry_size),
   ]))
 }
 
@@ -67,7 +67,7 @@ export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int, header
     return Ok(Tail(data: b"", table_offset: 0, count: 0, names_index: 0, header_size: 0))
   }
   let count = 1 + layout.chunks.len() + (if symbols == null { 1 } else { 3 }) + (if gdb_index == null { 0 } else { 1 })
-  if count > MOST_SECTIONS { return Err(failure.unsupported(f"{count} output sections, more than {MOST_SECTIONS}")) }
+  if count > MOST_SECTIONS { return Err(failure.unsupported(f"too many output sections: {count}, more than {MOST_SECTIONS}")) }
   var names = [chunk.name for chunk in layout.chunks]
   if symbols != null { names += [".symtab", ".strtab"] }
   names += [".shstrtab"]

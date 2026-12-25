@@ -100,6 +100,9 @@ pure null_place_identity(symbol: object.Symbol) -> Str {
     object.BssStart => "bssstart"
     object.InSection(section) => f"section {section}"
     object.InObject(owner, section) => f"object {owner} {section}"
+    object.OrderSymbol(name) => f"ordersymbol {name}"
+    object.PhysChunkStart(name) => f"physchunkstart {name}"
+    object.PhysChunkEnd(name) => f"physchunkend {name}"
   }
 }
 

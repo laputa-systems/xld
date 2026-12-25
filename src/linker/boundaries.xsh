@@ -10,6 +10,16 @@ use src.layout.initfini
 const STV_HIDDEN = 2
 const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss"]
 
+# The linker-defined names an input may not replace except when no input defines them: end, etext, edata, __dso_handle.
+const CONDITIONAL_NAMES = ["end", "etext", "edata", "__dso_handle"]
+
+# Fixed order of the unconditional linker symbols, as the donor adds them.
+const ALWAYS_NAMES = [
+  "__ehdr_start", "__init_array_start", "__init_array_end", "__fini_array_start", "__fini_array_end",
+  "__preinit_array_start", "__preinit_array_end", "__bss_start", "_end", "_etext", "_edata",
+  "__executable_start", "__rela_iplt_start", "__rela_iplt_end",
+]
+
 ## Whether a section name is a C identifier, so that `__start_NAME` and `__stop_NAME` can bound it.
 export pure is_identifier(name: Str) -> Bool {
   rx"^[A-Za-z_][A-Za-z0-9_]*$".matches(name)
@@ -91,42 +101,207 @@ pure standard(name: Str, arrays: Map[Bool]) -> object.Place? {
   }
 }
 
+pure physical_boundary(name: Str, section_names: Map[Bool], physical: Bool) -> object.Place? {
+  if !physical { return null }
+  for prefix in ["__phys_start_", "__phys_stop_"] {
+    if !name.starts_with(prefix) { continue }
+    let section = name.byte_slice(prefix.byte_len())
+    if !is_identifier(section) or section not in section_names { return null }
+    return if prefix == "__phys_start_" { object.PhysChunkStart(section) } else { object.PhysChunkEnd(section) }
+  }
+  null
+}
+
+# Whether a synthetic symbol of this name overrides an input definition, as the donor's internal object takes priority.
+pure always_synthetic(name: Str, section_names: Map[Bool], physical: Bool, start_stop: Bool = false) -> Bool {
+  if name in CONDITIONAL_NAMES { return false }
+  if name in ALWAYS_NAMES or boundary(name, section_names) != null or physical_boundary(name, section_names, physical) != null { return true }
+  if start_stop {
+    for prefix in ["__start_", "__stop_"] {
+      if !name.starts_with(prefix) { continue }
+      let suffix = name.byte_slice(prefix.byte_len())
+      for {key: section} in section_names {
+        if start_stop_suffix(section, start_stop) == suffix { return true }
+      }
+    }
+  }
+  for array in [abi.SHT_INIT_ARRAY, abi.SHT_FINI_ARRAY, abi.SHT_PREINIT_ARRAY] {
+    let stem = initfini.name_of(array).byte_slice(1)
+    if name == f"__{stem}_start" or name == f"__{stem}_end" { return true }
+  }
+  false
+}
+
+pure table(objects: List[object.Object]) -> Map[Bool] {
+  var section_names: Map[Bool] = {}
+  for unit in objects {
+    for section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
+      if is_identifier(section.name) { section_names[merged_name(section.name)] = true }
+    }
+  }
+  section_names
+}
+
+## Turns input definitions of synthetic symbols that the donor's internal object overrides into references, so the
+## linker object's definition wins without a duplicate. end, etext, edata and __dso_handle keep an input definition.
+export pure overridden(objects: List[object.Object], physical: Bool = false, start_stop: Bool = false) -> List[object.Object] {
+  let section_names = table(objects)
+  var result: List[object.Object] = []
+  for unit in objects {
+    var symbols = unit.symbols
+    var changed = false
+    for index in range(unit.first_global, symbols.len()) {
+      let symbol = symbols[index]
+      if symbol.place is object.Undefined { continue }
+      if !always_synthetic(symbol.name, section_names, physical, start_stop) { continue }
+      symbols[index] = {...symbol, value: 0, size: 0, bind: abi.STB_GLOBAL, place: object.Undefined}
+      changed = true
+    }
+    result += [if changed { {...unit, symbols: symbols} } else { unit }]
+  }
+  result
+}
+
+pure synthetic(name: Str, place: object.Place, visibility: Int = STV_HIDDEN) -> object.Symbol {
+  object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: visibility, place: place)
+}
+
+pure section_names_in_order(objects: List[object.Object]) -> List[Str] {
+  var names: List[Str] = []
+  var seen: Map[Bool] = {}
+  for unit in objects {
+    for section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
+      let name = merged_name(section.name)
+      if name in seen { continue }
+      seen[name] = true
+      names += [name]
+    }
+  }
+  names
+}
+
+pure boundaries_in_order(objects: List[object.Object]) -> List[Str] {
+  var names: List[Str] = []
+  var seen: Map[Bool] = {}
+  for unit in objects {
+    for section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 or !is_identifier(section.name) { continue }
+      for name in [f"__start_{section.name}", f"__stop_{section.name}"] {
+        if name in seen { continue }
+        seen[name] = true
+        names += [name]
+      }
+    }
+  }
+  names
+}
+
+pure physical_in_order(objects: List[object.Object]) -> List[Str] {
+  var names: List[Str] = []
+  var seen: Map[Bool] = {}
+  for unit in objects {
+    for section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 or !is_identifier(section.name) { continue }
+      for name in [f"__phys_start_{section.name}", f"__phys_stop_{section.name}"] {
+        if name in seen { continue }
+        seen[name] = true
+        names += [name]
+      }
+    }
+  }
+  names
+}
+
 ## Defines each boundary symbol, for every section that has a C identifier name or, with --start-stop, a sanitized
-## one; protected makes them exported with default visibility instead of hidden. Standard names are defined only when
-## an input refers to them and none defines.
-export pure part(objects: List[object.Object], sites: Map[plan.Site], start_stop: Bool = false, protected: Bool = false) -> linker.Part {
+## one; protected makes the boundary symbols exported with default visibility instead of hidden. With physical, also
+## defines the physical start and stop symbols of every allocated section with an identifier name, as
+## --physical-image-base does. With complete, also defines every standard synthetic symbol, including unreferenced
+## ones, as the donor emits.
+export pure part(objects: List[object.Object], sites: Map[plan.Site], physical: Bool = false, complete: Bool = false, start_stop: Bool = false, protected: Bool = false) -> linker.Part {
   var section_names: Map[Bool] = {}
   var arrays: Map[Bool] = {}
   for unit in objects {
     for section in unit.sections {
-      if section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
+      if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
       section_names[merged_name(section.name)] = true
       let array = initfini.output_name(section.name, section.kind)
       if array != null { arrays[array] = true }
     }
   }
-  let visibility = if protected { 0 } else { STV_HIDDEN }
+  let boundary_visibility = if protected { 0 } else { STV_HIDDEN }
   var symbols: List[object.Symbol] = []
   var seen: Map[Bool] = {}
-  for {key: name} in section_names {
-    let suffix = start_stop_suffix(name, start_stop)
-    if suffix == null { continue }
-    for prefix in ["__start_", "__stop_"] {
-      let symbol_name = prefix + (suffix ?? "")
-      if symbol_name in seen { continue }
-      seen[symbol_name] = true
-      let place = if prefix == "__start_" { object.ChunkStart(name) } else { object.ChunkEnd(name) }
-      symbols += [object.Symbol(name: symbol_name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: visibility, place: place)]
+  if physical {
+    for unit in objects {
+      for section in unit.sections {
+        if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 or !is_identifier(section.name) { continue }
+        for name in [f"__phys_start_{section.name}", f"__phys_stop_{section.name}"] {
+          if name in seen or name in sites { continue }
+          seen[name] = true
+          let place = if name.starts_with("__phys_start_") { object.PhysChunkStart(section.name) } else { object.PhysChunkEnd(section.name) }
+          symbols += [synthetic(name, place)]
+        }
+      }
     }
   }
   for unit in objects {
     for symbol in unit.symbols[unit.first_global..] {
-      if !(symbol.place is object.Undefined) or symbol.name in sites or symbol.name in seen { continue }
+      if symbol.name in seen { continue }
+      if symbol.place is object.Undefined {
+        if symbol.name in sites { continue }
+      } else if !complete or !always_synthetic(symbol.name, section_names, physical, start_stop) {
+        continue
+      }
+      if symbol.name in sites and !always_synthetic(symbol.name, section_names, physical, start_stop) { continue }
       seen[symbol.name] = true
       let fixed = standard(symbol.name, arrays)
       let place = if fixed != null { fixed } else { boundary(symbol.name, section_names) }
       if place != null {
-        symbols += [object.Symbol(name: symbol.name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: visibility, place: place)]
+        symbols += [synthetic(symbol.name, place, if fixed == null { boundary_visibility } else { STV_HIDDEN })]
+      }
+    }
+  }
+  if complete {
+    for name in ALWAYS_NAMES + CONDITIONAL_NAMES {
+      if name in seen { continue }
+      if name in sites and !always_synthetic(name, section_names, physical, start_stop) { continue }
+      let fixed = standard(name, arrays)
+      if fixed != null {
+        seen[name] = true
+        symbols += [synthetic(name, fixed)]
+      }
+    }
+    for name in boundaries_in_order(objects) {
+      if name in seen or name in sites { continue }
+      let place = boundary(name, section_names)
+      if place != null {
+        seen[name] = true
+        symbols += [synthetic(name, place, boundary_visibility)]
+      }
+    }
+    if start_stop {
+      for name in section_names_in_order(objects) {
+        let suffix = start_stop_suffix(name, start_stop)
+        if suffix == null { continue }
+        for prefix in ["__start_", "__stop_"] {
+          let symbol_name = prefix + (suffix ?? "")
+          if symbol_name in seen or symbol_name in sites { continue }
+          seen[symbol_name] = true
+          let place = if prefix == "__start_" { object.ChunkStart(name) } else { object.ChunkEnd(name) }
+          symbols += [synthetic(symbol_name, place, boundary_visibility)]
+        }
+      }
+    }
+    if physical {
+      for name in physical_in_order(objects) {
+        if name in seen or name in sites { continue }
+        let place = physical_boundary(name, section_names, true)
+        if place != null {
+          seen[name] = true
+          symbols += [synthetic(name, place)]
+        }
       }
     }
   }

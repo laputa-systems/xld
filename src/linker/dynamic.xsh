@@ -6,6 +6,7 @@ use src.contracts.failure
 use src.contracts.linker
 use src.contracts.object
 use src.contracts.request
+use src.layout.initfini
 use src.emit.pack
 use src.linker.relative
 use src.reloc.pie
@@ -80,8 +81,21 @@ export type Entry = {tag: Int, value: Value}
 ## which `--init` and `--fini` choose and default to `_init` and `_fini`.
 export type Facts = {relocations: Int, arrays: Map[Bool], init: Bool, fini: Bool, now: Bool, spare: Int, init_name: Str = "_init", fini_name: Str = "_fini"}
 
-pure array_entries(facts: Facts, name: Str, start: Int, size: Int) -> List[Entry] {
-  if name not in facts.arrays { return [] }
+## The array sections that some loaded input has, by output name.
+export pure array_sections(objects: List[object.Object]) -> Map[Bool] {
+  var found: Map[Bool] = {}
+  for unit in objects {
+    for section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
+      let array = initfini.output_name(section.name, section.kind)
+      if array != null { found[array] = true }
+    }
+  }
+  found
+}
+
+pure array_entries(arrays: Map[Bool], name: Str, start: Int, size: Int) -> List[Entry] {
+  if name not in arrays { return [] }
   [Entry(tag: start, value: Address(name)), Entry(tag: size, value: Size(name))]
 }
 
@@ -96,9 +110,9 @@ export pure static_pie_entries(facts: Facts) -> List[Entry] {
       Entry(tag: DT_RELACOUNT, value: Constant(facts.relocations)),
     ]
   }
-  entries += array_entries(facts, ".init_array", DT_INIT_ARRAY, DT_INIT_ARRAYSZ)
-  entries += array_entries(facts, ".preinit_array", DT_PREINIT_ARRAY, DT_PREINIT_ARRAYSZ)
-  entries += array_entries(facts, ".fini_array", DT_FINI_ARRAY, DT_FINI_ARRAYSZ)
+  entries += array_entries(facts.arrays, ".init_array", DT_INIT_ARRAY, DT_INIT_ARRAYSZ)
+  entries += array_entries(facts.arrays, ".preinit_array", DT_PREINIT_ARRAY, DT_PREINIT_ARRAYSZ)
+  entries += array_entries(facts.arrays, ".fini_array", DT_FINI_ARRAY, DT_FINI_ARRAYSZ)
   if facts.init { entries += [Entry(tag: DT_INIT, value: Defined(facts.init_name))] }
   if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined(facts.fini_name))] }
   if facts.now { entries += [Entry(tag: DT_FLAGS, value: Constant(DF_BIND_NOW))] }
@@ -133,6 +147,7 @@ export type LinkFacts = {
   android_relocs: Bool = false,
   relr: Bool = false,
   android_relr_tags: Bool = false,
+  arrays: Map[Bool] = {},
   static_tls: Bool = false,
   no_open: Bool = false,
 }
@@ -205,6 +220,9 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
       Entry(tag: DT_VERDEFNUM, value: Constant(facts.verdef)),
     ]
   }
+  entries += array_entries(facts.arrays, ".init_array", DT_INIT_ARRAY, DT_INIT_ARRAYSZ)
+  entries += array_entries(facts.arrays, ".preinit_array", DT_PREINIT_ARRAY, DT_PREINIT_ARRAYSZ)
+  entries += array_entries(facts.arrays, ".fini_array", DT_FINI_ARRAY, DT_FINI_ARRAYSZ)
   if facts.init { entries += [Entry(tag: DT_INIT, value: Defined("_init"))] }
   if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined("_fini"))] }
   if facts.hash { entries += [Entry(tag: DT_HASH, value: Address(".hash"))] }

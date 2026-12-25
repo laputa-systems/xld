@@ -159,6 +159,28 @@ test plt_sites_finds_local_plt_symbols {
   assert sites.get("puts") == Ok(plan.Site(object: 7, symbol: 0))
 }
 
+test dynamic_section_declares_init_and_fini_arrays {
+  let machine = request.Amd64
+  let array = section(".init_array", abi.SHT_INIT_ARRAY, SHF_ALLOC + 1, 8, bytes.zero(8)?)
+  let object = object.Object(
+    name: "a.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), array],
+    symbols: [], first_global: 0, relocations: [[], []],
+  )
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), [], {})?
+  var data = b""
+  for part in built {
+    for item in part.sections {
+      if item.name == ".dynamic" { data = item.data }
+    }
+  }
+  var tags: List[Int] = []
+  for index in range(data.len() / 16) {
+    tags += [bytes.unpack_le(data, width: 8, offset: index * 16) ?? -1]
+  }
+  assert 25 in tags and 27 in tags
+}
+
 test an_exec_copy_relocation_allocates_copyrel_and_aliases {
   let machine = request.Amd64
   let object = call_object(machine, R_X86_64_PC32, "value", 1)
