@@ -248,7 +248,7 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
   for index in merged {
     sections[index] = {...sections[index], kind: abi.SHT_NULL, size: 0, data: b""}
   }
-  Ok(object.Object(name: unit.name, machine: unit.machine, sections: sections, symbols: symbols, first_global: unit.first_global + shift, relocations: relocations))
+  Ok({...unit, sections: sections, symbols: symbols, first_global: unit.first_global + shift, relocations: relocations})
 }
 
 ## Merges the equal entries of mergeable sections across all objects, keeping the first of each in input order.
