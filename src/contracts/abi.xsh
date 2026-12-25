@@ -67,6 +67,8 @@ export const STB_LOCAL = 0
 export const STB_GLOBAL = 1
 ## Weak binding.
 export const STB_WEAK = 2
+## Function symbol.
+export const STT_FUNC = 2
 ## Section symbol.
 export const STT_SECTION = 3
 ## Thread-local symbol.
