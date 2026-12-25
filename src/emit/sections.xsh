@@ -41,13 +41,15 @@ pure aligned(value: Int, align: Int) -> Int {
 }
 
 ## Builds the tables and the section header table for a file whose contents end at content_end. A null symbols leaves
-## .symtab and .strtab out. Header order: null, one per chunk in layout order, then .symtab, .strtab, .shstrtab.
-export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int) -> Result[Tail, failure.LinkError] {
-  let count = 1 + layout.chunks.len() + (if symbols == null { 1 } else { 3 })
+## .symtab and .strtab out. Header order: null, one per chunk in layout order, then .symtab, .strtab, .shstrtab, and
+## .gdb_index last. Its contents follow the section header table, as the donor places them.
+export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int, gdb_index: Bytes? = null) -> Result[Tail, failure.LinkError] {
+  let count = 1 + layout.chunks.len() + (if symbols == null { 1 } else { 3 }) + (if gdb_index == null { 0 } else { 1 })
   if count > MOST_SECTIONS { return Err(failure.unsupported(f"{count} output sections, more than {MOST_SECTIONS}")) }
   var names = [chunk.name for chunk in layout.chunks]
   if symbols != null { names += [".symtab", ".strtab"] }
   names += [".shstrtab"]
+  if gdb_index != null { names += [".gdb_index"] }
   let strings = strtab.build(names)
   var headers = [Header(name: 0, kind: abi.SHT_NULL, flags: 0, address: 0, offset: 0, size: 0, link: 0, info: 0, align: 0, entry_size: 0)]
   for chunk in layout.chunks {
@@ -69,7 +71,20 @@ export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int) -> Res
   parts += [strings.data]
   cursor += strings.data.len()
   let table_offset = aligned(cursor, 8)
+  let table_start = table_offset + headers.len() * 64
+  var table_end = table_start
+  var index_at = table_start
+  if gdb_index != null {
+    let payload = gdb_index ?? b""
+    table_end = table_offset + (headers.len() + 1) * 64
+    index_at = aligned(table_end, 4)
+    headers += [Header(name: strtab.offset(strings, ".gdb_index"), kind: abi.SHT_PROGBITS, flags: 0, address: 0, offset: index_at, size: payload.len(), link: 0, info: 0, align: 4, entry_size: 0)]
+  }
   parts += [pack.padding(table_offset - cursor)?]
   for header in headers { parts += [encode(header)?] }
+  if gdb_index != null {
+    let payload = gdb_index ?? b""
+    parts += [pack.padding(index_at - table_end)?, payload]
+  }
   Ok(Tail(data: bytes.concat(parts), table_offset: table_offset, count: headers.len(), names_index: names_index))
 }

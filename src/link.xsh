@@ -4,6 +4,9 @@ use src.contracts.failure
 use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
+use src.debug.dwarf
+use src.debug.index as debug_index
+use src.debug.inputs as debug_inputs
 use src.emit.digest
 use src.emit.image
 use src.emit.relocatable
@@ -134,7 +137,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.shuffle_sections != request.InOrder, option: "--shuffle-sections"),
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
-    Refusal(asked: wanted.gdb_index, option: "--gdb-index"),
     Refusal(asked: wanted.print_dependencies, option: "--print-dependencies"),
     Refusal(asked: wanted.dependency_file != null, option: "--dependency-file"),
     Refusal(asked: wanted.directory != null, option: "-C"),
@@ -193,10 +195,18 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   if effective.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], map_lines: []))
+    var relocatable_objects = objects
+    if effective.gdb_index { relocatable_objects = debug_inputs.scan(objects)?.objects }
+    return Ok(Built(image: relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], map_lines: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
+  var debug_units: debug_inputs.Units? = null
+  if effective.gdb_index {
+    let scanned = debug_inputs.scan(objects)?
+    objects = scanned.objects
+    debug_units = debug_inputs.read_units(scanned.files)?
+  }
   var removed: List[Str] = []
   if effective.gc_sections {
     let collected = gc.collect(symbols.resolve(objects)?, {...effective, undefined: defsym.references(effective)})?
@@ -230,16 +240,29 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let resolved = symbols.resolve(objects + [linker_object])?
   let resolution = {...resolved, slots: got.slots(objects, machine)}
   let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind)?
+  var gdb_index_bytes: Bytes? = null
+  if effective.gdb_index {
+    let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
+    let index = debug_index.prepare_index(units)?
+    let sections = dwarf.RangeSections(
+      info: image.section_bytes(resolution, layout, ".debug_info")?,
+      abbrev: image.section_bytes(resolution, layout, ".debug_abbrev")?,
+      ranges: image.section_bytes(resolution, layout, ".debug_ranges")?,
+      addr: image.section_bytes(resolution, layout, ".debug_addr")?,
+      rnglists: image.section_bytes(resolution, layout, ".debug_rnglists")?,
+    )
+    gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
+  }
   let pie = effective.output_kind == request.StaticPie
   let entry = entry_address(effective, resolution, layout)?
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll)? } else { [] }
   if debug_path != null {
-    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections)?
+    let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, gdb_index_bytes)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections)?
+  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, gdb_index: gdb_index_bytes)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, map_lines: map_lines))
 }

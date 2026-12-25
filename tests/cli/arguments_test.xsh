@@ -394,7 +394,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--reverse-sections"],
     ["--repro"],
     ["--start-stop"],
-    ["--gdb-index"],
     ["--print-dependencies"],
     ["--dependency-file=d"],
     ["-C", "d"],
@@ -430,6 +429,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["-s"]) == ""
   assert refused_option(["-S"]) == ""
   assert refused_option(["--gc-sections", "--print-gc-sections"]) == ""
+  assert refused_option(["--gdb-index"]) == ""
   assert refused_option(["-u", "x", "--defsym=a=1"]) == ""
   assert refused_option(["-l", "c"]) == ""
 }
