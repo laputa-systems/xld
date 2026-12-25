@@ -21,6 +21,7 @@ use src.linker.defsym
 use src.linker.ehframe
 use src.linker.got
 use src.linker.property
+use src.report.mapfile as report_map
 use src.resolve.comdat
 use src.resolve.gc
 use src.resolve.icf
@@ -136,7 +137,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.gdb_index, option: "--gdb-index"),
     Refusal(asked: wanted.print_dependencies, option: "--print-dependencies"),
     Refusal(asked: wanted.dependency_file != null, option: "--dependency-file"),
-    Refusal(asked: wanted.map != null, option: "--Map"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: wanted.z_execstack, option: "-z execstack"),
@@ -176,8 +176,8 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   Ok(())
 }
 
-# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, the lines `--print-gc-sections` reports, the groups `--print-icf-sections` reports and the warning lines a successful link reports.
-type Built = {image: Bytes, removed: List[Str], groups: List[icf.Group], debug: Bytes? = null, warnings: List[Str] = []}
+# The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, the lines `--print-gc-sections` reports, the groups `--print-icf-sections` reports, the warning lines a successful link reports and the map file's lines.
+type Built = {image: Bytes, removed: List[Str], groups: List[icf.Group], debug: Bytes? = null, warnings: List[Str] = [], map_lines: List[Str]}
 
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
@@ -193,7 +193,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
   if effective.output_kind == request.Relocatable {
-    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: []))
+    return Ok(Built(image: relocatable.combine(objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], map_lines: []))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   if effective.strip != request.KeepAll { objects = discard.strip_debug(objects) }
@@ -234,13 +234,14 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let entry = entry_address(effective, resolution, layout)?
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
+  let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll)? } else { [] }
   if debug_path != null {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections)?
-    return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings))
+    return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, map_lines: map_lines))
   }
   let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
-  Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings))
+  Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, map_lines: map_lines))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
@@ -258,6 +259,10 @@ export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
   }
   if wanted.icf != request.IcfOff {
     if let target = wanted.print_icf_sections { report.icf_sections(target, built.groups)? }
+  }
+  if wanted.map != null {
+    let target = wanted.map
+    report.publish_text(target, built.map_lines.join("\n"))?
   }
   let debug_path = separate_debug.path_of(wanted.output, wanted.separate_debug_file)
   if debug_path != null {
