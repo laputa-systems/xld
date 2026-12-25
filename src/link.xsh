@@ -26,6 +26,7 @@ use src.linker.dynamicout
 use src.linker.ehframe
 use src.linker.got
 use src.linker.property
+use src.linker.versioning
 use src.report.dependencies as report_dependencies
 use src.report.mapfile as report_map
 use src.report.trace as report_trace
@@ -35,7 +36,9 @@ use src.resolve.icf
 use src.resolve.select as selection
 use src.resolve.symbols
 use src.resolve.unresolved
+use src.version.assign
 use src.version.names as version_names
+use src.version.versions as version_parser
 
 pure machine_for(wanted: request.Request, objects: List[contract.Object]) -> Result[request.Machine, failure.LinkError] {
   let first = objects[0].machine
@@ -89,17 +92,17 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.unique_globs.is_empty(), option: "--unique"),
     Refusal(asked: wanted.allow_shlib_undefined != null, option: "--allow-shlib-undefined"),
     Refusal(asked: wanted.error_rwx_segments, option: "--error-rwx-segments"),
-    Refusal(asked: wanted.export_dynamic, option: "--export-dynamic"),
+    Refusal(asked: wanted.export_dynamic and !dynamic_output, option: "--export-dynamic"),
     Refusal(asked: dynamic and wanted.bsymbolic != request.BindNone, option: "-Bsymbolic"),
-    Refusal(asked: !wanted.version_scripts.is_empty(), option: "--version-script"),
-    Refusal(asked: !wanted.dynamic_list.is_empty(), option: "--dynamic-list"),
-    Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
-    Refusal(asked: !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
+    Refusal(asked: !dynamic_output and !wanted.version_scripts.is_empty(), option: "--version-script"),
+    Refusal(asked: !dynamic_output and !wanted.dynamic_list.is_empty(), option: "--dynamic-list"),
+    Refusal(asked: !dynamic_output and wanted.dynamic_list_data, option: "--dynamic-list-data"),
+    Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: !wanted.filters.is_empty(), option: "--filter"),
     Refusal(asked: !wanted.auxiliaries.is_empty(), option: "--auxiliary"),
     Refusal(asked: !wanted.audit.is_empty(), option: "--audit"),
     Refusal(asked: !wanted.depaudit.is_empty(), option: "--depaudit"),
-    Refusal(asked: wanted.default_symver, option: "--default-symver"),
+    Refusal(asked: wanted.default_symver and !dynamic_output, option: "--default-symver"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
     Refusal(asked: dynamic_output and wanted.z_relro == false, option: "-z norelro"),
@@ -167,6 +170,42 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   Ok(())
 }
 
+proc read_versions(wanted: request.Request, loaded: inputs.Loaded) -> Result[versioning.Config, failure.LinkError] {
+  var scripts: List[assign.Script] = []
+  for path in wanted.version_scripts {
+    match fp"{path}".read_bytes() {
+      Ok(data) => {
+        let text = data.utf8() ?? data.decode_lossy()
+        scripts += [assign.Script(source: path, versions: version_parser.parse(path, text)?)]
+      }
+      Err(error) => return Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}"))
+    }
+  }
+  for block in loaded.versions {
+    scripts += [assign.Script(source: block.script, versions: version_parser.parse(block.script, block.text)?)]
+  }
+  var lists: List[assign.Listing] = []
+  var seq = 0
+  for item in wanted.dynamic_list {
+    match item {
+      request.DynamicPattern(text) => {
+        lists += [assign.Listing(source: "--export-dynamic-symbol", patterns: [version_parser.Pattern(text: text, cpp: false, seq: seq)])]
+      }
+      request.DynamicFile(path) => {
+        match fp"{path}".read_bytes() {
+          Ok(data) => {
+            let text = data.utf8() ?? data.decode_lossy()
+            lists += [assign.Listing(source: path, patterns: version_parser.parse_dynamic_list(path, text)?)]
+          }
+          Err(error) => return Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}"))
+        }
+      }
+    }
+    seq += 1
+  }
+  Ok(versioning.Config(scripts: scripts, lists: lists))
+}
+
 # The output file's bytes, its debug file's bytes when `--separate-debug-file` asks for one, the lines `--print-gc-sections` reports, the groups `--print-icf-sections` reports, the warning lines a successful link reports, and the report lines the other options ask for.
 type Built = {
   image: Bytes,
@@ -201,7 +240,18 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
   let defined_names = defsym.names(effective)
   let dynamic_output = effective.output_kind is request.Pie or effective.output_kind is request.Shared
-  let referenced = defsym.references(effective) + effective.require_defined
+  var version_config = versioning.Config()
+  if dynamic_output { version_config = read_versions(effective, loaded)? }
+  var referenced = defsym.references(effective) + effective.require_defined
+  if dynamic_output {
+    for input in loaded.libraries {
+      for symbol in input.library.symbols {
+        if !symbol.undefined { continue }
+        let key = if symbol.version == "" { symbol.name } else { symbol.name + "@" + symbol.version }
+        if key not in referenced { referenced += [key] }
+      }
+    }
+  }
   let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs)?
   var objects = [version_names.normalize(unit) for unit in selected.objects]
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
@@ -264,7 +314,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, version_config.scripts, version_config.lists)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)

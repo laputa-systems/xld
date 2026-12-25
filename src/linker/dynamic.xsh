@@ -46,6 +46,11 @@ const DT_PREINIT_ARRAYSZ = 33
 const DT_RELACOUNT = 1879048185
 const DT_FLAGS_1 = 1879048187
 const DT_GNU_HASH = 1879047925
+const DT_VERSYM = 1879048176
+const DT_VERDEF = 1879048188
+const DT_VERDEFNUM = 1879048189
+const DT_VERNEED = 1879048190
+const DT_VERNEEDNUM = 1879048191
 const DF_BIND_NOW = 8
 const DF_1_NOW = 1
 const DF_1_PIE = 134217728
@@ -112,6 +117,9 @@ export type LinkFacts = {
   pie: Bool,
   debug: Bool,
   spare: Int,
+  versym: Bool = false,
+  verneed_count: Int = 0,
+  verdef_count: Int = 0,
 }
 
 pure offset_entry(tag: Int, offset: Int?) -> List[Entry] {
@@ -149,6 +157,19 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
     Entry(tag: DT_STRTAB, value: Address(".dynstr")),
     Entry(tag: DT_STRSZ, value: Size(".dynstr")),
   ]
+  if facts.versym { entries += [Entry(tag: DT_VERSYM, value: Address(".gnu.version"))] }
+  if facts.verneed_count > 0 {
+    entries += [
+      Entry(tag: DT_VERNEED, value: Address(".gnu.version_r")),
+      Entry(tag: DT_VERNEEDNUM, value: Constant(facts.verneed_count)),
+    ]
+  }
+  if facts.verdef_count > 0 {
+    entries += [
+      Entry(tag: DT_VERDEF, value: Address(".gnu.version_d")),
+      Entry(tag: DT_VERDEFNUM, value: Constant(facts.verdef_count)),
+    ]
+  }
   if facts.init { entries += [Entry(tag: DT_INIT, value: Defined("_init"))] }
   if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined("_fini"))] }
   if facts.hash { entries += [Entry(tag: DT_HASH, value: Address(".hash"))] }
