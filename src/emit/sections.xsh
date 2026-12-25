@@ -81,10 +81,6 @@ export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int, header
     if chunk.name == ".dynsym" {
       link = index_of(layout, ".dynstr")
       info = STT_FUNC_DYNAMIC_INFO
-    } else if chunk.name == ".gnu.version" {
-      link = index_of(layout, ".dynsym")
-    } else if chunk.name == ".gnu.version_r" or chunk.name == ".gnu.version_d" {
-      link = index_of(layout, ".dynstr")
     } else if chunk.name == ".hash" or chunk.name == ".gnu.hash" or chunk.name == ".rela.dyn" {
       link = index_of(layout, ".dynsym")
     } else if chunk.name == ".rela.plt" {
@@ -92,6 +88,10 @@ export pure tail(layout: plan.Layout, symbols: Tables?, content_end: Int, header
       info = index_of(layout, ".got.plt")
       flags = flags.word_or(SHF_INFO_LINK)
     } else if chunk.name == ".dynamic" {
+      link = index_of(layout, ".dynstr")
+    } else if chunk.name == ".gnu.version" {
+      link = index_of(layout, ".dynsym")
+    } else if chunk.name == ".gnu.version_d" or chunk.name == ".gnu.version_r" {
       link = index_of(layout, ".dynstr")
     }
     headers += [Header(name: strtab.offset(strings, chunk.name), kind: chunk.kind, flags: flags, address: chunk.address, offset: chunk.offset, size: chunk.size, link: link, info: info, align: chunk.align, entry_size: chunk.entry_size)]

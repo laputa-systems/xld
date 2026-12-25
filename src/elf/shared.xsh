@@ -14,6 +14,7 @@ use src.elf.names
 export type Symbol = {
   name: Str,
   version: Str,
+  version_index: Int = 0,
   default_version: Bool,
   hidden: Bool,
   value: Int,
@@ -24,7 +25,6 @@ export type Symbol = {
   undefined: Bool,
   align: Int,
   writable: Bool,
-  version_index: Int = 0,
 }
 
 ## A shared library. soname is the DT_SONAME entry, or null when there is none. needed lists DT_NEEDED in order.
@@ -296,6 +296,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
     symbols += [Symbol(
       name: symbol_name,
       version: version,
+      version_index: if number > VER_NDX_GLOBAL { number } else { 0 },
       default_version: version != "" and !hidden and !undefined,
       hidden: hidden,
       value: fields.u64(name, symbol_data, at + 8)?,
@@ -306,7 +307,6 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
       undefined: undefined,
       align: align,
       writable: writable,
-      version_index: if version == "" { 0 } else { number },
     )]
   }
   Ok(Library(name: name, soname: soname, needed: needed, machine: machine, symbols: symbols))

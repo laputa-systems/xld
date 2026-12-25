@@ -16,7 +16,8 @@ export type Site = {object: Int, symbol: Int}
 ## imports names the global symbols a shared library supplies, so a reference to one is not undefined.
 ## output_kind tells relocation which output it is patching, so dynamic TLS keeps its dynamic form.
 ## allow_undefined lets a reference that nothing defines link, as `--nodefaultlib`-style policies ask.
-export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}, imports: Map[Bool] = {}, output_kind: request.OutputKind = request.Static, allow_undefined: Bool = false}
+## localized names the symbols a version script made local, which .symtab writes as local symbols.
+export type Resolution = {objects: List[object.Object], sites: Map[Site], slots: Map[Int] = {}, imports: Map[Bool] = {}, output_kind: request.OutputKind = request.Static, allow_undefined: Bool = false, localized: Map[Bool] = {}}
 
 ## One input section at an offset inside its output section.
 export type Piece = {object: Int, section: Int, offset: Int}
@@ -29,7 +30,11 @@ export type Chunk = {name: Str, kind: Int, flags: Int, align: Int, address: Int,
 ## One program header.
 export type Segment = {kind: Int, flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}
 
+## A range extension thunk entry the linker owns inside an output chunk: its synthetic symbol, its chunk-relative
+## offset, final address and destination, and its instruction bytes.
+export type Thunk = {name: Str, chunk: Int, offset: Int, address: Int, target: Int, bytes: Bytes}
+
 ## The complete layout. addresses[object][section] is null for a section that is not in memory. positions[object][section]
 ## is the offset inside its output section of a section that is in the file but not in memory, such as debug information,
 ## and null for every other section.
-export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int, positions: List[List[Int?]] = []}
+export type Layout = {chunks: List[Chunk], segments: List[Segment], addresses: List[List[Int?]], file_size: Int, positions: List[List[Int?]] = [], thunks: List[Thunk] = []}

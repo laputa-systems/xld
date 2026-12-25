@@ -10,6 +10,7 @@ use src.emit.pack
 use src.emit.relocs
 use src.emit.sections
 use src.emit.symbols
+use src.layout.thunk_layout
 use src.reloc.apply
 
 const HEADER_SIZE = 64
@@ -65,6 +66,16 @@ pure chunk_contents(resolution: plan.Resolution, layout: plan.Layout, chunk: pla
   Ok(bytes.concat(parts))
 }
 
+pure gap(layout: plan.Layout, chunk: Int, base: Int, from: Int, to: Int) -> Result[Bytes, failure.LinkError] {
+  if to <= from { return Ok(b"") }
+  if from < base {
+    let leading = pack.padding(base - from)?
+    if to <= base { return Ok(leading) }
+    return Ok(bytes.concat([leading, thunk_layout.fill_gap(layout, chunk, 0, to - base)?]))
+  }
+  thunk_layout.fill_gap(layout, chunk, from - base, to - base)
+}
+
 ## The relocated bytes of the output section named name, before compression, or empty when there is none.
 export pure section_bytes(resolution: plan.Resolution, layout: plan.Layout, name: Str) -> Result[Bytes, failure.LinkError] {
   for chunk in layout.chunks {
@@ -87,7 +98,7 @@ pure chunk_offset(chunk: plan.Chunk, cursor: Int) -> Int {
 ## headers and writes symbols whose sections are not loaded with their offset in the section. compression squeezes
 ## .debug_* sections. rules shape the symbol table and whether a section header table is written; emit_relocs adds the
 ## `.rela` sections and the section symbols they name; gdb_index appends an index section when given.
-export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, rules: symbols.Rules = symbols.Rules(), gdb_index: Bytes? = null, emit_relocs: Bool = false) -> Result[Bytes, failure.LinkError] {
+export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: request.Machine, entry: Int, strip: Bool, pie: Bool = false, debug_file: Bool = false, compression: request.DebugCompression = request.DebugPlain, rules: symbols.Rules = symbols.Rules(), gdb_index: Bytes? = null, emit_relocs: Bool = false, binary: Bool = false) -> Result[Bytes, failure.LinkError] {
   var base_layout = layout
   var prepared: sections.Tables? = null
   if emit_relocs {
@@ -97,13 +108,13 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
     prepared = ready.tables
   }
   var parts: List[Bytes] = []
-  let segment_count = if debug_file { 0 } else { base_layout.segments.len() }
-  if !debug_file {
+  let segment_count = if debug_file or binary { 0 } else { base_layout.segments.len() }
+  if !debug_file and !binary {
     for segment in layout.segments { parts += [program_header(segment)?] }
   }
-  var cursor = HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count
+  var cursor = if binary { 0 } else { HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count }
   var chunks: List[plan.Chunk] = []
-  for chunk in base_layout.chunks {
+  for chunk_index, chunk in base_layout.chunks {
     if chunk.kind == abi.SHT_NOBITS {
       chunks += [chunk]
       continue
@@ -140,7 +151,7 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
     for piece in chunk.pieces {
       let section = resolution.objects[piece.object].sections[piece.section]
       let start = base + piece.offset
-      if start > cursor { parts += [pack.padding(start - cursor)?] }
+      if start > cursor { parts += [gap(base_layout, chunk_index, base, cursor, start)?] }
       let computed = late.contents(resolution, base_layout, piece)?
       var contents = pack.padding(0)?
       if computed != null {
@@ -153,7 +164,13 @@ export pure image(resolution: plan.Resolution, layout: plan.Layout, machine: req
       parts += [contents]
       cursor = start + contents.len()
     }
+    let chunk_end = base + chunk.size
+    if chunk_end > cursor {
+      parts += [gap(base_layout, chunk_index, base, cursor, chunk_end)?]
+      cursor = chunk_end
+    }
   }
+  if binary { return Ok(bytes.concat(parts)) }
   let sized = {...base_layout, chunks: chunks}
   var tables: sections.Tables? = prepared
   if tables == null and !strip { tables = symbols.build(resolution, sized, debug_file, rules)? }

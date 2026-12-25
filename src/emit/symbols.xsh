@@ -159,6 +159,9 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
     for name in names { kept[name] = true }
   }
   var locals: List[Entry] = []
+  for thunk in layout.thunks {
+    locals += [Entry(name: thunk.name, info: abi.STB_LOCAL * 16 + abi.STT_FUNC, shndx: thunk.chunk + 1, value: thunk.address, size: 0)]
+  }
   var globals: List[Entry] = []
   var undefined_seen: Map[Bool] = {}
   var local_position = [[-1 for _ in unit.symbols] for unit in resolution.objects]
@@ -193,7 +196,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       if filter and symbol.name not in kept { continue }
       let at = placement(resolution, layout, shndx, site, in_file)?
       if at == null { continue }
-      if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL {
+      if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL or symbol.name in resolution.localized {
         local_position[owner][index] = locals.len()
         locals += [entry(symbol, abi.STB_LOCAL, at)]
       } else {
