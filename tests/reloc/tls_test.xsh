@@ -197,15 +197,15 @@ test local_exec_forms_on_arm64 {
   # add x0, x0, #0x123, lsl 12 and add x0, x0, #0x456 for the offset 0x123456.
   assert arm_field(549, add, 1193046, 0, 0) == "008c0491"
   assert arm_field(551, add, 1193046, 0, 0) == "00581191"
-  assert arm_field(550, add, 1193046, 0, 0) == "1193046 is not in [0, 4096)"
+  assert arm_field(550, add, 1193046, 0, 0) == "1193046 does not fit: outside the range [0, 4096)"
   assert arm_field(550, add, 1110, 0, 0) == arm_field(551, add, 1110, 0, 0)
-  assert arm_field(549, add, 16777216, 0, 0) == "16777216 is not in [0, 16777216)"
-  assert arm_field(549, add, -16, 0, 0) == "-16 is not in [0, 16777216)"
+  assert arm_field(549, add, 16777216, 0, 0) == "16777216 does not fit: outside the range [0, 16777216)"
+  assert arm_field(549, add, -16, 0, 0) == "-16 does not fit: outside the range [0, 16777216)"
   assert arm_field(548, movz, 74565, 0, 0) == "a06884d2"
   assert arm_field(545, movz, 74565, 0, 0) == "200080d2"
   # A negative offset turns the move into MOVN of the complement.
   assert arm_field(547, movz, -2, 0, 0) == "20008092"
-  assert arm_field(547, movz, 32768, 0, 0) == "32768 is not in [-32768, 32768)"
+  assert arm_field(547, movz, 32768, 0, 0) == "32768 does not fit: outside the range [-32768, 32768)"
   # ldr x0, [x0, #0x458] takes the offset in units of 8.
   assert arm_field(559, [0, 0, 64, 249], 1112, 0, 0) == "002c42f9"
   assert arm_field(1030, [0, 0, 0, 0, 0, 0, 0, 0], 16, 8, 0) == "1800000000000000"

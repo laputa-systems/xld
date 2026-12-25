@@ -206,7 +206,7 @@ pure arm64_instruction(word: Int) -> Bytes {
 pure arm64_descriptor(data: Bytes, entry: object.Relocation, symbol: Int, frame: Frame) -> Result[Patch, Rejected] {
   let word = arm64_word(data, entry)
   let offset = symbol + entry.addend - frame.thread_pointer
-  if offset < 0 or offset >= 4294967296 { return Err(Rejected.OutOfRange(message: f"offset {offset} from the thread pointer is not in [0, 4294967296)")) }
+  if offset < 0 or offset >= 4294967296 { return Err(Rejected.OutOfRange(message: f"offset {offset} from the thread pointer does not fit: outside the range [0, 4294967296)")) }
   let name = "R_AARCH64_TLSDESC"
   if entry.kind == ARM64_TLSDESC_ADR_PAGE21 {
     if word.word_and(ADRP_MASK) != ADRP { return Err(reject(name)) }
@@ -241,7 +241,7 @@ pure arm64_general_dynamic(data: Bytes, entries: List[object.Relocation], index:
   if arm64_word_at(data, entry.offset).word_and(ADRP_X0_MASK) != ADRP or arm64_word_at(data, add.offset).word_and(ADD_X0_MASK) != ADD_X0 { return Err(reject(name)) }
   if arm64_word_at(data, call.offset).word_and(BL_MASK) != BL { return Err(reject(name)) }
   let offset = symbol + entry.addend - frame.thread_pointer
-  if offset < 0 or offset >= 16777216 { return Err(Rejected.OutOfRange(message: f"offset {offset} from the thread pointer is not in [0, 16777216)")) }
+  if offset < 0 or offset >= 16777216 { return Err(Rejected.OutOfRange(message: f"offset {offset} from the thread pointer does not fit: outside the range [0, 16777216)")) }
   let words = [MRS_X0_TPIDR_EL0, ADD_X0_LSL12.word_or(offset.word_shr(12).word_and(4095).word_shl(10)), ADD_X0.word_or(offset.word_and(4095).word_shl(10))]
   Ok(Patch(start: entry.offset, contents: bytes.concat([arm64_instruction(word) for word in words]), absorbed: 2))
 }
