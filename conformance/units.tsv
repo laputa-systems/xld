@@ -8,7 +8,7 @@ reloc-amd64	cheap	skeleton	landed	src/reloc/amd64.xsh,tests/reloc/amd64_test.xsh
 reloc-arm64	strong	skeleton	landed	src/reloc/arm64.xsh,tests/reloc/arm64_test.xsh	xsh dev/vectors.xsh -- aarch64
 reader	strong	skeleton	pending	src/elf/,tests/elf/,+src/contracts/,+src/link.xsh	xsht test tests/elf
 comdat	cheap	reader	pending	+src/,+tests/	sh dev/cases.sh ladder/17-comdat
-symtab	strong	skeleton	pending	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
+symtab	strong	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
 boundary-symbols	cheap	skeleton	landed	+src/linker/,+src/layout/,+tests/,+src/contracts/,+src/link.xsh	sh dev/cases.sh ladder/19-linker-symbols ladder/20-init-array
 got	strong	reloc-amd64,reloc-arm64	pending	+src/,+tests/	sh dev/cases.sh ladder/24-got
 static-musl	strong	inputs,got,boundary-symbols,comdat	pending	+src/,+tests/	sh dev/cases.sh ladder/40-musl-hello
