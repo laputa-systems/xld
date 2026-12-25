@@ -64,3 +64,8 @@ ladder/29-response-file	x86_64	emulated
 ladder/30-build-id	aarch64	native
 ladder/30-build-id	x86_64	emulated
 ladder/40-musl-hello	aarch64	native
+ladder/40-musl-hello	x86_64	emulated
+ladder/41-musl-tls	aarch64	native
+ladder/41-musl-tls	x86_64	emulated
+ladder/42-musl-static-pie	aarch64	native
+ladder/42-musl-static-pie	x86_64	emulated

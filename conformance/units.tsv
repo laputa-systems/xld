@@ -11,9 +11,9 @@ comdat	cheap	reader	landed	+src/,+tests/	sh dev/cases.sh ladder/17-comdat
 symtab	strong	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/18-symtab
 boundary-symbols	cheap	skeleton	landed	+src/linker/,+src/layout/,+tests/,+src/contracts/,+src/link.xsh	sh dev/cases.sh ladder/19-linker-symbols ladder/20-init-array
 got	strong	reloc-amd64,reloc-arm64	landed	+src/,+tests/	sh dev/cases.sh ladder/24-got
-static-musl	strong	inputs,got,boundary-symbols,comdat	pending	+src/,+tests/	sh dev/cases.sh ladder/40-musl-hello
-tls-static	strong	got,options	pending	+src/,+tests/	sh dev/cases.sh ladder/41-musl-tls
-static-pie	strong	got,options	pending	+src/,+tests/	sh dev/cases.sh ladder/42-musl-static-pie
+static-musl	strong	inputs,got,boundary-symbols,comdat	landed	+src/,+tests/	sh dev/cases.sh ladder/40-musl-hello
+tls-static	strong	got,options	landed	+src/,+tests/	sh dev/cases.sh ladder/41-musl-tls
+static-pie	strong	got,options	landed	+src/,+tests/	sh dev/cases.sh ladder/42-musl-static-pie
 merge-strings	cheap	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/23-merge-strings
 gc	cheap	skeleton	landed	+src/,+tests/	sh dev/cases.sh ladder/22-gc-sections
 debug	cheap	symtab	landed	+src/,+tests/	sh dev/cases.sh ladder/25-debug
