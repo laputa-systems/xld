@@ -3,19 +3,14 @@
 
 use src.contracts.failure
 use src.contracts.request
+use src.elf.names as elfn
+use src.io.host_paths
 use src.io.rooting
 use src.io.scripts
 use src.linker.versioning
 use src.version.assign
 use src.report.diagnostics
 use src.version.versions
-
-proc decoded(path: Str, data: Bytes) -> Result[Str, failure.LinkError] {
-  match data.utf8() {
-    Ok(text) => Ok(text)
-    Err(_) => Err(failure.malformed(path, "not valid UTF-8"))
-  }
-}
 
 # The donor opens a version script as given, then searches the library paths for it with a leading slash stripped.
 proc read_version_script(path: Str, wanted: request.Request) -> Result[Str, failure.LinkError] {
@@ -27,8 +22,8 @@ proc read_version_script(path: Str, wanted: request.Request) -> Result[Str, fail
     candidates += [rooting.under(chroot, joined)]
   }
   for candidate in candidates {
-    match fp"{candidate}".read_bytes() {
-      Ok(data) => return decoded(candidate, data)
+    match host_paths.host(candidate).read_bytes() {
+      Ok(data) => return Ok(elfn.decode(data))
       Err(_) => ()
     }
   }
@@ -36,8 +31,8 @@ proc read_version_script(path: Str, wanted: request.Request) -> Result[Str, fail
 }
 
 proc read_dynamic_list(path: Str) -> Result[Str, failure.LinkError] {
-  match fp"{path}".read_bytes() {
-    Ok(data) => decoded(path, data)
+  match host_paths.host(path).read_bytes() {
+    Ok(data) => Ok(elfn.decode(data))
     Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {diagnostics.reason(error.message)}"))
   }
 }

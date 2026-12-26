@@ -7,6 +7,7 @@ use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
 use src.debug.words as w
+use src.elf.names as elfn
 use src.debug.xxh3
 use src.layout.initfini
 use src.layout.relro
@@ -235,10 +236,10 @@ pure reordered(chunk: plan.Chunk, objects: List[object.Object], prepared: Prepar
     request.InOrder => chunk
     request.Reversed => relaid(chunk, objects, reversed(chunk.pieces))
     request.ShuffledSeed(seed) => {
-      let section_seed = w.add(seed, xxh3.of(bytes.from_text(chunk.name)))
+      let section_seed = w.add(seed, xxh3.of(elfn.encode(chunk.name)))
       relaid(chunk, objects, shuffled_order(chunk.pieces, section_seed))
     }
-    request.ShuffledRandomly => relaid(chunk, objects, shuffled_order(chunk.pieces, xxh3.of(bytes.from_text(chunk.name))))
+    request.ShuffledRandomly => relaid(chunk, objects, shuffled_order(chunk.pieces, xxh3.of(elfn.encode(chunk.name))))
   }
 }
 

@@ -2,6 +2,7 @@
 ##! The grammar of a word is the donor's: letters, digits, bytes from 0x80 and `_.$/\~=+[]*?-!^:`.
 
 use src.contracts.failure
+use src.elf.names as elfn
 
 ## One token. A quoted string keeps its quotes in `text` and loses them in `value`. `start` and
 ## `end` are byte offsets in the script. `punct` marks one unquoted byte that cannot be part of a word.
@@ -33,22 +34,10 @@ pure newlines(data: Bytes, from: Int, to: Int) -> Int {
   count
 }
 
-pure not_utf8(name: Str, line: Int) -> failure.LinkError {
-  refuse(name, line, "a script token that is not UTF-8")
-}
-
-pure make(name: Str, data: Bytes, line: Int, start: Int, end: Int, quoted: Bool, punct: Bool) -> Result[Token, failure.LinkError] {
+pure make(data: Bytes, line: Int, start: Int, end: Int, quoted: Bool, punct: Bool) -> Token {
   let from = if quoted { start + 1 } else { start }
   let to = if quoted { end - 1 } else { end }
-  match data[start..end].utf8() {
-    Ok(text) => {
-      match data[from..to].utf8() {
-        Ok(value) => Ok(Token(text: text, value: value, line: line, start: start, end: end, quoted: quoted, punct: punct))
-        Err(_) => Err(not_utf8(name, line))
-      }
-    }
-    Err(_) => Err(not_utf8(name, line))
-  }
+  Token(text: elfn.decode(data[start..end]), value: elfn.decode(data[from..to]), line: line, start: start, end: end, quoted: quoted, punct: punct)
 }
 
 ## Tokenizes a script. Comments (`/* */` and `#` to the end of the line) and white space are dropped.
@@ -75,7 +64,7 @@ export pure tokenize(name: Str, data: Bytes) -> Result[Script, failure.LinkError
     } else if c == 34 {
       let close = data.find(b"\"", start: at + 1) ?? -1
       if close < 0 { return Err(malformed_at(name, line, "unclosed string literal")) }
-      tokens += [make(name, data, line, at, close + 1, true, false)?]
+      tokens += [make(data, line, at, close + 1, true, false)]
       line += newlines(data, at, close)
       at = close + 1
     } else {
@@ -83,7 +72,7 @@ export pure tokenize(name: Str, data: Bytes) -> Result[Script, failure.LinkError
       if word[c] {
         while end < size and word[data.byte_at(end) ?? 0] { end += 1 }
       }
-      tokens += [make(name, data, line, at, end, false, !word[c])?]
+      tokens += [make(data, line, at, end, false, !word[c])]
       at = end
     }
   }

@@ -5,6 +5,7 @@ use src.contracts.abi
 use src.contracts.failure
 use src.contracts.plan
 use src.contracts.request
+use src.elf.names as elfn
 use src.emit.digest
 use src.emit.image
 use src.emit.pack
@@ -37,12 +38,12 @@ export pure base_name(target: Str) -> Str {
 
 ## The size of a `.gnu_debuglink` section: the name and its NUL padded to a multiple of 4, then the CRC-32.
 export pure link_size(name: Str) -> Int {
-  align_up(bytes.from_text(name).len() + 1, LINK_ALIGN) + 4
+  align_up(elfn.encode(name).len() + 1, LINK_ALIGN) + 4
 }
 
 ## The contents of `.gnu_debuglink`: the name, its NUL, zero padding and the 32-bit CRC of the debug file.
 export pure link_contents(name: Str, crc: Int) -> Result[Bytes, failure.LinkError] {
-  let label = bytes.from_text(name)
+  let label = elfn.encode(name)
   let padded = align_up(label.len() + 1, LINK_ALIGN)
   let zeros = pack.padding(padded - label.len() - 1)?
   Ok(bytes.concat([label, b"\0", zeros, pack.field(crc.word_and(4294967295), 4)?]))
