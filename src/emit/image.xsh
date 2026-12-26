@@ -107,7 +107,7 @@ pure ordered_image(resolution: plan.Resolution, layout: plan.Layout, machine: re
       continue
     }
     var data = chunk_contents(resolution, layout, chunk)?
-    if chunk.contents == null and compressed.eligible(compression, chunk.name, chunk.kind, chunk.flags, chunk.size) {
+    if compressed.eligible(compression, chunk.name, chunk.kind, chunk.flags, chunk.size) {
       let squeezed = compressed.encode(compression, data, chunk.align, chunk.flags)?
       if squeezed != null {
         data = squeezed ?? data

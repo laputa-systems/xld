@@ -97,6 +97,50 @@ test an_absolute_reference_to_an_imported_symbol_needs_a_copy_relocation {
   }
 }
 
+test a_pc_relative_reference_to_an_absolute_symbol_is_refused_when_position_independent {
+  let machine = request.Amd64
+  let defining = object.Object(
+    name: "a.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b"")],
+    symbols: [object.Symbol(name: "foo", value: 3, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Absolute)],
+    first_global: 0, relocations: [[]],
+  )
+  let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
+  let referring = object.Object(
+    name: "b.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
+    symbols: [object.Symbol(name: "foo", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0)]],
+  )
+  var sites: Map[plan.Site] = {}
+  sites["foo"] = plan.Site(object: 0, symbol: 0)
+  let shared = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Shared)
+  let refused = dynamicout.parts([defining, referring], base_object(machine), sites, machine, pie_request(), [], {})
+  assert refused is Err(_)
+  match refused {
+    Err(error) => assert "recompile with -fPIC" in error.message, error.message
+    Ok(_) => ()
+  }
+  let refused_shared = dynamicout.parts([defining, referring], base_object(machine), sites, machine, shared, [], {})
+  assert refused_shared is Err(_)
+  match refused_shared {
+    Err(error) => assert "recompile with -fPIC" in error.message, error.message
+    Ok(_) => ()
+  }
+  let allowed = dynamicout.parts([defining, referring], base_object(machine), sites, machine, exec_request(), [], {})?
+  assert allowed.len() > 0
+  let weak = object.Object(
+    name: "c.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
+    symbols: [object.Symbol(name: "_DYNAMIC", value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0)]],
+  )
+  let linked = dynamicout.parts([weak], base_object(machine), {}, machine, pie_request(), [], {})?
+  assert linked.len() > 0
+}
+
 test a_narrow_absolute_relocation_is_refused {
   let machine = request.Amd64
   let object = call_object(machine, R_X86_64_32S)
@@ -184,6 +228,28 @@ test a_weak_reference_keeps_a_library_import_weak {
   assert (dynsym.byte_at(24 + 4) ?? 0) / 16 == abi.STB_WEAK
 }
 
+
+test a_hidden_weak_undefined_reference_is_not_a_dynamic_symbol {
+  let machine = request.Amd64
+  let visible = weak_call_object(machine, R_X86_64_PLT32, "foo")
+  assert "foo" in dynamicout.external_names([visible], [], request.Shared)
+  let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
+  let hidden = object.Object(
+    name: "a.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
+    symbols: [
+      object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1)),
+      object.Symbol(name: "foo", value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 2, place: object.Undefined),
+    ],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PLT32, symbol: 1, addend: 0)]],
+  )
+  assert !("foo" in dynamicout.external_names([hidden], [], request.Shared))
+  let shared = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Shared)
+  let built = dynamicout.parts([hidden], base_object(machine), {}, machine, shared, [], {})?
+  let dynstr = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".dynstr"][0].sections[0].data
+  assert dynstr.find(b"foo") == null
+}
 
 test dynamic_section_declares_init_and_fini_arrays {
   let machine = request.Amd64

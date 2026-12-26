@@ -223,8 +223,12 @@ pure u32_words(values: List[Int]) -> Bytes {
   bytes.from_ints(octets) ?? b""
 }
 
+## A compilation unit whose offset and size changed during --compact-debug: old output-section offset to the new
+## offset and size.
+export type Moved = {old: Int, offset: Int, size: Int}
+
 ## Rebased unit offsets, address ranges and the serialized `.gdb_index`, or null when there is no `.debug_info`.
-export pure write_index(index: Index, positions: List[List[Int?]], sections: dwarf.RangeSections) -> Result[Bytes?, failure.LinkError] {
+export pure write_index(index: Index, positions: List[List[Int?]], sections: dwarf.RangeSections, moved: List[Moved] = []) -> Result[Bytes?, failure.LinkError] {
   if !index.has_info { return Ok(null) }
   var cus: List[InternedCompunit] = []
   for cu in index.cus {
@@ -243,6 +247,26 @@ export pure write_index(index: Index, positions: List[List[Int?]], sections: dwa
     let place = row[tu.shndx]
     if place == null { return Err(failure.LinkError.Usage(message: "--gdb-index: .debug_info is not in the output")) }
     tus += [{...tu, offset: w.add(tu.offset, place ?? 0)}]
+  }
+  if !moved.is_empty() {
+    var shifts: Map[Moved] = {}
+    for item in moved { shifts[f"{item.old}"] = item }
+    var adjusted: List[InternedCompunit] = []
+    for cu in cus {
+      match shifts.get(f"{cu.offset}") {
+        Ok(item) => { adjusted += [{...cu, offset: item.offset, size: item.size}] }
+        Err(_) => { adjusted += [cu] }
+      }
+    }
+    cus = adjusted
+    var adjusted_tus: List[InternedTypeunit] = []
+    for tu in tus {
+      match shifts.get(f"{tu.offset}") {
+        Ok(item) => { adjusted_tus += [{...tu, offset: item.offset}] }
+        Err(_) => { adjusted_tus += [tu] }
+      }
+    }
+    tus = adjusted_tus
   }
   if cus.is_empty() and tus.is_empty() { return Ok(b"") }
   let sorted_cus = cus |> sort-by .offset

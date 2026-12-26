@@ -211,6 +211,44 @@ test the_entry_section_is_kept {
   assert folded.groups[0].members == ["b.o:(.text.other)"]
 }
 
+test safe_keeps_exported_functions_distinct_in_a_shared_object {
+  let body = b"\xb8\x07\0\0\0\xc3"
+  let object = unit("a.o", [null_section(), code(".text.foo", body), code(".text.bar", body)], [global("foo", object.InSection(1)), global("bar", object.InSection(2))], [[], [], []])
+  let safe = icf.fold([object], {...asked(request.IcfSafe), output_kind: request.Shared})?
+  assert safe.groups.is_empty()
+  let all = icf.fold([object], {...asked(request.IcfAll), output_kind: request.Shared})?
+  assert all.groups.len() == 1
+}
+
+test preemptible_calls_do_not_fold_with_local_calls_in_a_shared_object {
+  let body = b"\xb8\x07\0\0\0\xc3"
+  let caller = b"\x90\x90\x90\x90\x90\x90"
+  let hidden = object.Symbol(name: "target_hidden", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 2, place: object.InSection(1))
+  let visible = global("target_global", object.InSection(2))
+  let object = unit("a.o", [null_section(), code(".text.target_hidden", body), code(".text.target_global", body), code(".text.caller_hidden", caller), code(".text.caller_global", caller)], [hidden, visible, global("caller_hidden", object.InSection(3)), global("caller_global", object.InSection(4))], [[], [], [], [reloc(0, 5, CALL, -4)], [reloc(0, 6, CALL, -4)]])
+  let folded = icf.fold([object], {...asked(request.IcfAll), output_kind: request.Shared})?
+  assert folded.groups.len() == 1
+  assert folded.groups[0].leader == "a.o:(.text.target_hidden)"
+  assert folded.groups[0].members == ["a.o:(.text.target_global)"]
+}
+
+pure strings(name: Str, data: Bytes) -> object.Section {
+  object.Section(name: name, kind: abi.SHT_PROGBITS, flags: DATA + abi.SHF_MERGE + abi.SHF_STRINGS, align: 8, entry_size: 1, size: data.len(), link: 0, info: 0, data: data)
+}
+
+test references_to_equal_string_literals_fold {
+  let body = b"\xb8\x07\0\0\0\xc3"
+  let first = unit("a.o", [null_section(), code(".text.f1", body), strings(".rodata.str1.8", b"a longer string\0foo\0")], [global("f1", object.InSection(1))], [[], [reloc(0, 2, R_64, 16)], []])
+  let second = unit("b.o", [null_section(), code(".text.f2", body), strings(".rodata.str1.8", b"foo\0")], [global("f2", object.InSection(1))], [[], [reloc(0, 2, R_64, 0)], []])
+  let folded = icf.fold([first, second], asked(request.IcfAll))?
+  assert folded.groups.len() == 1
+  assert folded.groups[0].leader == "a.o:(.text.f1)"
+  assert folded.groups[0].members == ["b.o:(.text.f2)"]
+  let other = unit("c.o", [null_section(), code(".text.f3", body), strings(".rodata.str1.8", b"bar\0")], [global("f3", object.InSection(1))], [[], [reloc(0, 2, R_64, 0)], []])
+  let mixed = icf.fold([first, other], asked(request.IcfAll))?
+  assert mixed.groups.is_empty()
+}
+
 test group_display_normalizes_object_paths {
   let body = b"\xb8\x01\0\0\0\xc3"
   let first = unit("dir/../a.o", [null_section(), code(".text.f", body), code(".text.g", body)], [global("_start", object.InSection(1))], [[], [], []])

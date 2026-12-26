@@ -140,7 +140,68 @@ test default_symtab_keeps_file_and_normal_locals_and_drops_dot_L {
   assert word(tables.symtab, 7, 6, 2) == abi.SHN_ABS
   assert word(tables.symtab, 8, 8, 8) == 4096
   assert word(tables.symtab, 9, 4, 1) == abi.STB_LOCAL * 16 + 1
+  assert word(tables.symtab, 9, 5, 1) == VISIBILITY_HIDDEN
   assert word(tables.symtab, 9, 8, 8) == 8192
+  assert word(tables.symtab, 10, 5, 1) == 0
+}
+
+test plt_stub_symbols_are_written_undefined_with_the_import_name {
+  let a = object.Object(
+    name: "a.o", machine: request.Amd64,
+    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b"")],
+    symbols: [nothing(), sym("puts", abi.STB_GLOBAL, abi.STT_FUNC, 0, object.Undefined)],
+    first_global: 1, relocations: [[]],
+  )
+  let linker = object.Object(
+    name: "<linker>", machine: request.Amd64,
+    sections: [
+      section("", abi.SHT_NULL, 0, 1, 0, 0, b""),
+      section(".plt", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, 0, 24, zeros(24)),
+    ],
+    symbols: [
+      sym("puts$plt", abi.STB_LOCAL, abi.STT_FUNC, 0, object.InSection(1), 0),
+      sym("puts", abi.STB_GLOBAL, abi.STT_FUNC, 0, object.InSection(1), 16),
+    ],
+    first_global: 1, relocations: [[], []],
+  )
+  let resolution = plan.Resolution(objects: [a, linker], sites: { puts: plan.Site(object: 1, symbol: 1) })
+  let layout = plan.Layout(
+    chunks: [plan.Chunk(name: ".plt", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_EXECINSTR, align: 16, address: 4096, offset: 4096, size: 24, pieces: [plan.Piece(object: 1, section: 1, offset: 0)])],
+    segments: [], addresses: [[], [null, 4096]], file_size: 4120,
+  )
+  let rules = symbols.Rules(import_names: { puts: "puts@V1" })
+  let tables = symbols.build(resolution, layout, false, rules)?
+  let names = names_of(tables)
+  assert names == ["", "", "", "", "", "puts$plt", "puts@V1"], names.join(",")
+  assert tables.first_global == 6
+  assert word(tables.symtab, 5, 4, 1) == abi.STB_LOCAL * 16 + abi.STT_FUNC
+  assert word(tables.symtab, 5, 5, 1) == 0
+  assert word(tables.symtab, 6, 4, 1) == abi.STB_GLOBAL * 16 + abi.STT_FUNC
+  assert word(tables.symtab, 6, 5, 1) == 0
+  assert word(tables.symtab, 6, 6, 2) == abi.SHN_UNDEF
+  assert word(tables.symtab, 6, 8, 8) == 0
+}
+
+test linker_synthesized_symbols_have_default_visibility_in_the_symtab {
+  let linker = object.Object(
+    name: "<linker>", machine: request.Amd64,
+    sections: [
+      section("", abi.SHT_NULL, 0, 1, 0, 0, b""),
+      section(".dynamic", abi.SHT_DYNAMIC, abi.SHF_ALLOC + abi.SHF_WRITE, 8, 0, 16, zeros(16)),
+    ],
+    symbols: [sym("_DYNAMIC", abi.STB_GLOBAL, 0, VISIBILITY_HIDDEN, object.InSection(1), 0)],
+    first_global: 0, relocations: [[], []],
+  )
+  let resolution = plan.Resolution(objects: [linker], sites: { _DYNAMIC: plan.Site(object: 0, symbol: 0) })
+  let layout = plan.Layout(
+    chunks: [plan.Chunk(name: ".dynamic", kind: abi.SHT_DYNAMIC, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: 8, address: 4096, offset: 4096, size: 16, pieces: [plan.Piece(object: 0, section: 1, offset: 0)])],
+    segments: [], addresses: [[null, 4096]], file_size: 4112,
+  )
+  let tables = symbols.build(resolution, layout)?
+  let names = names_of(tables)
+  assert names[5] == "_DYNAMIC", names.join(",")
+  assert word(tables.symtab, 5, 4, 1) == abi.STB_LOCAL * 16 + 0
+  assert word(tables.symtab, 5, 5, 1) == 0
 }
 
 test discard_none_keeps_dot_L_but_not_in_a_mergeable_section {
