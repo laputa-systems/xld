@@ -10,7 +10,7 @@ pure losers(unit: object.Object, earlier: Map[Bool]) -> Found {
   var dropped = [false for _ in unit.sections]
   var seen = earlier
   for group in unit.groups {
-    if !group.comdat { continue }
+    if !group.comdat or group.signature.starts_with("wm4.") { continue }
     if seen.get(group.signature) ?? false {
       for member in group.members { dropped[member] = true }
       continue

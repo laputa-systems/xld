@@ -13,19 +13,22 @@ use src.contracts.request
 use src.emit.compressed
 use src.emit.pack
 use src.emit.strtab
+use src.layout.names
+use src.layout.placement
+use src.version.names as symnames
 
 const HEADER_SIZE = 64
 const SECTION_HEADER_SIZE = 64
 const SYMBOL_SIZE = 24
 const RELA_SIZE = 24
-# Section indices from SHN_LORESERVE up are reserved, and the count must stay below them.
-const MOST_SECTIONS = 65279
 const LARGEST = 9223372036854775807
 const SHF_INFO_LINK = 64
 const SHF_LINK_ORDER = 128
 const SHT_LLVM_ADDRSIG = 1879002115
 const SHT_X86_64_UNWIND = 1879048193
 const GRP_COMDAT = 1
+const STT_NOTYPE = 0
+const STT_OBJECT = 1
 
 # What a global name is so far, from the weakest to the strongest: nothing defines it, a common symbol, a weak or a strong definition.
 const UNDEFINED = 0
@@ -36,9 +39,9 @@ const STRONG_DEFINITION = 3
 # A group that stays: the group section of an object, and what the reader found in it.
 type Kept = {object: Int, section: Int, group: object.Group}
 
-# What the objects drop or group. dead[o][i]: section i of object o does not reach the output. member_of[o][i]: the
-# index in `kept` of the group that holds it, or -1.
-type Survey = {dead: List[List[Bool]], member_of: List[List[Int]], kept: List[Kept]}
+# What the objects drop or group. dead[starts[o] + i]: section i of object o does not reach the output.
+# member_of[starts[o] + i]: the index in `kept` of the group that holds it, or -1.
+type Survey = {dead: List[Bool], member_of: List[Int], kept: List[Kept], starts: List[Int]}
 
 # Where an input section lands: output section out (-1 for none) at offset.
 type Spot = {out: Int, offset: Int}
@@ -48,15 +51,15 @@ type Out = {name: Str, kind: Int, flags: Int, align: Int, entry_size: Int, link:
 
 type Piece = {object: Int, section: Int, offset: Int}
 
-type Placed = {outs: List[Out], pieces: List[List[Piece]], spots: List[List[Spot]]}
+type Placed = {outs: List[Out], pieces: List[List[Piece]], spots: List[Spot], starts: List[Int]}
 
 # One symbol table entry before its name is put in the string table.
-type Entry = {name: Str, info: Int, other: Int, shndx: Int, value: Int, size: Int}
+type Entry = {name: Str, info: Int, other: Int, shndx: Int, value: Int, size: Int, section: Bool}
 
 # The output symbol each input symbol becomes (-1 when it has none), and the amount a relocation against it adds to its addend.
-type Locals = {entries: List[Entry], index: List[List[Int]], shift: List[List[Int]]}
+type Locals = {entries: List[Entry], index: List[Int], shift: List[Int], starts: List[Int]}
 
-type Global = {name: Str, bind: Int, kind: Int, visibility: Int, state: Int, shndx: Int, value: Int, size: Int, all_weak: Bool, owner: Str}
+type Global = {name: Str, display: Str, bind: Int, kind: Int, visibility: Int, state: Int, shndx: Int, value: Int, size: Int, section: Bool, all_weak: Bool, owner: Str}
 
 # first is the output symbol index of entries[0], just past the null symbol, the section symbols and the locals.
 type Globals = {entries: List[Global], index: Map[Int], first: Int}
@@ -76,33 +79,44 @@ pure limit_error(limit: Str, what: Str) -> failure.LinkError {
 
 # Finds the groups to keep and the sections that go with the ones that do not.
 pure survey(objects: List[object.Object]) -> Result[Survey, failure.LinkError] {
-  var dead = [[false for _ in unit.sections] for unit in objects]
-  var member_of = [[-1 for _ in unit.sections] for unit in objects]
+  var dead: List[Bool] = []
+  var member_of: List[Int] = []
+  var starts: List[Int] = []
+  for unit in objects {
+    starts += [dead.len()]
+    for _ in unit.sections {
+      dead += [false]
+      member_of += [-1]
+    }
+  }
   var kept: List[Kept] = []
   var seen: Map[Bool] = {}
   for owner, unit in objects {
+    let base = starts[owner]
     var at: List[Int] = []
     for index, section in unit.sections {
       if section.kind == abi.SHT_GROUP { at += [index] }
     }
     if at.len() != unit.groups.len() { return Err(failure.malformed(unit.name, "the group sections do not match the groups read")) }
     for number, group in unit.groups {
-      if group.comdat {
+      # GCC -g3 puts each header's macro data in a COMDAT group named wm4.*; keeping every copy lets
+      # the macro references outside the groups keep their target.
+      if group.comdat and !group.signature.starts_with("wm4.") {
         if group.signature in seen {
-          dead[owner][at[number]] = true
-          for member in group.members { dead[owner][member] = true }
+          dead[base + at[number]] = true
+          for member in group.members { dead[base + member] = true }
           continue
         }
         seen[group.signature] = true
       }
       for member in group.members {
-        if member_of[owner][member] != -1 { return Err(failure.unsupported(f"{unit.name}: a section in two groups")) }
-        member_of[owner][member] = kept.len()
+        if member_of[base + member] != -1 { return Err(failure.unsupported(f"{unit.name}: a section in two groups")) }
+        member_of[base + member] = kept.len()
       }
       kept += [Kept(object: owner, section: at[number], group: group)]
     }
   }
-  Ok(Survey(dead: dead, member_of: member_of, kept: kept))
+  Ok(Survey(dead: dead, member_of: member_of, kept: kept, starts: starts))
 }
 
 # Whether the output makes its own sections for the input section instead of copying it.
@@ -121,39 +135,50 @@ pure output_kind(machine: request.Machine, kind: Int) -> Int {
   kind
 }
 
+pure relocatable_name(name: Str, kind: Int, grouped: Bool, merge_sections: Bool, prepared: placement.Prepared) -> Str {
+  if grouped or !merge_sections or name.starts_with(".gnu.linkonce.") { return name }
+  names.output_name(name, kind, false, prepared)
+}
+
 # Gives every live input section its place in an output section.
-pure place_sections(objects: List[object.Object], found: Survey, machine: request.Machine, limits: request.Limits) -> Result[Placed, failure.LinkError] {
+pure place_sections(objects: List[object.Object], found: Survey, machine: request.Machine, limits: request.Limits, merge_sections: Bool, prepared: placement.Prepared) -> Result[Placed, failure.LinkError] {
   var outs: List[Out] = []
   var pieces: List[List[Piece]] = []
   var by_key: Map[Int] = {}
-  var spots = [[Spot(out: -1, offset: 0) for _ in unit.sections] for unit in objects]
+  var spots: List[Spot] = []
+  for unit in objects {
+    for _ in unit.sections { spots += [Spot(out: -1, offset: 0)] }
+  }
+  let starts = found.starts
   for owner, unit in objects {
+    let base = starts[owner]
     # Sections that name another section by sh_link come second, so that the one they name is placed.
     for round in range(2) {
       for index, section in unit.sections {
-        if found.dead[owner][index] or regenerated(unit, index)? { continue }
+        if found.dead[base + index] or regenerated(unit, index)? { continue }
         let ordered = section.flags.word_and(SHF_LINK_ORDER) != 0
         if ordered != (round == 1) { continue }
         var target = 0
         if ordered {
           if section.link <= 0 or section.link >= unit.sections.len() { return Err(failure.malformed(unit.name, f"section {index} is linked to section {section.link}")) }
-          let linked = spots[owner][section.link]
+          let linked = spots[base + section.link]
           if linked.out < 0 { return Err(failure.unsupported(f"{unit.name}: {section.name} is linked to a section that is not in the output")) }
           target = linked.out + 1
         } else if section.link != 0 {
           return Err(failure.unsupported(f"{unit.name}: {section.name} with sh_link"))
         }
         if section.align > limits.output_bytes { return Err(limit_error("output_bytes", f"{unit.name}: {section.name} alignment")) }
-        let grouped = found.member_of[owner][index] >= 0
+        let grouped = found.member_of[base + index] >= 0
         let plain = if section.flags.word_and(abi.SHF_GROUP) != 0 { section.flags - abi.SHF_GROUP } else { section.flags }
         let kind = output_kind(machine, section.kind)
         let entry_size = if section.flags.word_and(abi.SHF_MERGE) != 0 { section.entry_size } else { 0 }
-        let key = if grouped { f"g|{owner}|{index}" } else { f"{kind}|{plain}|{entry_size}|{target}|{section.name}" }
+        let out_name = relocatable_name(section.name, kind, grouped, merge_sections, prepared)
+        let key = if grouped { f"g|{owner}|{index}" } else { f"{kind}|{plain}|{entry_size}|{target}|{out_name}" }
         var number = by_key.get(key) ?? -1
         if number < 0 {
           number = outs.len()
           by_key[key] = number
-          outs += [Out(name: section.name, kind: kind, flags: if grouped { plain + abi.SHF_GROUP } else { plain }, align: 1, entry_size: entry_size, link: target, size: 0)]
+          outs += [Out(name: out_name, kind: kind, flags: if grouped { plain + abi.SHF_GROUP } else { plain }, align: 1, entry_size: entry_size, link: target, size: 0)]
           pieces += [[]]
         }
         let out = outs[number]
@@ -161,11 +186,11 @@ pure place_sections(objects: List[object.Object], found: Survey, machine: reques
         if section.size > limits.output_bytes - start { return Err(limit_error("output_bytes", f"{unit.name}: {section.name}")) }
         outs[number] = {...out, align: if section.align > out.align { section.align } else { out.align }, size: start + section.size}
         pieces[number] += [Piece(object: owner, section: index, offset: start)]
-        spots[owner][index] = Spot(out: number, offset: start)
+        spots[base + index] = Spot(out: number, offset: start)
       }
     }
   }
-  Ok(Placed(outs: outs, pieces: pieces, spots: spots))
+  Ok(Placed(outs: outs, pieces: pieces, spots: spots, starts: starts))
 }
 
 pure shifted(unit: object.Object, symbol: object.Symbol, offset: Int) -> Result[Int, failure.LinkError] {
@@ -173,78 +198,123 @@ pure shifted(unit: object.Object, symbol: object.Symbol, offset: Int) -> Result[
   Ok(symbol.value + offset)
 }
 
-# A local symbol that stays, or null when its section is not in the output.
-pure local_entry(unit: object.Object, spots: List[Spot], symbol: object.Symbol) -> Result[Entry?, failure.LinkError] {
-  let info = abi.STB_LOCAL * 16 + symbol.kind
-  match symbol.place {
-    object.InSection(section) => {
-      let spot = spots[section]
-      if spot.out < 0 { return Ok(null) }
-      Ok(Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size))
-    }
-    object.Absolute => Ok(Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size))
-    object.Undefined => Ok(Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_UNDEF, value: 0, size: 0))
-    object.Common => Err(failure.malformed(unit.name, f"local common symbol {symbol.name}"))
-    else => Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} placed by a pass"))
-  }
-}
-
 # The local symbols. Output symbol 0 is null and 1..N are the section symbols, so the first local symbol is N + 1.
 pure local_symbols(objects: List[object.Object], placed: Placed) -> Result[Locals, failure.LinkError] {
   var entries: List[Entry] = []
-  var index: List[List[Int]] = []
-  var shift: List[List[Int]] = []
+  var index: List[Int] = []
+  var shift: List[Int] = []
+  var starts: List[Int] = []
   let base = 1 + placed.outs.len()
+  let spots = placed.spots
+  let spot_starts = placed.starts
   for owner, unit in objects {
-    var map = [-1 for _ in unit.symbols]
-    var adjust = [0 for _ in unit.symbols]
-    if !unit.symbols.is_empty() { map[0] = 0 }
-    for number in range(1, unit.first_global) {
+    let row_start = index.len()
+    starts += [row_start]
+    index += [-1 for _ in unit.symbols]
+    shift += [0 for _ in unit.symbols]
+    if !unit.symbols.is_empty() { index[row_start] = 0 }
+    let limit = if unit.first_global < unit.symbols.len() { unit.first_global } else { unit.symbols.len() }
+    let stop = if limit < 1 { 1 } else { limit }
+    for number in range(1, stop) {
       let symbol = unit.symbols[number]
       if symbol.kind == abi.STT_SECTION {
         match symbol.place {
           object.InSection(section) => {
-            let spot = placed.spots[owner][section]
+            let spot = spots[spot_starts[owner] + section]
             if spot.out >= 0 {
-              map[number] = spot.out + 1
-              adjust[number] = spot.offset
+              index[row_start + number] = spot.out + 1
+              shift[row_start + number] = spot.offset
+            }
+          }
+          object.InObject(other, section) => {
+            let spot = spots[spot_starts[other] + section]
+            if spot.out >= 0 {
+              index[row_start + number] = spot.out + 1
+              shift[row_start + number] = spot.offset
             }
           }
           else => {}
         }
         continue
       }
-      let entry = local_entry(unit, placed.spots[owner], symbol)?
-      if entry != null {
-        map[number] = base + entries.len()
-        entries += [entry]
+      let info = abi.STB_LOCAL * 16 + symbol.kind
+      var entry: Entry? = null
+      match symbol.place {
+        object.InSection(section) => {
+          let spot = spots[spot_starts[owner] + section]
+          if spot.out >= 0 {
+            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
+          } else if unit.sections[section].kind == abi.SHT_GROUP {
+            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: 0, size: symbol.size, section: false)
+          }
+        }
+        object.InObject(other, section) => {
+          let spot = spots[spot_starts[other] + section]
+          if spot.out >= 0 {
+            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
+          }
+        }
+        object.Absolute => { entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size, section: false) }
+        object.Undefined => { entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false) }
+        object.Common => { return Err(failure.malformed(unit.name, f"local common symbol {symbol.name}")) }
+        else => { return Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} placed by a pass")) }
+      }
+      if let found = entry {
+        index[row_start + number] = base + entries.len()
+        entries += [found]
       }
     }
-    index += [map]
-    shift += [adjust]
   }
-  Ok(Locals(entries: entries, index: index, shift: shift))
+  Ok(Locals(entries: entries, index: index, shift: shift, starts: starts))
 }
 
 pure definition_state(symbol: object.Symbol) -> Int {
   if symbol.bind == abi.STB_WEAK { WEAK_DEFINITION } else { STRONG_DEFINITION }
 }
 
-# The global a symbol reference or definition adds to: what it makes the name, with its section and value in the output.
-pure incoming(unit: object.Object, spots: List[Spot], symbol: object.Symbol) -> Result[Global, failure.LinkError] {
-  let empty = Global(name: symbol.name, bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility, state: UNDEFINED, shndx: abi.SHN_UNDEF, value: 0, size: 0, all_weak: symbol.bind == abi.STB_WEAK, owner: unit.name)
-  match symbol.place {
-    object.Undefined => Ok(empty)
-    object.Common => Ok({...empty, state: COMMON, shndx: abi.SHN_COMMON, value: symbol.value, size: symbol.size})
-    object.Absolute => Ok({...empty, state: definition_state(symbol), shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size})
-    object.InSection(section) => {
-      let spot = spots[section]
-      # A definition in a section the output drops is a reference to the definition that was kept.
-      if spot.out < 0 { return Ok(empty) }
-      Ok({...empty, state: definition_state(symbol), shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size})
+pure kind_name(kind: Int) -> Str {
+  if kind == abi.STT_TLS { return "STT_TLS" }
+  if kind == STT_NOTYPE { return "STT_NOTYPE" }
+  if kind == STT_OBJECT { return "STT_OBJECT" }
+  if kind == abi.STT_FUNC { return "STT_FUNC" }
+  f"STT_{kind}"
+}
+
+# Two undefined references to one name must agree on whether it is thread-local.
+pure check_tls(objects: List[object.Object]) -> Result[Unit, failure.LinkError] {
+  var defined: Map[Bool] = {}
+  for unit in objects {
+    for number in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[number]
+      if !(symbol.place is object.Undefined) { defined[symnames.symbol_key(symbol)] = true }
     }
-    else => Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} placed by a pass"))
   }
+  var seen: Map[Bool] = {}
+  var first_unit: Map[Str] = {}
+  for unit in objects {
+    for number in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[number]
+      if !(symbol.place is object.Undefined) { continue }
+      let key = symnames.symbol_key(symbol)
+      if key in defined { continue }
+      let tls = symbol.kind == abi.STT_TLS
+      match seen.get(key) {
+        Ok(previous) => {
+          if previous != tls {
+            let name = symnames.base(key)
+            let first = first_unit.get(key) ?? ""
+            let message = f"TLS attribute mismatch: {name}\n>>> referenced in {first} as {if previous { "STT_TLS" } else { "STT_NOTYPE" }}\n>>> referenced in {unit.name} as {kind_name(symbol.kind)}"
+            return Err(failure.LinkError.Report(lines: [message]))
+          }
+        }
+        Err(_) => {
+          seen[key] = tls
+          first_unit[key] = unit.name
+        }
+      }
+    }
+  }
+  Ok(())
 }
 
 pure strictest(first: Int, second: Int) -> Int {
@@ -257,7 +327,7 @@ pure merged(known: Global, wanted: Global) -> Result[Global, failure.LinkError] 
   let visibility = strictest(known.visibility, wanted.visibility)
   let weak = known.all_weak and wanted.all_weak
   if known.state == STRONG_DEFINITION and wanted.state == STRONG_DEFINITION {
-    return Err(failure.LinkError.Duplicate(symbol: known.name, first: known.owner, second: wanted.owner, message: f"duplicate symbol: {known.name}: defined in {known.owner} and {wanted.owner}"))
+    return Err(failure.LinkError.Duplicate(symbol: known.display, first: known.owner, second: wanted.owner, message: f"duplicate symbol: {known.display}: defined in {known.owner} and {wanted.owner}"))
   }
   if known.state == COMMON and wanted.state == COMMON {
     let size = if wanted.size > known.size { wanted.size } else { known.size }
@@ -265,19 +335,43 @@ pure merged(known: Global, wanted: Global) -> Result[Global, failure.LinkError] 
     return Ok({...known, visibility: visibility, all_weak: weak, size: size, value: align})
   }
   if wanted.state > known.state { return Ok({...wanted, kind: if wanted.kind == 0 { known.kind } else { wanted.kind }, visibility: visibility, all_weak: weak}) }
-  Ok({...known, kind: if known.kind == 0 { wanted.kind } else { known.kind }, visibility: visibility, all_weak: weak})
+  let display = if known.state == UNDEFINED and wanted.state == UNDEFINED and known.display == known.name and wanted.display != wanted.name { wanted.display } else { known.display }
+  Ok({...known, display: display, kind: if known.kind == 0 { wanted.kind } else { known.kind }, visibility: visibility, all_weak: weak})
 }
 
 pure global_symbols(objects: List[object.Object], placed: Placed, first: Int) -> Result[Globals, failure.LinkError] {
   var entries: List[Global] = []
   var index: Map[Int] = {}
+  let spots = placed.spots
+  let starts = placed.starts
   for owner, unit in objects {
+    let base = starts[owner]
     for number in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[number]
-      let wanted = incoming(unit, placed.spots[owner], symbol)?
-      let at = index.get(symbol.name) ?? -1
+      let key = symnames.symbol_key(symbol)
+      let empty = Global(name: key, display: symnames.raw(symbol), bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility, state: UNDEFINED, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false, all_weak: symbol.bind == abi.STB_WEAK, owner: unit.name)
+      var wanted: Global = empty
+      match symbol.place {
+        object.Undefined => {}
+        object.Common => { wanted = {...empty, state: COMMON, shndx: abi.SHN_COMMON, value: symbol.value, size: symbol.size} }
+        object.Absolute => { wanted = {...empty, state: definition_state(symbol), shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size} }
+        object.InSection(section) => {
+          let spot = spots[base + section]
+          if spot.out >= 0 {
+            wanted = {...empty, state: definition_state(symbol), shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true}
+          }
+        }
+        object.InObject(other, section) => {
+          let spot = spots[starts[other] + section]
+          if spot.out >= 0 {
+            wanted = {...empty, state: definition_state(symbol), shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true}
+          }
+        }
+        else => { return Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} placed by a pass")) }
+      }
+      let at = index.get(key) ?? -1
       if at < 0 {
-        index[symbol.name] = entries.len()
+        index[key] = entries.len()
         entries += [wanted]
       } else {
         entries[at] = merged(entries[at], wanted)?
@@ -289,12 +383,17 @@ pure global_symbols(objects: List[object.Object], placed: Placed, first: Int) ->
 
 pure global_entry(item: Global) -> Entry {
   let bind = if item.state == UNDEFINED and !item.all_weak { abi.STB_GLOBAL } else { item.bind }
-  Entry(name: item.name, info: bind * 16 + item.kind, other: item.visibility, shndx: item.shndx, value: item.value, size: item.size)
+  Entry(name: item.display, info: bind * 16 + item.kind, other: item.visibility, shndx: item.shndx, value: item.value, size: item.size, section: item.section)
+}
+
+pure needs_xindex(entry: Entry) -> Bool {
+  entry.section and entry.shndx >= abi.SHN_LORESERVE
 }
 
 pure encode_symbol(entry: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
+  let shndx = if needs_xindex(entry) { abi.SHN_XINDEX } else { entry.shndx }
   Ok(bytes.concat([
-    pack.field(strtab.offset(strings, entry.name), 4)?, pack.field(entry.info, 1)?, pack.field(entry.other, 1)?, pack.field(entry.shndx, 2)?,
+    pack.field(strtab.offset(strings, entry.name), 4)?, pack.field(entry.info, 1)?, pack.field(entry.other, 1)?, pack.field(shndx, 2)?,
     pack.word(entry.value), pack.field(entry.size, 8)?,
   ]))
 }
@@ -303,30 +402,53 @@ pure encode_symbol(entry: Entry, strings: strtab.Table) -> Result[Bytes, failure
 pure symbol_of(objects: List[object.Object], locals: Locals, globals: Globals, owner: Int, number: Int) -> Result[Spot, failure.LinkError] {
   let unit = objects[owner]
   if number >= unit.first_global {
-    let at = globals.index.get(unit.symbols[number].name) ?? -1
+    let at = globals.index.get(symnames.symbol_key(unit.symbols[number])) ?? -1
+    if at < 0 { return Err(failure.unsupported(f"{unit.name}: a relocation against {unit.symbols[number].name}")) }
     return Ok(Spot(out: globals.first + at, offset: 0))
   }
-  let mapped = locals.index[owner][number]
+  let row = locals.starts[owner] + number
+  let mapped = locals.index[row]
   if mapped < 0 {
     return Err(failure.unsupported(f"{unit.name}: a relocation against {unit.symbols[number].name} in a section the output drops (for example a duplicate COMDAT group)"))
   }
-  Ok(Spot(out: mapped, offset: locals.shift[owner][number]))
+  Ok(Spot(out: mapped, offset: locals.shift[row]))
 }
 
 # The relocation entries of one output section, or null when it has none.
 pure relocation_data(objects: List[object.Object], pieces: List[Piece], locals: Locals, globals: Globals) -> Result[Bytes?, failure.LinkError] {
   var parts: List[Bytes] = []
+  let local_index = locals.index
+  let local_shift = locals.shift
+  let local_starts = locals.starts
+  let global_index = globals.index
+  let global_first = globals.first
   for piece in pieces {
-    for entry in objects[piece.object].relocations[piece.section] {
-      let target = symbol_of(objects, locals, globals, piece.object, entry.symbol)?
-      if entry.offset > LARGEST - piece.offset or entry.addend > LARGEST - target.offset {
-        return Err(failure.LinkError.Overflow(input: objects[piece.object].name, section: objects[piece.object].sections[piece.section].name, offset: entry.offset, message: f"{objects[piece.object].name}: relocation offset or addend overflows"))
+    let unit = objects[piece.object]
+    let entries = unit.relocations[piece.section]
+    for entry in entries {
+      var target_out = 0
+      var target_offset = 0
+      if entry.symbol >= unit.first_global {
+        let at = global_index.get(symnames.symbol_key(unit.symbols[entry.symbol])) ?? -1
+        if at < 0 { return Err(failure.unsupported(f"{unit.name}: a relocation against {unit.symbols[entry.symbol].name}")) }
+        target_out = global_first + at
+      } else {
+        let row = local_starts[piece.object] + entry.symbol
+        let mapped = local_index[row]
+        if mapped < 0 {
+          return Err(failure.unsupported(f"{unit.name}: a relocation against {unit.symbols[entry.symbol].name} in a section the output drops (for example a duplicate COMDAT group)"))
+        }
+        target_out = mapped
+        target_offset = local_shift[row]
       }
-      let addend = match bytes.pack_signed(entry.addend + target.offset, width: 8, endian: "little") {
+      if entry.offset > LARGEST - piece.offset or entry.addend > LARGEST - target_offset {
+        return Err(failure.LinkError.Overflow(input: unit.name, section: unit.sections[piece.section].name, offset: entry.offset, message: f"{unit.name}: relocation offset or addend overflows"))
+      }
+      let addend = match bytes.pack_signed(entry.addend + target_offset, width: 8, endian: "little") {
         Ok(packed) => packed
         Err(_) => { return Err(failure.LinkError.Limit(limit: "field", message: "a relocation addend does not fit in 8 bytes")) }
       }
-      parts += [pack.field(entry.offset + piece.offset, 8)?, pack.field(entry.kind, 4)?, pack.field(target.out, 4)?, addend]
+      parts += [pack.field(entry.offset + piece.offset, 8)?, pack.field(entry.kind, 4)?, pack.field(target_out, 4)?, addend]
     }
   }
   if parts.is_empty() { return Ok(null) }
@@ -362,8 +484,10 @@ pure write(machine: request.Machine, sections: List[Final], limits: request.Limi
   let strings = strtab.build([section.name for section in sections] + [".shstrtab"])
   let all = sections + [Final(name: ".shstrtab", kind: abi.SHT_STRTAB, flags: 0, align: 1, link: 0, info: 0, entry_size: 0, size: strings.data.len(), data: strings.data)]
   let count = all.len() + 1
-  if count > MOST_SECTIONS { return Err(failure.unsupported(f"{count} output sections, more than {MOST_SECTIONS}")) }
-  var headers = [Header(name: 0, kind: abi.SHT_NULL, flags: 0, offset: 0, size: 0, link: 0, info: 0, align: 0, entry_size: 0)]
+  let names_index = all.len()
+  let extended_count = count >= abi.SHN_LORESERVE
+  let extended_names = names_index >= abi.SHN_LORESERVE
+  var headers = [Header(name: 0, kind: abi.SHT_NULL, flags: 0, offset: 0, size: if extended_count { count } else { 0 }, link: if extended_names { names_index } else { 0 }, info: 0, align: 0, entry_size: 0)]
   var parts: List[Bytes] = []
   var cursor = HEADER_SIZE
   for section in all {
@@ -380,25 +504,31 @@ pure write(machine: request.Machine, sections: List[Final], limits: request.Limi
   let file_header = bytes.concat([
     b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0",
     pack.field(1, 2)?, pack.field(code, 2)?, pack.field(1, 4)?, pack.field(0, 8)?, pack.field(0, 8)?, pack.field(table, 8)?, pack.field(0, 4)?,
-    pack.field(HEADER_SIZE, 2)?, pack.field(0, 2)?, pack.field(0, 2)?, pack.field(SECTION_HEADER_SIZE, 2)?, pack.field(count, 2)?, pack.field(count - 1, 2)?,
+    pack.field(HEADER_SIZE, 2)?, pack.field(0, 2)?, pack.field(0, 2)?, pack.field(SECTION_HEADER_SIZE, 2)?, pack.field(if extended_count { 0 } else { count }, 2)?, pack.field(if extended_names { abi.SHN_XINDEX } else { names_index }, 2)?,
   ])
   Ok(bytes.concat([file_header] + parts))
 }
 
 ## Combines objects that are all for machine into the bytes of one relocatable object. The same objects give the same bytes.
-export pure combine(objects: List[object.Object], machine: request.Machine, limits: request.Limits, compression: request.DebugCompression = request.DebugPlain) -> Result[Bytes, failure.LinkError] {
+export pure combine(objects: List[object.Object], machine: request.Machine, limits: request.Limits, compression: request.DebugCompression = request.DebugPlain, merge_sections: Bool = false, prepared: placement.Prepared? = null) -> Result[Bytes, failure.LinkError] {
+  let layout_prepared = prepared ?? placement.Prepared()
   let found = survey(objects)?
-  let placed = place_sections(objects, found, machine, limits)?
+  let placed = place_sections(objects, found, machine, limits, merge_sections, layout_prepared)?
   let locals = local_symbols(objects, placed)?
+  check_tls(objects)?
   let globals = global_symbols(objects, placed, 1 + placed.outs.len() + locals.entries.len())?
   let count = placed.outs.len()
+  let spots = placed.spots
+  let starts = placed.starts
+  let outs = placed.outs
+  let piece_rows = placed.pieces
 
   # Content sections are 1..count, then the relocation sections, the groups, .symtab and .strtab.
   var relocations: List[Bytes?] = []
-  var relocation_index = [0 for _ in placed.outs]
+  var relocation_index = [0 for _ in outs]
   var relocated = 0
   for number in range(count) {
-    let data = relocation_data(objects, placed.pieces[number], locals, globals)?
+    let data = relocation_data(objects, piece_rows[number], locals, globals)?
     relocations += [data]
     if data != null {
       relocated += 1
@@ -410,7 +540,7 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
   for item in found.kept {
     var members: List[Int] = []
     for member in item.group.members {
-      let spot = placed.spots[item.object][member]
+      let spot = spots[starts[item.object] + member]
       if spot.out < 0 { continue }
       members += [spot.out + 1]
       if relocation_index[spot.out] != 0 { members += [relocation_index[spot.out]] }
@@ -422,8 +552,8 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
   let symtab_index = count + relocated + groups.len() + 1
 
   var sections: List[Final] = []
-  for number, out in placed.outs {
-    let data = content(objects, out, placed.pieces[number])?
+  for number, out in outs {
+    let data = content(objects, out, piece_rows[number])?
     var flags = out.flags
     var align = out.align
     var size = out.size
@@ -439,7 +569,7 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     }
     sections += [Final(name: out.name, kind: out.kind, flags: flags, align: align, link: out.link, info: 0, entry_size: out.entry_size, size: size, data: final_data)]
   }
-  for number, out in placed.outs {
+  for number, out in outs {
     let data = relocations[number]
     if data == null { continue }
     let flags = SHF_INFO_LINK + (if out.flags.word_and(abi.SHF_GROUP) != 0 { abi.SHF_GROUP } else { 0 })
@@ -453,19 +583,33 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     sections += [Final(name: ".group", kind: abi.SHT_GROUP, flags: 0, align: 4, link: symtab_index, info: signature.out, entry_size: 4, size: data.len(), data: data)]
   }
 
-  var entries = [Entry(name: "", info: 0, other: 0, shndx: abi.SHN_UNDEF, value: 0, size: 0)]
-  for number, out in placed.outs {
-    entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, other: 0, shndx: number + 1, value: 0, size: 0)]
+  var entries = [Entry(name: "", info: 0, other: 0, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false)]
+  for number, out in outs {
+    entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, other: 0, shndx: number + 1, value: 0, size: 0, section: true)]
   }
   entries += locals.entries
   let first_global = entries.len()
   for item in globals.entries { entries += [global_entry(item)] }
   if entries.len() > limits.symbols { return Err(limit_error("symbols", "the output")) }
+  var produced_shndx = false
+  for entry in entries {
+    if needs_xindex(entry) { produced_shndx = true }
+  }
+  let strtab_index = symtab_index + (if produced_shndx { 2 } else { 1 })
   let strings = strtab.build([entry.name for entry in entries])
   var table: List[Bytes] = []
   for entry in entries { table += [encode_symbol(entry, strings)?] }
   let symtab = bytes.concat(table)
-  sections += [Final(name: ".symtab", kind: abi.SHT_SYMTAB, flags: 0, align: 8, link: symtab_index + 1, info: first_global, entry_size: SYMBOL_SIZE, size: symtab.len(), data: symtab)]
+  sections += [Final(name: ".symtab", kind: abi.SHT_SYMTAB, flags: 0, align: 8, link: strtab_index, info: first_global, entry_size: SYMBOL_SIZE, size: symtab.len(), data: symtab)]
+  if produced_shndx {
+    var words: List[Bytes] = []
+    for entry in entries {
+      let actual = if needs_xindex(entry) { entry.shndx } else { 0 }
+      words += [pack.field(actual, 4)?]
+    }
+    let data = bytes.concat(words)
+    sections += [Final(name: ".symtab_shndx", kind: abi.SHT_SYMTAB_SHNDX, flags: 0, align: 4, link: symtab_index, info: 0, entry_size: 4, size: data.len(), data: data)]
+  }
   sections += [Final(name: ".strtab", kind: abi.SHT_STRTAB, flags: 0, align: 1, link: 0, info: 0, entry_size: 0, size: strings.data.len(), data: strings.data)]
   write(machine, sections, limits)
 }

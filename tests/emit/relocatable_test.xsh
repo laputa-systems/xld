@@ -177,3 +177,59 @@ test a_relocation_against_a_dropped_group_is_refused_by_name {
 test two_strong_definitions_are_refused {
   assert outcome([first(), first()]) == Duplicate
 }
+
+# Sections: 0 null, 1 .text.f (group member), 2 .group (signature symbol 2 is a local symbol in the group section).
+pure local_signature_group() -> object.Object {
+  let text = section(".text.f", abi.SHT_PROGBITS, EXEC_ALLOC + abi.SHF_GROUP, 1, b"\xc3\xc3\xc3\xc3")
+  let group = object.Section(name: ".group", kind: abi.SHT_GROUP, flags: 0, align: 4, entry_size: 4, size: 8, link: 0, info: 2, data: b"\x01\0\0\0\x01\0\0\0")
+  unit("a.o", [null_section(), text, group], [
+    nothing(),
+    symbol("", abi.STB_LOCAL, abi.STT_SECTION, 0, 0, object.InSection(1)),
+    symbol("f", abi.STB_LOCAL, 0, 0, 0, object.InSection(2)),
+  ], 3, [[], [], []], [object.Group(signature: "f", comdat: true, members: [1])])
+}
+
+test a_local_group_signature_symbol_stays_absolute_and_names_the_group {
+  let out = combined([local_signature_group()])?
+  let signature = named(out, "f")
+  assert signature.place is object.Absolute
+  assert out.groups == [object.Group(signature: "f", comdat: true, members: [find(out, ".text.f")])]
+}
+
+test a_symver_default_suffix_is_written_on_the_global_symbol {
+  let base = first()
+  let versioned = {...symbol("foo", abi.STB_GLOBAL, 2, 8, 4, object.InSection(1)), suffix: "@@V3"}
+  let reference = symbol("foo", abi.STB_GLOBAL, 0, 0, 0, object.Undefined)
+  let out = combined([{...base, symbols: base.symbols + [versioned, reference]}])?
+  assert named(out, "foo@@V3").place == object.InSection(find(out, ".text"))
+  assert named(out, "foo").name == ""
+}
+
+test undefined_references_that_disagree_on_tls_are_refused {
+  let plain = unit("a.o", [null_section()], [nothing(), symbol("foo", abi.STB_GLOBAL, 0, 0, 0, object.Undefined)], 1, [[]], [])
+  let tls = unit("c.o", [null_section()], [nothing(), symbol("foo", abi.STB_GLOBAL, abi.STT_TLS, 0, 0, object.Undefined)], 1, [[]], [])
+  match relocatable.combine([plain, tls], request.Amd64, request.Limits()) {
+    Ok(_) => assert false, "mixed TLS references were accepted"
+    Err(failure.LinkError.Report {lines: lines, ..}) => assert lines[0].starts_with("TLS attribute mismatch: foo"), lines[0]
+    Err(_) => assert false, "wrong failure for mixed TLS references"
+  }
+}
+
+test relocatable_merge_sections_merges_prefix_names {
+  let empty = null_section()
+  let foo = section(".text.foo", abi.SHT_PROGBITS, EXEC_ALLOC, 1, b"\x90".repeat(4)?)
+  let bar = section(".text.bar", abi.SHT_PROGBITS, EXEC_ALLOC, 1, b"\xcc".repeat(4)?)
+  let one = unit("a.o", [empty, foo, bar], [nothing()], 1, [[], [], []], [])
+  let merged = combined_with([one], true)?
+  assert find(merged, ".text.foo") == -1
+  assert find(merged, ".text.bar") == -1
+  assert find(merged, ".text") >= 0
+  let separate = combined([one])?
+  assert find(separate, ".text.foo") >= 0
+  assert find(separate, ".text.bar") >= 0
+}
+
+pure combined_with(units: List[object.Object], merge_sections: Bool) -> Result[object.Object, failure.LinkError] {
+  let written = relocatable.combine(units, request.Amd64, request.Limits(), merge_sections: merge_sections)?
+  reader.parse("out.o", written, request.Limits())
+}

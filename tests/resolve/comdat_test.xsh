@@ -105,3 +105,12 @@ test every_group_section_is_discarded_and_other_sections_of_a_kept_group_stay {
 test an_object_with_no_groups_is_returned_unchanged {
   assert comdat.deduplicate([unit("a.o", []), unit("b.o", [])]) == [unit("a.o", []), unit("b.o", [])]
 }
+
+test gcc_debug_macro_groups_are_all_kept {
+  let all = comdat.deduplicate([unit("a.o", [grouped("wm4.a.h.23", true)]), unit("b.o", [grouped("wm4.a.h.23", true)])])
+  assert all[0].sections[2].kind == abi.SHT_PROGBITS
+  assert all[1].sections[2].kind == abi.SHT_PROGBITS
+  assert all[1].sections[3].kind == abi.SHT_RELA
+  assert all[0].sections[0].kind == abi.SHT_NULL
+  assert all[1].sections[0].kind == abi.SHT_NULL
+}

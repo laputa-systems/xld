@@ -19,6 +19,9 @@ export pure output_name(name: Str, kind: Int, merged: Bool, prepared: placement.
   if name == ".text.startup" or name.starts_with(".text.startup.") { return ".text.startup" }
   if name == ".text.exit" or name.starts_with(".text.exit.") { return ".text.exit" }
   if name == ".data.rel.ro" or name.starts_with(".data.rel.ro.") { return ".data.rel.ro" }
+  for stem in [".gnu.linkonce.t", ".gnu.linkonce.r", ".gnu.linkonce.d.rel.ro", ".gnu.linkonce.d", ".gnu.linkonce.b", ".gnu.linkonce.s", ".gnu.linkonce.sb", ".gnu.linkonce.td", ".gnu.linkonce.tb", ".gnu.linkonce.wi"] {
+    if name == stem or name.starts_with(stem + ".") { return stem }
+  }
   for base in MERGED_NAMES {
     if name == base or name.starts_with(base + ".") { return base }
   }
