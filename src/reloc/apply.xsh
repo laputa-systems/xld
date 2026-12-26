@@ -299,7 +299,7 @@ pure relaxable_sequence(resolution: plan.Resolution, object_index: Int, section:
   false
 }
 
-# The relocation type each input relocation is emitted with under --emit-relocs: a rewritten instruction sequence is
+## The relocation type each input relocation is emitted with under --emit-relocs: a rewritten instruction sequence is
 ## described by the types of the instructions written there, or R_*_NONE when no relocation describes one.
 export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int) -> Result[List[Int], failure.LinkError] {
   let unit = resolution.objects[object_index]
