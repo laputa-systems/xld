@@ -7,8 +7,18 @@ type Outcome = {id: Str, machine: Str, mode: Str, status: Str, sha256: Str, deta
 
 # A donor case that takes under a minute alone (donor/exception compiles a dozen C++ variants) exceeded 120 s
 # when eight cases shared a loaded host, then 300 s when the host load stayed above 50 from other campaigns; the cap
-# guards hangs, not speed.
+# guards hangs, not speed. XLD_CASE_SECONDS overrides it for landings on a contended host.
 const CASE_SECONDS = 900
+
+proc case_seconds() -> Int {
+  match env.get("XLD_CASE_SECONDS") {
+    Ok(text) => match text.parse_int() {
+      Ok(value) => if value > 0 { value } else { CASE_SECONDS },
+      Err(_) => CASE_SECONDS,
+    }
+    Err(_) => CASE_SECONDS,
+  }
+}
 
 proc host_machine() -> Str {
   run.text uname -m |> trim()
@@ -63,8 +73,9 @@ proc run_case(case: Case, linker: Str, host: Str, results: Path, log_argv: Bool)
     }
     let shell = if case.ladder { "sh" } else { "bash" }
     let script = case.script
+    let cap = case_seconds()
     let finished = cd (directory) {
-      env (settings) { run.capture --bytes timeout -k 5 $CASE_SECONDS $shell $script }?
+      env (settings) { run.capture --bytes timeout -k 5 $cap $shell $script }?
     }?
     let log = finished.stdout.decode_lossy() + finished.stderr.decode_lossy()
     (results / f"{log_name}.log").write(log)?

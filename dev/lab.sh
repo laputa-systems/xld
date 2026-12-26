@@ -26,4 +26,4 @@ if ! docker image inspect "$TAG" >/dev/null 2>&1; then
         "$ROOT/dev/lab" >&2
 fi
 exec docker run --rm --network none --pids-limit 4096 --memory 16g --security-opt no-new-privileges \
-    -v "$ROOT:/xld" "$TAG" "$@"
+    -e "XLD_CASE_SECONDS=${XLD_CASE_SECONDS:-}" -v "$ROOT:/xld" "$TAG" "$@"
