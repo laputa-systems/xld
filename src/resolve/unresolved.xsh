@@ -108,6 +108,73 @@ pure classed(kind: Missing, hidden: Bool, wanted: request.Request) -> Bool? {
   false
 }
 
+## One shared library symbol as `--no-allow-shlib-undefined` inspects it.
+export type ShlibSymbol = {name: Str, version: Str, default_version: Bool, undefined: Bool, bind: Int, visibility: Int}
+
+## One shared library file for `--no-allow-shlib-undefined`: its diagnostic path, the name its DT_NEEDED entries use,
+## the names it needs, and its dynamic symbols.
+export type ShlibFile = {name: Str, soname: Str, needed: List[Str], symbols: List[ShlibSymbol]}
+
+# Whether a loaded shared library defines the symbol a shared library's undefined reference names. A default-versioned
+# definition satisfies an unversioned reference; a versioned reference needs that version.
+pure shlib_defines(libraries: List[ShlibFile], name: Str, version: Str) -> Bool {
+  for candidate in libraries {
+    for other in candidate.symbols {
+      if other.undefined { continue }
+      if other.visibility == STV_INTERNAL or other.visibility == STV_HIDDEN { continue }
+      if other.bind != abi.STB_GLOBAL and other.bind != abi.STB_WEAK { continue }
+      if other.name != name { continue }
+      if version == "" {
+        if other.version == "" or other.default_version { return true }
+      } else if other.version == version {
+        return true
+      }
+    }
+  }
+  false
+}
+
+## Errors for references a shared library leaves undefined under `--no-allow-shlib-undefined`. Nothing is reported when
+## a library needs one that is not loaded: that missing library might define the symbol. A hidden object definition
+## cannot satisfy a shared library's reference. Donor: mold elf/passes.rs `check_shlib_undefined`.
+export pure shlib_undefined(objects: List[object.Object], sites: Map[plan.Site], libraries: List[ShlibFile], wanted: request.Request) -> List[Str] {
+  let allowed = wanted.allow_shlib_undefined ?? (wanted.output_kind is request.Shared)
+  if allowed { return [] }
+  var present: Map[Bool] = {}
+  for library in libraries { present[library.soname] = true }
+  for library in libraries {
+    for needed in library.needed {
+      if needed not in present { return [] }
+    }
+  }
+  var hidden: Map[Bool] = {}
+  for unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL {
+        hidden[symnames.symbol_key(symbol)] = true
+      }
+    }
+  }
+  var lines: List[Str] = []
+  for library in libraries {
+    for symbol in library.symbols {
+      if !symbol.undefined or symbol.bind == abi.STB_WEAK { continue }
+      let key = if symbol.version == "" { symbol.name } else { symbol.name + "@" + symbol.version }
+      var defined = false
+      if let Ok(site) = sites.get(key) {
+        let owner = objects[site.object].symbols[site.symbol]
+        let owner_hidden = owner.visibility == STV_HIDDEN or owner.visibility == STV_INTERNAL
+        if !owner_hidden and key not in hidden { defined = true }
+      }
+      if defined or shlib_defines(libraries, symbol.name, symbol.version) { continue }
+      let shown = spelled.shown(symbol.name, wanted.demangle, false)
+      lines += [f"{library.name}: --no-allow-shlib-undefined: undefined symbol: {shown}"]
+    }
+  }
+  lines
+}
+
 ## Errors for references to symbols whose COMDAT section a prevailing group replaced. With `--noinhibit-exec` each is
 ## fatal, as the donor cannot continue without a definition to refer to.
 export pure discarded_comdat(objects: List[object.Object], sites: Map[plan.Site], foreign: Map[Bool], wanted: request.Request) -> List[Str] {

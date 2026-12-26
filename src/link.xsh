@@ -112,7 +112,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.allow_shlib_undefined == false, option: "--no-allow-shlib-undefined"),
     Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
@@ -277,6 +276,26 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
+  var seen_shlibs: Map[Bool] = {}
+  var shlibs: List[unresolved.ShlibFile] = []
+  for input in loaded.libraries {
+    let soname = versioning.library_name(input)
+    if soname in seen_shlibs { continue }
+    seen_shlibs[soname] = true
+    var entries: List[unresolved.ShlibSymbol] = []
+    for item in input.library.symbols {
+      entries += [unresolved.ShlibSymbol(name: item.name, version: item.version, default_version: item.default_version, undefined: item.undefined, bind: item.bind, visibility: item.visibility)]
+    }
+    shlibs += [unresolved.ShlibFile(name: input.path, soname: soname, needed: input.library.needed, symbols: entries)]
+  }
+  let shlib_errors = unresolved.shlib_undefined(objects, defined.sites, shlibs, effective)
+  if !shlib_errors.is_empty() {
+    if effective.noinhibit_exec {
+      warnings += shlib_errors
+    } else {
+      return Err(failure.LinkError.Report(lines: shlib_errors))
+    }
+  }
   var type_foreign: List[symbols.ForeignFile] = []
   for input in kept_libraries {
     type_foreign += [symbols.ForeignFile(name: input.path, symbols: [symbols.ForeignSymbol(name: item.name, kind: item.kind) for item in input.library.symbols])]

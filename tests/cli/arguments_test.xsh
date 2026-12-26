@@ -371,7 +371,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-soname", "x"],
     ["--relocatable-merge-sections"],
-    ["--no-allow-shlib-undefined"],
     ["--dynamic-list-data"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
@@ -397,6 +396,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["-pie"]) == ""
   assert refused_option(["-shared", "--filter=x", "-F", "x", "--audit=x", "--depaudit=x", "--auxiliary=x", "-z", "origin", "-z", "nodefaultlib", "-z", "global", "-z", "initfirst", "-z", "interpose", "-z", "nodump", "-z", "nocopyreloc", "-z", "rodynamic", "a.o"]) == ""
   assert refused_option(["--allow-shlib-undefined", "-l", "c", "a.o"]) == ""
+  assert refused_option(["--no-allow-shlib-undefined", "-l", "c", "a.o"]) == ""
   assert refused_option(["-I", "/lib/ld.so", "a.o"]) == ""
   assert refused_option(["-s"]) == ""
   assert refused_option(["--init=x", "--fini=y", "--undefined-glob=z", "--require-defined=r", "--wrap=w", "--allow-multiple-definition", "--unresolved-symbols=ignore-all", "--warn-unresolved-symbols", "--noinhibit-exec", "a.o"]) == ""

@@ -262,6 +262,46 @@ test a_shared_output_only_imports_undefined_names_that_may_stay_undefined {
   assert refused.errors.len() == 1
 }
 
+# ---- shared library undefined symbols ----
+
+pure shlib(name: Str, needed: List[Str], symbols: List[unresolved.ShlibSymbol]) -> unresolved.ShlibFile {
+  unresolved.ShlibFile(name: name, soname: name, needed: needed, symbols: symbols)
+}
+
+pure ssym(name: Str, version: Str, undefined: Bool, default_version: Bool = false, bind: Int = abi.STB_GLOBAL) -> unresolved.ShlibSymbol {
+  unresolved.ShlibSymbol(name: name, version: version, default_version: default_version, undefined: undefined, bind: bind, visibility: 0)
+}
+
+test shlib_undefined_reports_only_when_the_libraries_are_complete_and_the_symbol_stays_undefined {
+  let bar = shlib("libbar.so", ["libfoo.so"], [ssym("foo", "", true)])
+  let foo = shlib("libfoo.so", [], [ssym("foo", "", false)])
+  let empty_foo = shlib("libfoo.so", [], [])
+  let req = {...plain_request(), output_kind: request.Pie}
+  assert unresolved.shlib_undefined([], {}, [bar], req).is_empty()
+  assert unresolved.shlib_undefined([], {}, [bar, foo], req).is_empty()
+  assert unresolved.shlib_undefined([], {}, [bar, empty_foo], req) == [
+    "libbar.so: --no-allow-shlib-undefined: undefined symbol: foo",
+  ]
+  let public = unit("a.o", [null_section(), code(".text")], [symbol("foo", abi.STB_GLOBAL, 0, 0, object.InSection(1), 0)])
+  assert unresolved.shlib_undefined([public], symbols.resolve([public])?.sites, [bar, empty_foo], req).is_empty()
+  let hidden = unit("b.o", [null_section(), code(".text")], [symbol("foo", abi.STB_GLOBAL, 0, 2, object.InSection(1), 0)])
+  assert unresolved.shlib_undefined([hidden], symbols.resolve([hidden])?.sites, [bar, empty_foo], req).len() == 1
+  let shared = {...req, output_kind: request.Shared}
+  assert unresolved.shlib_undefined([], {}, [bar, empty_foo], shared).is_empty()
+  assert unresolved.shlib_undefined([], {}, [bar, empty_foo], {...shared, allow_shlib_undefined: false}).len() == 1
+}
+
+test shlib_undefined_matches_versions_and_ignores_weak_references {
+  let bar = shlib("libbar.so", [], [ssym("foo", "V1", true)])
+  let unversioned_foo = shlib("libfoo.so", [], [ssym("foo", "", false)])
+  let versioned_foo = shlib("libfoo.so", [], [ssym("foo", "V1", false, true)])
+  let req = {...plain_request(), output_kind: request.Pie}
+  assert unresolved.shlib_undefined([], {}, [bar, versioned_foo], req).is_empty()
+  assert unresolved.shlib_undefined([], {}, [bar, unversioned_foo], req).len() == 1
+  let weak = shlib("libbaz.so", [], [ssym("foo", "", true, false, abi.STB_WEAK)])
+  assert unresolved.shlib_undefined([], {}, [weak, unversioned_foo], req).is_empty()
+}
+
 # ---- common and symbol type warnings ----
 
 test common_symbol_warnings_name_each_loser_of_a_merged_common {
