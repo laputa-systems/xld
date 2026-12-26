@@ -21,7 +21,7 @@ test thread_local_commons_land_in_a_tls_common_section {
   let data = common("x", 8, 4, 0)
   let thread = common("t", 16, 8, abi.STT_TLS)
   let part = commons.part([unit([null_symbol(), data, thread])], {})
-  assert [section.name for section in part.sections] == [".bss", ".tls_common"]
+  assert [section.name for section in part.sections] == [".common", ".tls_common"]
   let tls = part.sections[1]
   assert tls.kind == abi.SHT_NOBITS
   assert tls.flags.word_and(abi.SHF_TLS) != 0
@@ -36,9 +36,23 @@ test thread_local_commons_land_in_a_tls_common_section {
   assert part.relocations == [[], []]
 }
 
-test only_thread_local_commons_need_no_bss_section {
+test only_thread_local_commons_need_no_common_section {
   let thread = common("t", 4, 4, abi.STT_TLS)
   let part = commons.part([unit([null_symbol(), thread])], {})
   assert [section.name for section in part.sections] == [".tls_common"]
+  assert part.symbols[0].place is object.InSection(0)
+}
+
+test same_named_commons_merge_to_the_largest_size_and_alignment {
+  let first = unit([null_symbol(), common("x", 4, 4, 0)])
+  let second = unit([null_symbol(), common("x", 16, 8, 0)])
+  let part = commons.part([first, second], {})
+  assert part.sections.len() == 1
+  assert part.sections[0].name == ".common"
+  assert part.sections[0].size == 16
+  assert part.sections[0].align == 8
+  assert part.symbols.len() == 1
+  assert part.symbols[0].size == 16
+  assert part.symbols[0].value == 0
   assert part.symbols[0].place is object.InSection(0)
 }

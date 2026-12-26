@@ -6,12 +6,13 @@ use src.contracts.object
 type Found = {dropped: List[Bool], seen: Map[Int], owners: List[Int]}
 
 # Marks the members of every COMDAT group whose signature an earlier group, in this or an earlier object, already has.
+# GCC -g3 names each header's .debug_macro group wm4.*; a compilation unit refers to every copy, so they all stay.
 pure losers(unit: object.Object, earlier: Map[Int], object_index: Int) -> Found {
   var dropped = [false for _ in unit.sections]
   var owners = [-1 for _ in unit.sections]
   var seen = earlier
   for group in unit.groups {
-    if !group.comdat { continue }
+    if !group.comdat or group.signature.starts_with("wm4.") { continue }
     if group.signature in seen {
       let owner = seen.get(group.signature) ?? object_index
       for member in group.members {

@@ -79,6 +79,23 @@ test out_of_range_message_names_the_value_and_the_range {
   assert message(259, [0, 0], 65536) == "65536 does not fit: outside the range [-32768, 65536)"
 }
 
+test an_unresolved_weak_branch_becomes_a_nop {
+  let field = bytes.from_ints(BRANCH) ?? b""
+  let far = PLACE + 4294967296
+  match arm64.encode(283, field, relocation.Operands(symbol: 0, addend: 0, place: far, weak_undefined: true)) {
+    Ok(result) => assert result.hex() == "1f2003d5", result.hex()
+    Err(_) => assert false, "weak call"
+  }
+  match arm64.encode(282, field, relocation.Operands(symbol: 0, addend: 0, place: far, weak_undefined: true)) {
+    Ok(result) => assert result.hex() == "1f2003d5", result.hex()
+    Err(_) => assert false, "weak jump"
+  }
+  match arm64.encode(283, field, relocation.Operands(symbol: 0, addend: 0, place: far)) {
+    Ok(_) => assert false, "far call"
+    Err(_) => ()
+  }
+}
+
 pure u32bytes(values: List[Int]) -> Bytes {
   bytes.from_ints(values) ?? bytes.from_ints([])?
 }

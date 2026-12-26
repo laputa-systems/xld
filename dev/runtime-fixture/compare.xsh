@@ -171,10 +171,10 @@ pure segment_signature(elf: Elf) -> List[Str] {
   loads + extras
 }
 
-pure common_problems(label: Str, elf: Elf) -> List[Str] {
+pure common_problems(label: Str, elf: Elf, em: Int, arch: Str) -> List[Str] {
   var problems: List[Str] = []
   if elf.kind != ET_EXEC { problems += [f"{label}: ELF type is {elf.kind}, not ET_EXEC"] }
-  if elf.machine != EM_AARCH64 { problems += [f"{label}: machine is {elf.machine}, not AArch64"] }
+  if elf.machine != em { problems += [f"{label}: machine is {elf.machine}, not {arch}"] }
   if elf.entry <= 0 { problems += [f"{label}: entry is zero"] }
   if !in_executable(elf, elf.entry) { problems += [f"{label}: entry {elf.entry} is outside executable file contents"] }
   if section_named(elf.sections, ".symtab") == null { problems += [f"{label}: no .symtab"] }
@@ -260,10 +260,10 @@ pure compare_sections(reference: Elf, candidate: Elf) -> List[Str] {
   rows
 }
 
-pure compare_files(reference: Elf, candidate: Elf) -> List[Str] {
+pure compare_files(reference: Elf, candidate: Elf, em: Int, arch: Str) -> List[Str] {
   var problems: List[Str] = []
-  problems += common_problems("reference", reference)
-  problems += common_problems("candidate", candidate)
+  problems += common_problems("reference", reference, em, arch)
+  problems += common_problems("candidate", candidate, em, arch)
   let expected_segments = segment_signature(reference)
   let actual_segments = segment_signature(candidate)
   if expected_segments != actual_segments {
@@ -274,14 +274,17 @@ pure compare_files(reference: Elf, candidate: Elf) -> List[Str] {
 }
 
 proc main() {
-  if args.len() < 2 { fail "usage: compare.xsh -- REFERENCE CANDIDATE" }
+  if args.len() < 2 { fail "usage: compare.xsh -- REFERENCE CANDIDATE [TARGET]" }
+  let target = if args.len() > 2 { args[2] } else { "aarch64" }
+  let em = if target == "x86_64" { 62 } else { EM_AARCH64 }
+  let arch = if target == "x86_64" { "x86-64" } else { "AArch64" }
   let reference_data = fp"{args[0]}".read_bytes()?
   let candidate_data = fp"{args[1]}".read_bytes()?
   let reference = with_symbols(parse_elf(reference_data))
   let candidate = with_symbols(parse_elf(candidate_data))
   if reference.data.len() < 64 or !reference.data.starts_with(b"\x7fELF\x02\x01\x01") { fail "reference: not ELF64 little-endian" }
   if candidate.data.len() < 64 or !candidate.data.starts_with(b"\x7fELF\x02\x01\x01") { fail "candidate: not ELF64 little-endian" }
-  let problems = compare_files(reference, candidate)
+  let problems = compare_files(reference, candidate, em, arch)
   for problem in problems { eprint f"compare: {problem}" }
   if !problems.is_empty() { exit 1 }
   print f"compare: equivalent semantics: segments {reference.segments.len()} sections {reference.sections.len()} symbols {reference.symbols.len()} entry {reference.entry}"
