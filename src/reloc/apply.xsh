@@ -96,7 +96,7 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
   if meaning is relocation.GotBase { return got.base(resolution, layout) }
   if meaning is relocation.TpOffset or meaning is relocation.DtpOffset {
     let site = symbols.definition(resolution, object_index, entry.symbol)?
-    let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared
+    let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.Exec
     if site == null {
       if dynamic { return Ok(0) }
       return Err(failure.unsupported(f"{unit.name}: thread-local reference to undefined weak symbol {unit.symbols[entry.symbol].name}"))
@@ -108,12 +108,17 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
   }
   if meaning is relocation.Descriptor { return got.descriptor_address(resolution, layout, object_index, entry.symbol) }
   if meaning is relocation.ModuleSlot { return got.module_slot_address(resolution, layout, object_index, entry.symbol) }
+  if meaning is relocation.TlsGd { return got.tlsgd_address(resolution, layout, object_index, entry.symbol) }
   if call_through_plt(unit.machine, entry.kind) and entry.symbol >= unit.first_global {
     let name = unit.symbols[entry.symbol].name
     if let Ok(plt_site) = resolution.plt.get(name) { return arrange.symbol_address(resolution, layout, plt_site) }
   }
   let site = symbols.definition(resolution, object_index, entry.symbol)?
   if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
+  if meaning is relocation.SlotOffset {
+    let slot = got.slot_address(resolution, layout, object_index, entry.symbol)?
+    return Ok(slot - got.base(resolution, layout)?)
+  }
   if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, entry.symbol) }
   let target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
   if meaning is relocation.GotOffset { return Ok(target - got.base(resolution, layout)?) }
@@ -136,6 +141,7 @@ pure rewritten(resolution: plan.Resolution, layout: plan.Layout, object_index: I
 type RelaxPatch = {start: Int, contents: Bytes, absorbed: Int}
 
 const AMD64_PC32 = 2
+const AMD64_TLSLD = 20
 const ARM64_NONE = 0
 const ARM64_ADR_PREL_LO21 = 274
 const ARM64_ADR_PREL_PG_HI21 = 275
@@ -222,6 +228,13 @@ pure got_relaxation(resolution: plan.Resolution, layout: plan.Layout, object_ind
   }
 }
 
+pure rewrites_here(machine: request.Machine, output_kind: request.OutputKind, relax: Bool, data: Bytes, entry: object.Relocation) -> Bool {
+  if !sequence.rewrites(machine, data, entry) { return false }
+  let dynamic = output_kind is request.Pie or output_kind is request.Shared or output_kind is request.Exec
+  if !dynamic { return true }
+  entry.kind == AMD64_TLSLD and got.relaxes_tlsld(machine, output_kind, relax)
+}
+
 ## The final contents of a loaded input section that has file contents.
 export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int) -> Result[Bytes, failure.LinkError] {
   let unit = resolution.objects[object_index]
@@ -249,7 +262,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       position += 1 + patch.absorbed
       continue
     }
-    if relaxable_sequence(resolution, object_index, section, entry) {
+    if relaxable_sequence(resolution, object_index, section, entry) or rewrites_here(unit.machine, resolution.output_kind, resolution.relax, section.data, entry) {
       let patch = rewritten(resolution, layout, object_index, section_index, ordered, position)?
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
       if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
@@ -324,7 +337,7 @@ export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, obje
   var position = 0
   while position < sorted.len() {
     let entry = sorted[position].entry
-    if relaxable_sequence(resolution, object_index, section, entry) {
+    if relaxable_sequence(resolution, object_index, section, entry) or rewrites_here(unit.machine, resolution.output_kind, resolution.relax, section.data, entry) {
       let patch = rewritten(resolution, layout, object_index, section_index, mapped, position)?
       let replacements = sequence.emitted_kinds(unit.machine, mapped, position, patch.absorbed)
       if position + 1 + patch.absorbed > sorted.len() { return Err(failure.malformed(unit.name, f"a relocation sequence in {section.name} lies outside the section")) }

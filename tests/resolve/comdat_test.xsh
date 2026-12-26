@@ -114,3 +114,10 @@ test gcc_debug_macro_groups_are_all_kept {
   assert all[0].sections[0].kind == abi.SHT_NULL
   assert all[1].sections[0].kind == abi.SHT_NULL
 }
+
+test debug_macro_groups_are_never_uniquified {
+  let both = comdat.deduplicate([unit("a.o", [grouped("wm4.a.h", true)]), unit("b.o", [grouped("wm4.a.h", true)])])
+  assert both[0].sections[2].kind == abi.SHT_PROGBITS
+  assert both[1].sections[2].kind == abi.SHT_PROGBITS
+  assert both[1].sections[3].kind == abi.SHT_RELA
+}

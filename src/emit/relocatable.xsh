@@ -245,11 +245,13 @@ pure local_symbols(objects: List[object.Object], placed: Placed, lead: Int) -> R
       var entry: Entry? = null
       match symbol.place {
         object.InSection(section) => {
-          let spot = spots[spot_starts[owner] + section]
-          if spot.out >= 0 {
-            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
-          } else if unit.sections[section].kind == abi.SHT_GROUP {
-            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: 0, size: symbol.size, section: false)
+          if unit.sections[section].kind == abi.SHT_GROUP {
+            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size, section: false)
+          } else {
+            let spot = spots[spot_starts[owner] + section]
+            if spot.out >= 0 {
+              entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
+            }
           }
         }
         object.InObject(other, section) => {
