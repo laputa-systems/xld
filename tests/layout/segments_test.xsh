@@ -443,3 +443,19 @@ test relro_zero_filled_sections_extend_the_segment_without_file_bytes {
   assert bss.address >= relro.address + relro.memory_size
   assert relro.file_size < relro.memory_size
 }
+
+test file_sections_after_a_zero_filled_relro_section_keep_their_address_mapping {
+  let sections = [section(".rodata", abi.SHT_PROGBITS, READONLY, 1, 16), section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".copyrel.rel.ro", abi.SHT_NOBITS, DATA, 16, 128), section(".data", abi.SHT_PROGBITS, DATA, 8, 24), section(".bss", abi.SHT_NOBITS, DATA, 8, 64)]
+  for kind in [request.StaticPie, request.Exec] {
+    let layout = laid_out(sections, request.Amd64, segments.Options(), kind)
+    let data = chunk(layout, ".data")
+    assert data.offset > 0
+    for segment in loads(layout) {
+      for found in layout.chunks {
+        if found.kind == abi.SHT_NOBITS or found.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
+        if found.address < segment.address or found.address + found.size > segment.address + segment.file_size { continue }
+        assert found.offset - segment.offset == found.address - segment.address, f"{found.name} at {found.address} is at file offset {found.offset} in segment {segment.address}"
+      }
+    }
+  }
+}

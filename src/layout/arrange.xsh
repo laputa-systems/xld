@@ -302,7 +302,15 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     if relro_start != null and relro_end == null and !in_relro {
       # The first section after the region starts on a new page, so the pages of the region can be protected alone.
       let end = align_up(address, page)
-      if own_rank != 3 { offset += end - address }
+      if own_rank != 3 {
+        if policy.binary or new_segment {
+          offset += end - address
+        } else {
+          # Zero-filled sections in the region take memory but no file bytes, so the file offset follows the segment.
+          let last = segments[segments.len() - 1]
+          offset = last.offset + end - last.address
+        }
+      }
       address = end
       relro_end = end
     }
