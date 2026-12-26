@@ -50,7 +50,7 @@ shared-library	strong	dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh ladder/
 pack-static	strong	static-pie,tls-static	accepted	+src/,+tests/	sh dev/cases.sh @pack-static
 pack-archives	cheap	inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives
 pack-archives-dynamic	cheap	inputs,dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives-dynamic
-pack-non-utf8	cheap	inputs	landed	+src/,+tests/	sh dev/cases.sh @pack-non-utf8
+pack-non-utf8	cheap	inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-non-utf8
 pack-map	cheap	dynamic-pie,map	accepted	+src/,+tests/	sh dev/cases.sh @pack-map
 pack-relr	strong	shared-library,relr	accepted	+src/,+tests/	sh dev/cases.sh @pack-relr
 pack-emit-relocs	strong	dynamic-pie,relocatable,emit-relocs	accepted	+src/,+tests/	sh dev/cases.sh @pack-emit-relocs
@@ -83,8 +83,8 @@ pack-relocatable	strong	relocatable,dynamic-pie	accepted	+src/,+tests/	sh dev/ca
 pack-diagnostics	cheap	demangle,shared-library,symbol-options	accepted	+src/,+tests/	sh dev/cases.sh @pack-diagnostics
 pack-version-scripts	strong	version-script-parser,shared-library,version-assign	accepted	+src/,+tests/	sh dev/cases.sh @pack-version-scripts
 pack-dynamic	strong	shared-library	accepted	+src/,+tests/	sh dev/cases.sh @pack-dynamic
-static-gate	coordinator	pack-static,pack-archives,merge-strings,eh-frame,build-id,response-files,defsym	pending	+src/,+tests/,+docs/	sh dev/cases.sh @pack-static
-dynamic-gate	coordinator	static-gate,pack-archives-dynamic,shared-library,pack-map,pack-relr,pack-emit-relocs,pack-thunks,pack-gc,pack-debug-sections,pack-separate-debug,pack-icf,pack-weak,pack-gdb-index,pack-strip,pack-copyrel-plt,pack-symbol-versions,pack-section-order,pack-hardening,pack-scripts,pack-exports,pack-files,pack-tls,pack-needed,pack-relocatable,pack-diagnostics,pack-version-scripts,pack-dynamic	pending	+src/,+tests/,+docs/	make score
+static-gate	coordinator	pack-static,pack-archives,merge-strings,eh-frame,build-id,response-files,defsym	accepted	+src/,+tests/,+docs/	sh dev/cases.sh @pack-static
+dynamic-gate	coordinator	static-gate,pack-archives-dynamic,shared-library,pack-map,pack-relr,pack-emit-relocs,pack-thunks,pack-gc,pack-debug-sections,pack-separate-debug,pack-icf,pack-weak,pack-gdb-index,pack-strip,pack-copyrel-plt,pack-symbol-versions,pack-section-order,pack-hardening,pack-scripts,pack-exports,pack-files,pack-tls,pack-needed,pack-relocatable,pack-diagnostics,pack-version-scripts,pack-dynamic	accepted	+src/,+tests/,+docs/	make score
 performance	coordinator	static-gate	pending	+src/,+tests/,+docs/	make score
 crabc-static	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
 crabc-dynamic	coordinator	dynamic-gate,crabc-static	blocked	+src/,+tests/,+docs/	make score

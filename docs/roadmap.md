@@ -54,34 +54,30 @@ The campaign is running. main holds the judge, the lab for both processors, a li
 
 ### Where it stands
 
-54 of 93 units are accepted, 29 are landed, 4 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively; the x86_64 column is the threadripper refresh at `0229a7e` (`59deb7e`, +1, no loss) and the aarch64 column the ratchet at `0229a7e`:
+57 of 93 units are accepted, 29 are landed, 1 is pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
 | Own ladder | 36 of 36 | 36 of 36 |
-| Donor, static | 45 of 46 | 53 of 54 |
-| Donor, dynamic | 394 of 395 | 432 of 433 |
+| Donor, static | 46 of 46 | 54 of 54 |
+| Donor, dynamic | 395 of 395 | 433 of 433 |
 
-Four native rows remain unrecorded in the whole matrix, all owned by `pack-non-utf8` and blocked on an XSH API for non-UTF-8 argv: `donor/non-utf8-paths` (aarch64 and x86_64, static) and `donor/symbol-name-bytes` (aarch64 and x86_64, dynamic). Every other donor and ladder case passes natively on both processors; all landed packs are accepted. The 29 landed units are the components (`inputs`, `got`, `gc`, `dynamic-pie`, `shared-library`, `pack-static`, etc.) that the gates build on.
+`pack-non-utf8` landed at `99bfed0` and was accepted: XLD adopts XSH's byte-native argv (`proc main(...argv: List[Bytes])`, already in the pinned `be6de066` release), decodes argument, response-file, linker-script and archive name bytes with the bijective ELF name codec, and restores the bytes at every filesystem boundary and in emitted tables (`src/io/host_paths.xsh`). `static-gate` and `dynamic-gate` are accepted; every admitted donor and ladder case passes natively on both processors, and all landed packs are accepted. The 29 landed units are the components (`inputs`, `got`, `gc`, `dynamic-pie`, `shared-library`, `pack-static`, etc.) that the gates build on.
 
 Since the first dynamic slice, roughly forty pack and follow-up units landed: scripts/version/export/needed/relocatable/relr/TLS/diagnostics/map/emit-relocs/hardening/files/gc/icf/strip/gdb-index/debug-sections/weak/archives/dynamic/thunks/section-placement/copyrel-plt families, plus amd64 follow-ups (`pack-amd64-pie-copyrel`, `pack-amd64-misc`, `pack-amd64-exception`, `pack-amd64-dynamic-reloc`, `pack-amd64-tls-large`, `pack-amd64-dynamic-layout`, `pack-amd64-apx-relax`) that closed x86_64-only rows in already-landed packs (`donor/arch-x86_64-relax`'s APX r16-r31 GOTPCRELX relaxation was the last one).
 
-`static-gate` and `dynamic-gate` are pending, missing only the `pack-non-utf8` rows: each gate's remaining functional gap is the same four rows. `performance` is pending phase-timing instrumentation.
+`performance` is the only pending unit. The remaining blocked units wait on the owner (crabc artifacts, `buildlib`, canary, self-host, Mach-O).
 
 An early fleet-scale static-link feasibility fixture (`dev/runtime-fixture`, `docs/runtime-fixture.md`) links an independently compiled XSH runtime object closure (1,309 objects, 36.7 MB on aarch64; 1,218 objects, 35.1 MB on x86_64 via `TARGET=x86_64`, landed at `9695f6c`) and compares `xld` with mold. Both produce correct, runnable binaries with equivalent semantics; on threadripper x86_64 (landed fixture, three rounds) xld takes 427-431 MB peak RSS and 56-63 s user time against mold 42-45 MB and 172-258 ms wall, output 24,304 B smaller than mold's. Phase timings are still not instrumented; the lab substrate-performance lane (LAB-9/LAB-10, `joshuarli/lab`) measured 68.2 GB allocated for the 36.7 MB aarch64 input, attributed 73% of execution bytes to `is_dead`/`got_relaxation`/`section_address`, and prototyped a shared-list evaluation change that cuts allocation bytes 76% and CPU 27% (xsh#1669, upstream review).
 
 ### Resume here
 
-The conformance campaign is at the owner-blocked boundary: the matrix is complete except `pack-non-utf8`, which needs an XSH byte-argv surface (owner decision) before `static-gate` and `dynamic-gate` can be accepted. The `performance` unit awaits an env-gated phase-timing hook (`XLD_TIMING` or `link.profile`) and the lab's substrate proposals; the fixture x86_64 parameterization is landed.
+The correctness campaign is complete on the admitted matrix: both native gates are accepted and every admitted case passes natively on aarch64 and x86_64. The frontier is performance: `performance` is pending an env-gated phase-timing hook (`XLD_TIMING`), a paired baseline/ratchet harness over the runtime fixture on both native hosts, and adoption of the XSH substrate improvements (P0 shared/frozen lists, `xsh#1669`) as they are released.
 
 ### Known gaps to carry into later units
 
-- `ladder/08-overflow` fails on aarch64 only because of wording. The link is refused, but `src/reloc/arm64.xsh:137` says "is not in [...)" where the rung expects "out of range" or "does not fit", as the amd64 encoder says. `src/reloc/tls.xsh` words it the same way.
-- `-r` refuses `--build-id`, concatenates `.eh_frame` as an ordinary section, and refuses a kept relocation into a dropped COMDAT group. The last is common in C++ objects. All belong to `pack-relocatable`.
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
-- Linker scripts carrying PROVIDE or VERSION blocks are refused in `src/io/inputs.xsh`; `pack-scripts` and `pack-version-scripts` cover them.
-- Copy relocations are refused by name (`needs a copy relocation or -fPIC`) until `pack-copyrel-plt`; a shared library's symbol versions and version scripts wait for `pack-symbol-versions`.
-- `xld` has no phase timing instrumentation; the runtime fixture reports total wall/CPU time and peak RSS only. The fixture also keeps `.gcc_except_table.<symbol>` sections separate where mold merges them (output 11.4% larger on that fixture).
+- `xld` has no phase timing instrumentation yet; the runtime fixture reports total wall/CPU time and peak RSS only. The fixture also keeps `.gcc_except_table.<symbol>` sections separate where mold merges them (output 11.4% larger on that fixture).
 - Standards gate `e359f28..89358a3` ran with a fresh River DeepSeek reviewer (verdict must-fix, 20 grouped findings). Disposition: not applied where the repository's own contract wins — donor-worded exit status 1 and refusal text (`tests/ladder/common.inc`, `src/cli/arguments.xsh`), `--help` refused by name, `Str` paths in `Request`, flat `LinkError` messages, and table-driven CLI dispatch are deliberate, documented shapes; signal handling in `src/main.xsh` and atomic staging wait for an XSH signal API; `dev/` shellcheck disables, `sh -c` wrappers and the deleted `dev/check.sh` cases-table validation (including duplicate-row detection in `dev/score.awk`) are follow-up hardening. Remaining findings are tracked here for the next standards pass.
 - The commit `e704d4c` is titled as a documentation change but holds the judge and the first linker; the commit after it says so.
 
