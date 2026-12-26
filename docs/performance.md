@@ -174,6 +174,7 @@ published release until one carries the same commits.
 | substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | aarch64-linux-musl | 23,996,208 / `fdb517a3fa3ae85fde6e8b287bbe597e47254ed75657955fcf55ee360d4a9182` | 35,438,256 / `18bd9393ba7e88f563392a3d0f5a469de42afe2b56ccfd8a9f31cdaf97465912` |
 | substrate + P1 | `96ab6516f87a40bd270b0a628098ff9135f590c6` | x86_64-linux-musl | 30,926,040 / `21007780d9c39d77fc4c0968ca7abbc2143437f1eb02da278ef5c392772438d5` | 44,398,808 / `f50f6831cb51486b05ce65975f51017ce858e0caa739cd53533844f2a4b5e8c9` |
 | substrate + P1 + #1696 | `cbfcff1791a41ceecc43db100081303af6355549` | x86_64-linux-musl | 30,926,808 / `96555d3fd62cfc00fb117af53744e760f6995f4115a429054178d88506a00d7b` | 44,400,344 / `5b1d0b70034531b895ad6e295a8f7380f0ffc75ccda264b45acacc87d3b454de` |
+| substrate + P1 + #1696 | `cbfcff1791a41ceecc43db100081303af6355549` | aarch64-linux-musl | 24,019,632 / `010aa8eff5ec7980cfbca67fa6cb859bf9f8dcfbe193bf649ae02939a2f9cd95` | 35,462,448 / `10cd9b3d89c45e3d3a0f98e50dc49e0bd3efe12625b57bbf7dc32bc2c9d12948` |
 | base | `be6de06694f173768f54a60d178e327a070ff3aa` | x86_64-linux-musl | 33,144,024 / `40702c61193c5f2b44620d859fd1b62a4f0cb06448412c28a916f75248832878` | 48,441,560 / `9b6d75c630710b87dd2fca6c99c9570f775410b017420f5d6436623e02ba007c` |
 
 `2be6974b1` contains #1669 shared lists, #1686 byte-native Path accessors, #1688 iteration
@@ -325,3 +326,37 @@ once a release carries `cbfcff179`. The columnar fixture probe on the `cbfcff179
 reproduces the P1-pair counters exactly (records 979.6 MB / 7.615 M / 177.56 MB; direct
 columnar parse 977.8 MB / 6.690 M / 108.35 MB; same checksum 53,146,087,204) at 2.98 s and
 3.25 s wall.
+
+### Per-call frame allocations in the relocation loop
+
+With the `cbfcff179` pair an `xsht profile` of the x86_64 fixture link showed the largest
+remaining execution allocation was per-call frames: pure helpers that match on
+`request.Machine` (or an enum payload) allocate about 1.9-2.9 kB per call, so the relocation
+loop paid them on every one of its 219,088 entries (`field_width`, `might_relax`,
+`relaxable_sequence`, `rewrites_here` each twice via `sequence.rewrites`, plus `got.reference`,
+`encoded` and `tombstone.is_dead`). Micro-repro on the same pair: `pure f(x: Int) -> Bool { x ==
+1 or x == 2 }` costs 0.1 B/call, `if x == 1 { return true }; x == 2` 184 B, `match machine` on a
+two-variant enum about 2,000 B, and a `match` over a payload enum with a list index 312 B. The
+XSH captain is widening the scalar plan to admit these bodies; independently, `relocated()` was
+restructured in XLD (branch `hill/perf-substrate-adopt`, commit `e83ea06`) to cache field widths
+and operand classes per relocation kind across a section and to inline the per-kind got and TLS
+predicates with one hoisted machine test.
+
+Measured on the fixture with the `cbfcff179` pair, xld `5d94f49` unmodified against the adoption
+branch (`3773d8e` read_le + in-place `with_bytes`; `e83ea06` adds the relocation-loop caches):
+
+| host | variant | execution bytes | allocation count | peak | relocate (round 1 / 2) | output SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| x86_64 | unmodified | 19.651 GB | 80.42 M | 398.76 MB | 9.07 / 8.72 s (904 / 870 ticks) | `e710c9c1…` |
+| x86_64 | `3773d8e` | 19.297 GB (-1.80%) | 75.10 M (-6.65%) | 398.76 MB | 9.19 / 8.87 s (916 / 885 ticks) | `e710c9c1…` |
+| x86_64 | `e83ea06` | 15.618 GB (-20.5%) | 64.43 M (-19.9%) | 398.75 MB | 6.04 / 6.47 s (599 / 645 ticks) | `e710c9c1…` |
+| aarch64 | unmodified | 14.987 GB | 72.53 M | 448.85 MB | 12.51 / 13.41 s (1250 / 1337 ticks) | `f6adabb3…` |
+| aarch64 | `e83ea06` | 11.610 GB (-22.5%) | 58.71 M (-19.0%) | 448.84 MB | 7.93 / 9.57 s (793 / 956 ticks) | `f6adabb3…` |
+
+Output bytes and SHA-256 are identical in every row (x86_64 6,393,936 B; aarch64 6,823,728 B).
+Wall medians on x86_64 were 38.4 s unmodified and 36.1 s at `e83ea06` (loads 2.7-4.2, so wall
+is noisy; the phase CPU ticks are the comparison figure); on aarch64 the two rounds ran 41.7 and
+41.4 s unmodified against 33.7 and 37.5 s at `e83ea06` (load 0.92-0.96). The relocation loop's
+remaining per-kind helpers (`encoded`, `amd64.encode`, `tombstone.is_dead`) are still per-call
+frame allocations and stay as follow-ups while XSH's scalar plan work lands. The adoption branch
+stays unlanded until the `tools.toml` pin bumps to a release containing `cbfcff179`.
