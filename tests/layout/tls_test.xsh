@@ -84,6 +84,19 @@ test zeroed_thread_data_takes_no_address_space_and_no_file_space {
   assert loaded[0].memory_size < 4096
 }
 
+test distinct_zeroed_thread_sections_do_not_share_an_address {
+  let layout = laid_out([
+    section(".tbss", abi.SHT_NOBITS, THREAD_LOCAL, 1, 1024),
+    section(".tcommon", abi.SHT_NOBITS, THREAD_LOCAL, 1, 1024),
+    section(".data", abi.SHT_PROGBITS, WRITABLE, 8, 8),
+  ])
+  let zeroes = chunk(layout, ".tbss")
+  let common = chunk(layout, ".tcommon")
+  assert common.address == zeroes.address + 1024
+  assert tls_segment(layout).memory_size == 2048
+  assert chunk(layout, ".data").address == arrange.align_up(zeroes.address, 8)
+}
+
 test the_template_is_aligned_for_its_most_aligned_section {
   let layout = laid_out([
     section(".tdata", abi.SHT_PROGBITS, THREAD_LOCAL, 4, 4),

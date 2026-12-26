@@ -73,7 +73,8 @@ export const R_AARCH64_TLSDESC_ADD_LO12 = 564
 export const R_AARCH64_TLSDESC_CALL = 569
 ## The dynamic relocation that fills a thread-local descriptor.
 export const R_AARCH64_TLSDESC = 1031
-const R_AARCH64_TLS_DTPREL64 = 1029
+## The 64-bit offset from the start of a thread-local block, which fills a general-dynamic slot.
+export const R_AARCH64_TLS_DTPREL64 = 1029
 ## The 64-bit offset from the thread pointer, which fills a thread-pointer slot.
 export const R_AARCH64_TLS_TPREL64 = 1030
 

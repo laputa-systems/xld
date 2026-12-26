@@ -288,7 +288,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
       warnings += applied.warnings
     }
   }
-  let dynamic_slots = got.slots(objects, machine, dynamic_output)
+  let dynamic_slots = got.slots(objects, machine, dynamic_output, got.relaxes_tlsld(machine, effective.output_kind, effective.relax))
   let plt_bti = machine is request.Arm64 and property.arm64_bti(properties.entries)
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?

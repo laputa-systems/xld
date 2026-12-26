@@ -112,6 +112,7 @@ pure null_place_identity(symbol: object.Symbol) -> Str {
     object.OrderSymbol(name) => f"ordersymbol {name}"
     object.PhysChunkStart(name) => f"physchunkstart {name}"
     object.PhysChunkEnd(name) => f"physchunkend {name}"
+    object.TlsBlockStart => "tlsblockstart"
   }
 }
 

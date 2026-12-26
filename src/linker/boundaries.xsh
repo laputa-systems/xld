@@ -119,6 +119,7 @@ pure standard(name: Str, arrays: Map[Bool]) -> object.Place? {
     # No input yet makes indirect-function relocations, so the range is empty.
     "__rela_iplt_start" => object.Absolute
     "__rela_iplt_end" => object.Absolute
+    "_TLS_MODULE_BASE_" => object.TlsBlockStart
     else => null
   }
 }
@@ -137,6 +138,7 @@ pure physical_boundary(name: Str, section_names: Map[Bool], physical: Bool) -> o
 # Whether a synthetic symbol of this name overrides an input definition, as the donor's internal object takes priority.
 pure always_synthetic(name: Str, section_names: Map[Bool], physical: Bool, start_stop: Bool = false) -> Bool {
   if name in CONDITIONAL_NAMES { return false }
+  if name == "_TLS_MODULE_BASE_" { return true }
   if name in ALWAYS_NAMES or boundary(name, section_names) != null or physical_boundary(name, section_names, physical) != null { return true }
   if start_stop {
     for prefix in ["__start_", "__stop_"] {
@@ -186,7 +188,8 @@ export pure overridden(objects: List[object.Object], physical: Bool = false, sta
 }
 
 pure synthetic(name: Str, place: object.Place, visibility: Int = STV_HIDDEN) -> object.Symbol {
-  object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: visibility, place: place)
+  let kind = if name == "_TLS_MODULE_BASE_" { abi.STT_TLS } else { 0 }
+  object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: kind, visibility: visibility, place: place)
 }
 
 pure section_names_in_order(objects: List[object.Object]) -> List[Str] {

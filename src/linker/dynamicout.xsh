@@ -818,43 +818,78 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
           }
         }
       }
-      if meaning is relocation.Descriptor or meaning is relocation.ModuleSlot {
+      if meaning is relocation.Descriptor {
         if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
-        let descriptor = meaning is relocation.Descriptor
-        let key = if descriptor { got.descriptor_key(unit, object_index, entry.symbol) } else { got.module_key(unit, object_index, entry.symbol) }
+        let key = got.descriptor_key(unit, object_index, entry.symbol)
         let first = slots.get(key) ?? -1
         if first < 0 { return Err(failure.malformed(unit.name, "thread-local relocation without a slot")) }
-        let slot_key = f"{if descriptor { "d" } else { "m" }}:{first}"
+        let slot_key = f"d:{first}"
         if slot_key not in seen_fixed {
           seen_fixed[slot_key] = true
           let offset = first * WORD_SIZE
           let symbol = unit.symbols[entry.symbol]
-          if descriptor {
-            var named = false
-            if entry.symbol >= unit.first_global {
-              match decide(symbol.name, kind, sites, objects, import_set, wanted, applied, extra) {
-                Named => {
-                  result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.tlsdesc(machine), name: symbol.name, addend: entry.addend)]
-                  result.imports = add_unique(result.imports, symbol.name)
-                  named = true
-                }
-                else => ()
+          var named = false
+          if entry.symbol >= unit.first_global {
+            match decide(symbol.name, kind, sites, objects, import_set, wanted, applied, extra) {
+              Named => {
+                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.tlsdesc(machine), name: symbol.name, addend: 0)]
+                result.imports = add_unique(result.imports, symbol.name)
+                named = true
               }
+              else => ()
             }
-            if !named {
-              var target: object.Symbol? = null
-              if entry.symbol < unit.first_global {
-                target = input_local_target(object_index, symbol)
-              } else if symbol.name in sites {
-                target = global_reference(symbol.name)
-              } else if symbol.place is object.Absolute {
-                target = null
+          }
+          if !named {
+            var target: object.Symbol? = null
+            if entry.symbol < unit.first_global {
+              target = input_local_target(object_index, symbol)
+            } else if symbol.name in sites or symbol.name in extra {
+              target = global_reference(symbol.name)
+            } else if symbol.place is object.Absolute {
+              target = null
+            }
+            let constant = if target == null and entry.symbol < unit.first_global { symbol.value + entry.addend } else if target == null { entry.addend } else { 0 }
+            result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.tlsdesc(machine), addend: constant, target: target)]
+          }
+        }
+      }
+      if meaning is relocation.ModuleSlot {
+        if got.relaxes_tlsld(machine, kind, wanted.relax) { continue }
+        if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
+        let key = got.module_key(unit, object_index, entry.symbol)
+        let first = slots.get(key) ?? -1
+        if first < 0 { return Err(failure.malformed(unit.name, "thread-local relocation without a slot")) }
+        let slot_key = f"m:{first}"
+        if slot_key not in seen_fixed {
+          seen_fixed[slot_key] = true
+          let offset = first * WORD_SIZE
+          result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.dtpmod(machine), addend: 0)]
+        }
+      }
+      if meaning is relocation.TlsGd {
+        if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
+        let key = got.tlsgd_key(unit, object_index, entry.symbol)
+        let first = slots.get(key) ?? -1
+        if first < 0 { return Err(failure.malformed(unit.name, "thread-local relocation without a slot")) }
+        let slot_key = f"gd:{first}"
+        if slot_key not in seen_fixed {
+          seen_fixed[slot_key] = true
+          let offset = first * WORD_SIZE
+          let symbol = unit.symbols[entry.symbol]
+          var named = false
+          if entry.symbol >= unit.first_global {
+            match decide(symbol.name, kind, sites, objects, import_set, wanted, applied, extra) {
+              Named => {
+                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.dtpmod(machine), name: symbol.name, addend: 0)]
+                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset + WORD_SIZE, kind: relocpie.tls_offset(machine), name: symbol.name, addend: 0)]
+                result.imports = add_unique(result.imports, symbol.name)
+                named = true
               }
-              let constant = if target == null and entry.symbol < unit.first_global { symbol.value + entry.addend } else if target == null { entry.addend } else { 0 }
-              result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.tlsdesc(machine), addend: constant, target: target)]
+              else => ()
             }
-          } else {
-            result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: amd64.R_X86_64_DTPMOD64, addend: 0)]
+          }
+          if !named {
+            result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.dtpmod(machine), addend: 0, target: null)]
           }
         }
       }

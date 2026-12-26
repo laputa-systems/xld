@@ -30,6 +30,13 @@ type Entry = {name: Str, info: Int, shndx: Int, value: Int, size: Int, other: In
 type Placement = {shndx: Int, value: Int}
 
 # The first or last output section called name, for the symbols that mark its edges.
+pure tls_section(layout: plan.Layout) -> Int {
+  for position, chunk in layout.chunks {
+    if chunk.flags.word_and(abi.SHF_TLS) != 0 { return position + 1 }
+  }
+  abi.SHN_ABS
+}
+
 pure edge_index(layout: plan.Layout, name: Str, last: Bool) -> Int {
   var found = 0
   for position, chunk in layout.chunks {
@@ -79,6 +86,12 @@ pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[Lis
     object.InObject(owner, section) => in_section(resolution, layout, shndx, site, owner, section, in_file)
     object.ChunkStart(name) => Ok(Placement(shndx: edge_index(layout, name, false), value: arrange.symbol_address(resolution, layout, site)?))
     object.ChunkEnd(name) => Ok(Placement(shndx: edge_index(layout, name, true), value: arrange.symbol_address(resolution, layout, site)?))
+    object.TlsBlockStart => {
+      let template = thread.segment(layout)
+      if template == null { return Ok(Placement(shndx: abi.SHN_ABS, value: 0)) }
+      let address = arrange.symbol_address(resolution, layout, site)?
+      Ok(Placement(shndx: tls_section(layout), value: address - thread.block_start(template)))
+    }
     else => edge_of_image(resolution, layout, site)
   }
 }
