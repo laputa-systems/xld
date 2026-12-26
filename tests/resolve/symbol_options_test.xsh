@@ -492,3 +492,21 @@ test init_and_fini_symbols_are_gc_roots_with_their_defaults_and_options {
   let custom = gc.collect(resolution, {...base, init: "myinit"})?
   assert kept(custom) == [0, 1, 1, 0, 1]
 }
+
+test a_hidden_reference_is_not_defined_by_a_shared_library_plt_stub {
+  let hidden = symbol("private_helper", abi.STB_GLOBAL, 0, 2, object.Undefined, 0)
+  let caller = unit("a.o", [null_section(), code(".text")], [global("main", object.InSection(1)), hidden], [[], [reloc(0, 2)]])
+  let linker = object.Object(
+    name: "<linker>", machine: request.Amd64,
+    sections: [null_section(), section(".plt", abi.SHT_PROGBITS, TEXT, 16)],
+    symbols: [null_symbol(), global("private_helper", object.InSection(1))],
+    first_global: 1,
+    relocations: [[], []],
+  )
+  var imports: Map[Bool] = {}
+  imports["private_helper"] = true
+  let resolution = symbols.resolve([caller, linker], imports: imports)?
+  let finding = unresolved.references(resolution, plain_request(), unresolved.MissingError)
+  assert finding.errors.len() == 1
+  assert finding.errors[0].starts_with("undefined symbol: private_helper\n")
+}

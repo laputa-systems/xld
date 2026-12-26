@@ -1,6 +1,8 @@
 ##! The link pipeline and the entry point for in-process callers.
 
+use src.contracts.abi
 use src.contracts.failure
+use src.contracts.linker
 use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
@@ -26,6 +28,7 @@ use src.io.version_files
 use src.layout.arrange
 use src.layout.placement
 use src.layout.discard
+use src.layout.initfini
 use src.layout.merge
 use src.layout.segments as segs
 use src.linker.assemble
@@ -116,7 +119,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: (wanted.output_kind == request.Static or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
-    Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
@@ -148,6 +150,11 @@ type Built = {
 
 type Retained = {names: List[Str], data: Bytes}
 
+pure relocatable_part(machine: request.Machine, part: linker.Part) -> contract.Object {
+  let null_section = contract.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+  contract.Object(name: "<linker>", machine: machine, sections: [null_section] + part.sections, symbols: part.symbols, first_global: 0, relocations: [[]] + part.relocations)
+}
+
 proc read_retained(path: Str) -> Result[Retained, failure.LinkError] {
   match fp"{path}".read_bytes() {
     Ok(data) => Ok(Retained(names: symtab.retained_names(data), data: data))
@@ -172,7 +179,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   repro_files += loaded.captures
   let version_sources = version_files.read(wanted, loaded.versions)?
   let sources = loaded.sources
-  if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
+  if sources.is_empty() and loaded.libraries.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
   let assigned = scripts.defsyms(loaded.assignments)
   var effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
@@ -190,10 +197,20 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   let library_claims = needed.claims(loaded.libraries)
   let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs, library_claims: library_claims)?
   var objects = [version_names.normalize(unit) for unit in selected.objects]
-  if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
-  let machine = machine_for(effective, objects)?
+  if objects.is_empty() and !(effective.output_kind == request.Shared and !loaded.libraries.is_empty()) {
+    return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed"))
+  }
+  let machine = if objects.is_empty() {
+    let chosen = effective.machine ?? loaded.libraries[0].library.machine
+    for input in loaded.libraries {
+      if input.library.machine != chosen { return Err(failure.LinkError.Usage(message: f"{input.path}: incompatible file type: built for another processor")) }
+    }
+    chosen
+  } else {
+    machine_for(effective, objects)?
+  }
   let reducible = effective.gc_sections or effective.strip != request.KeepAll or !effective.discard_sections.is_empty() or effective.oformat_binary or effective.icf != request.IcfOff
-  if !reducible and arrange.over_output_limit(objects, placement.settings_of(effective), false)? {
+  if effective.output_kind != request.Relocatable and !reducible and arrange.over_output_limit(objects, placement.settings_of(effective), false)? {
     return Err(failure.unsupported("too many output sections"))
   }
   var trace_lines: List[Str] = []
@@ -204,11 +221,37 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   }
   if effective.output_kind == request.Relocatable {
     var relocatable_objects = objects
-    if effective.gdb_index { relocatable_objects = debug_inputs.scan(objects)?.objects }
+    if effective.gdb_index { relocatable_objects = debug_inputs.scan(relocatable_objects)?.objects }
     if effective.strip != request.KeepAll { relocatable_objects = discard.strip_debug(relocatable_objects) }
+    relocatable_objects = defsym.override(relocatable_objects, defined_names)
+    let merged = merge.merge(relocatable_objects, null)?
+    relocatable_objects = merged.objects
+    let properties = property.construct(relocatable_objects, machine, effective, [input.library for input in loaded.libraries])
+    relocatable_objects = properties.objects
+    var relocatable_warnings: List[Str] = []
+    var relocatable_errors: List[Str] = []
+    for diagnostic in properties.diagnostics {
+      if diagnostic.warning {
+        if !effective.no_warnings {
+          if effective.fatal_warnings { relocatable_errors += [diagnostic.message] } else { relocatable_warnings += [diagnostic.message] }
+        }
+      } else {
+        relocatable_errors += [diagnostic.message]
+      }
+    }
+    if !relocatable_errors.is_empty() { return Err(failure.LinkError.Report(lines: relocatable_errors)) }
+    var with_parts = relocatable_objects
+    if !merged.part.sections.is_empty() { with_parts += [relocatable_part(machine, merged.part)] }
+    if !properties.part.sections.is_empty() { with_parts += [relocatable_part(machine, properties.part)] }
+    if !effective.defsyms.is_empty() {
+      let sites = symbols.resolve(with_parts, allow_multiple: true)?.sites
+      let aliases = defsym.part(with_parts, sites, [], effective.defsyms, relocatable: true)?
+      with_parts += [relocatable_part(machine, aliases)]
+    }
+    let prepared = placement.prepare(placement.settings_of(effective))?
     let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
-    let image = relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections, build_id: effective.build_id, package_metadata: effective.package_metadata, random: random)?
-    return Ok(Built(image: image, removed: [], groups: [], trace_lines: trace_lines, repro_files: repro_files))
+    let image = relocatable.combine(with_parts, machine, effective.limits, effective.compress_debug_sections, build_id: effective.build_id, package_metadata: effective.package_metadata, random: random, merge_sections: effective.relocatable_merge_sections, prepared: prepared)?
+    return Ok(Built(image: image, removed: [], groups: [], warnings: relocatable_warnings, trace_lines: trace_lines, repro_files: repro_files))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   let chosen_provides = provides.choose(loaded.provides, objects, effective)
@@ -280,12 +323,13 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     }
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
+  objects = initfini.convert_legacy(objects)?
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null, effective.start_stop)
   let object_sites = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?.sites
   let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, marked)
   var imports: Map[Bool] = {}
-  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind, marked, effective.z_dynamic_undefined_weak) }
+  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind, dynamicout.promotes_weak(effective, effective.output_kind), marked) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
   var seen_shlibs: Map[Bool] = {}
   var shlibs: List[unresolved.ShlibFile] = []

@@ -77,8 +77,9 @@ export pure override(objects: List[object.Object], defined: List[Str]) -> List[o
 
 # The symbol an alias copies, with the place spelled so that it means the same in the linker's object. Null for a name
 # that nothing defines yet.
-pure target_symbol(target: Str, objects: List[object.Object], sites: Map[plan.Site], edges: Map[object.Symbol], done: Map[object.Symbol]) -> Result[object.Symbol?, failure.LinkError] {
+pure target_symbol(target: Str, objects: List[object.Object], sites: Map[plan.Site], edges: Map[object.Symbol], done: Map[object.Symbol], storage: Map[object.Symbol]) -> Result[object.Symbol?, failure.LinkError] {
   if let Ok(known) = done.get(target) { return Ok(known) }
+  if let Ok(known) = storage.get(target) { return Ok(known) }
   if let Ok(site) = sites.get(target) {
     let symbol = objects[site.object].symbols[site.symbol]
     match symbol.place {
@@ -115,16 +116,18 @@ pure made(item: request.Defsym, from: object.Symbol?) -> object.Symbol? {
 
 ## The symbols that `--defsym` defines. `edges` are the symbols the linker defines at the image's edges. An alias of
 ## a name that nothing defines is `--defsym: undefined symbol: NAME`.
-export pure part(objects: List[object.Object], sites: Map[plan.Site], edges: List[object.Symbol], defsyms: List[request.Defsym]) -> Result[linker.Part, failure.LinkError] {
+export pure part(objects: List[object.Object], sites: Map[plan.Site], edges: List[object.Symbol], defsyms: List[request.Defsym], relocatable: Bool = false, storage: List[object.Symbol] = []) -> Result[linker.Part, failure.LinkError] {
   var known: Map[object.Symbol] = {}
   for symbol in edges { known[symbol.name] = symbol }
+  var common_storage: Map[object.Symbol] = {}
+  for symbol in storage { common_storage[symbol.name] = symbol }
   var done: Map[object.Symbol] = {}
   var waiting = effective(defsyms)
   for _ in range(waiting.len() + 1) {
     var stuck: List[request.Defsym] = []
     for item in waiting {
       var from: object.Symbol? = null
-      if let target = target_of(item) { from = target_symbol(target, objects, sites, known, done)? }
+      if let target = target_of(item) { from = target_symbol(target, objects, sites, known, done, common_storage)? }
       let symbol = made(item, from)
       if symbol == null { stuck += [item] } else { done[item.name] = symbol ?? undefined_symbol("") }
     }
@@ -132,7 +135,10 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site], edges: Lis
   }
   if !waiting.is_empty() {
     let target = target_of(waiting[0]) ?? waiting[0].name
-    if is_common(objects, target) { return Err(failure.unsupported(f"--defsym: alias of the common symbol {target}")) }
+    if is_common(objects, target) {
+      if relocatable { return Err(failure.unsupported(f"--defsym: cannot alias common symbol {target} with -r")) }
+      return Err(failure.unsupported(f"--defsym: alias of the common symbol {target}"))
+    }
     return Err(failure.LinkError.Undefined(symbol: target, input: "", message: f"--defsym: undefined symbol: {target}"))
   }
   let ordered = [done[item.name] ?? undefined_symbol("") for item in effective(defsyms)]
