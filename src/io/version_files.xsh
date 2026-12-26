@@ -6,6 +6,7 @@ use src.contracts.request
 use src.io.scripts
 use src.linker.versioning
 use src.version.assign
+use src.report.diagnostics
 use src.version.versions
 
 proc decoded(path: Str, data: Bytes) -> Result[Str, failure.LinkError] {
@@ -34,7 +35,7 @@ proc read_version_script(path: Str, wanted: request.Request) -> Result[Str, fail
 proc read_dynamic_list(path: Str) -> Result[Str, failure.LinkError] {
   match fp"{path}".read_bytes() {
     Ok(data) => decoded(path, data)
-    Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}"))
+    Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {diagnostics.reason(error.message)}"))
   }
 }
 

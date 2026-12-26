@@ -8,6 +8,7 @@ use src.elf.fields
 use src.elf.shared as elfshared
 use src.io.scripts
 use src.resolve.select as selection
+use src.report.diagnostics
 
 ## One shared library read as an input, with the command line's path to it. as_needed says whether it was named under
 ## `--as-needed`, and order is its place among the input files.
@@ -81,7 +82,7 @@ proc read_file(path: Str, walk: Walk, limits: request.Limits) -> Result[Bytes, f
       }
       Ok(data)
     }
-    Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}"))
+    Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {diagnostics.reason(error.message)}"))
   }
 }
 

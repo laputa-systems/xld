@@ -11,8 +11,9 @@ pure parsed(argv: List[Str]) -> request.Request {
   match arguments.parse(argv) {
     Ok(action) => {
       match action {
-        arguments.Link(wanted) => wanted
-        arguments.ShowVersion => NOTHING
+        arguments.Link(wanted, _) => wanted
+        arguments.ShowVersion(_) => NOTHING
+        arguments.ShowHelp(_) => NOTHING
       }
     }
     Err(problem) => {
@@ -266,8 +267,8 @@ test options_the_donor_ignores_change_nothing {
   let plain = parsed(["a.o", "-o", "out"])
   let ignored = [
     ["-plugin", "x.so"], ["-plugin-opt=O2"], ["--plugin-opt", "thin"], ["-EL"], ["-X"], ["--sort-common"], ["-O1"], ["-O", "2"],
-    ["--threads=4"], ["--thread-count", "2"], ["--thread-count=2"], ["--no-threads"], ["--color-diagnostics=always"],
-    ["--no-color-diagnostics"], ["-z", "combreloc"], ["-z", "common-page-size=4096"], ["--rpath-link=x"], ["--rpath-link", "x"],
+    ["--threads=4"], ["--thread-count", "2"], ["--thread-count=2"], ["--no-threads"],
+    ["-z", "combreloc"], ["-z", "common-page-size=4096"], ["--rpath-link=x"], ["--rpath-link", "x"],
     ["--sort-section=name"], ["-nostdlib"], ["--verbose"], ["--lto-O2"], ["--thinlto-jobs=2"], ["--no-demangle"], ["-fuse-ld=mold"],
     ["-mllvm", "-x"], ["--warn-once"], ["--fork"], ["--no-quick-exit"], ["--stats"], ["--be8"], ["--no-copy-dt-needed-entries"],
   ]
@@ -317,17 +318,38 @@ test unknown_and_incomplete_options_are_refused {
   assert parse_failure(["--auxiliary=x", "-shared"]) == ""
   assert parse_failure(["-s", "--emit-relocs"]) == "--strip-all may not be used with --emit-relocs"
   assert parse_failure(["-m", "elf_i386"]) == "unsupported: -m elf_i386"
-  assert parse_failure(["--help"]) == "unsupported: --help"
   assert parse_failure(["-run", "ld"]) == "unsupported: --run"
   assert parse_failure(["-b", "binary"]) != ""
   assert parse_failure(["--oformat=elf"]) == "--oformat: elf is not supported"
 }
 
-test version_options {
-  assert arguments.parse(["--version"])? is arguments.ShowVersion
-  assert arguments.parse(["-v"])? is arguments.ShowVersion
-  assert arguments.parse(["-V", "-static"])? is arguments.ShowVersion
-  assert parse_failure(["-v", "a.o"]) == "unsupported: -v with input files"
+test version_and_help_options {
+  match arguments.parse(["--version"])? {
+    arguments.ShowVersion(lines) => assert lines == ["mold 3.1.0 (8293c8b8f50c0fddb35cfb02ec1af445732841c0; compatible with GNU ld)"]
+    else => assert false
+  }
+  match arguments.parse(["-v"])? {
+    arguments.ShowVersion(lines) => assert lines.len() == 1 and lines[0].starts_with("mold ")
+    else => assert false
+  }
+  match arguments.parse(["-V", "-static"])? {
+    arguments.ShowVersion(lines) => assert lines.len() == 1 and "Supported emulations:" in lines[0] and "elf_x86_64" in lines[0]
+    else => assert false
+  }
+  match arguments.parse(["-v", "a.o"])? {
+    arguments.Link(wanted, announce) => {
+      assert announce.len() == 1 and announce[0].starts_with("mold ")
+      assert wanted.inputs == [request.File("a.o")]
+    }
+    else => assert false
+  }
+  match arguments.parse(["--help"])? {
+    arguments.ShowHelp(lines) => assert lines.len() == 1 and lines[0].starts_with("Usage: ")
+    else => assert false
+  }
+  assert parsed(["--color-diagnostics=always"]).color_diagnostics
+  assert parsed(["--color-diagnostics=always", "--no-color-diagnostics"]).color_diagnostics == false
+  assert parsed(["--color-diagnostics=never"]).color_diagnostics == false
 }
 
 test machine_selects_the_processor {

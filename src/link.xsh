@@ -33,6 +33,7 @@ use src.linker.property
 use src.linker.versioning
 use src.linker.provides
 use src.report.dependencies as report_dependencies
+use src.report.diagnostics
 use src.report.mapfile as report_map
 use src.report.trace as report_trace
 use src.resolve.comdat
@@ -166,7 +167,7 @@ type Built = {
 proc read_retained(path: Str) -> Result[List[Str], failure.LinkError] {
   match fp"{path}".read_bytes() {
     Ok(data) => Ok(symtab.retained_names(data))
-    Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}"))
+    Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {diagnostics.reason(error.message)}"))
   }
 }
 
@@ -379,10 +380,10 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
 }
 
 ## Links and publishes the output. On failure the output path is untouched.
-export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
+export proc link(wanted: request.Request, command_line: List[Str] = []) -> Result[Unit, failure.LinkError] {
   let mode = if wanted.output_kind == request.Relocatable { 0o644 } else { 0o755 }
   let built = build_report(wanted)?
-  for message in built.warnings { eprint f"xld: warning: {message}" }
+  for message in built.warnings { eprint diagnostics.warning(wanted.color_diagnostics, message) }
   if !built.trace_lines.is_empty() { report.publish_text(request.ToStdout, built.trace_lines.join("\n"))? }
   if wanted.gc_sections {
     if let target = wanted.print_gc_sections { report.gc_sections(target, built.removed)? }
@@ -399,10 +400,10 @@ export proc link(wanted: request.Request) -> Result[Unit, failure.LinkError] {
     files.publish(wanted.output, built.image, mode)
   }
   if let target = wanted.dependency_file {
-    report.publish_text(target, built.dependency_file_lines.join("\n"))?
+    report.publish_text(target, built.dependency_file_lines.join("\n"), option: "--dependency-file")?
   }
   if wanted.map != null {
     let target = wanted.map
-    report.publish_text(target, built.map_lines.join("\n"))?
+    report.publish_text(target, built.map_lines.join("\n"), option: "--print-map")?
   }
 }

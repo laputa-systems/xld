@@ -3,19 +3,50 @@ use src.cli.arguments
 use src.contracts.failure
 use src.io.response_files
 use src.link
+use src.report.diagnostics
 
-proc run_command(argv: List[Str]) -> Result[Unit, failure.LinkError] {
-  match arguments.parse(response_files.expand(argv)?)? {
-    arguments.ShowVersion => print "xld 0.0.0 (experimental; compatible with GNU ld options it does not refuse)"
-    arguments.Link(wanted) => link.link(wanted)?
+type Failure = {problem: failure.LinkError, color: Bool}
+
+proc report(problem: failure.LinkError, color: Bool) {
+  match problem {
+    failure.LinkError.Report {lines: lines, ..} => { for line in lines { eprint diagnostics.error(color, line) } }
+    failure.LinkError.Io {..} => eprint diagnostics.fatal(color, problem.message)
+    else => eprint diagnostics.error(color, problem.message)
+  }
+}
+
+proc run_command(argv: List[Str]) -> Result[Unit, Failure] {
+  let expanded = match response_files.expand(argv) {
+    Ok(found) => found
+    Err(problem) => { return Err(Failure(problem: problem, color: false)) }
+  }
+  let action = match arguments.parse(expanded) {
+    Ok(found) => found
+    Err(problem) => { return Err(Failure(problem: problem, color: false)) }
+  }
+  match action {
+    arguments.ShowVersion(announce) => { for line in announce { print $line } }
+    arguments.ShowHelp(announce) => { for line in announce { print $line } }
+    arguments.Link(wanted, announce) => {
+      for line in announce { print $line }
+      var effective = wanted
+      match env.get("MOLD_REPRO") {
+        Ok(value) => { if !value.is_empty() { effective = {...effective, repro: true} } }
+        Err(_) => ()
+      }
+      match link.link(effective, command_line: expanded) {
+        Ok(_) => ()
+        Err(problem) => { return Err(Failure(problem: problem, color: effective.color_diagnostics)) }
+      }
+    }
   }
   Ok(())
 }
 
-if let Err(problem) = run_command(args) {
-  match problem {
-    failure.LinkError.Report {lines: lines, ..} => { for line in lines { eprint f"xld: error: {line}" } }
-    else => eprint f"xld: error: {problem.message}"
+match run_command(args) {
+  Ok(_) => ()
+  Err(failed) => {
+    report(failed.problem, failed.color)
+    exit 1
   }
-  exit 1
 }
