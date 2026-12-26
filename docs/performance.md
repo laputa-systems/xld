@@ -156,3 +156,47 @@ Generic XSH improvements measured by the LAB-9/LAB-10 lane (shared/frozen list e
 dense typed arrays, zero-copy byte views, positioned mutable buffers, allocation-free scalar reads)
 are adopted by bumping the XSH pin in `tools.toml` and re-running the paired baselines. XLD does
 not add linker-specific helpers or native intrinsics.
+
+### Locally qualified XSH pair (experiment pin)
+
+The substrate improvements land on XSH `master` before a release is published; the principal
+authorized measuring against a locally built pair meanwhile. These pairs are built with the
+release `dist` profile (fat LTO, one codegen unit, `XSH_CODEGEN=llvm`, `XSH_LIBC=musl`,
+`XSH_SOURCE_REVISION=<sha>`) in the pinned XSH test image
+(`oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f`),
+not with the release workflow, and are used only for measurement; `tools.toml` stays on the
+published release until one carries the same commits.
+
+| pair | XSH commit | target | xsh bytes / sha256 | xsht bytes / sha256 |
+| --- | --- | --- | --- | --- |
+| substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | x86_64-linux-musl | 30,898,392 / `706ebe57…e092b` | 44,372,824 / `3a1e6a61…06c4c` |
+| base | `be6de06694f173768f54a60d178e327a070ff3aa` | x86_64-linux-musl | 33,144,024 / `40702c61…32878` | 48,441,560 / `9b6d75c6…a007c` |
+
+`2be6974b1` contains #1669 shared lists, #1686 byte-native Path accessors, #1688 iteration
+borrowing, #1689 `bytes.read_le`/`read_be`, #1690 inline method args and #1691 in-place
+copy-on-write `bytes.with_le`/`with_bytes`; it predates #1693 dense scalar lists
+(`96ab6516f`), which is the next pair to measure.
+
+Measured on threadripper with the runtime fixture, paired alternating rounds, container-local
+objects and `XSH_PREPARED_CACHE=off`, xld `f64114f` unmodified (runtime-only):
+
+| metric | pinned `be6de066` (load ~9-11) | same-recipe base `be6de066` (load ~6-9) | local pair `2be6974b1` (load ~4.5) |
+| --- | --- | --- | --- |
+| wall (median) | 57.8 s | 57.2 s | 44.4-45.7 s |
+| CPU | 57.6 s | 56.9 s | 44.2-45.5 s |
+| execution allocations | 46.82 GB / 113.9 M | 46.82 GB / 113.9 M | 19.49 GB / 80.1 M |
+| `relocate` | 16.8 s | 15.8 s | 10.3 s |
+| `select` | 22.7 s | 20.4 s | 19.4 s |
+| `merge` | 9.7 s | 8.2 s | 8.4 s |
+
+Loaded comparisons: the pinned release and the same-recipe base agree on allocation totals, so the
+distribution libc is not the cause; against the pinned release at equal load (~9-11) the local
+pair cut execution bytes 58.4% and count 29.7%, wall 8.4% and CPU 9.4%, with output SHA-256
+unchanged. The recorded `ceb66f6` baseline (46.4 s) was taken at load 4.5-9.6 and sits between.
+
+XLD-side API adoption was measured separately and is not landed yet: replacing `bytes.unpack_le`
+with `bytes.read_le` in the ELF field readers raised execution bytes from 19.49 GB to 20.79 GB
+(+6.7%) because `bytes.read_le(data, …)` copies the receiver `Bytes` per call inside a
+Result-returning proc in `2be6974b1` (kernel: 13.9 MB vs 0.99 MB over 5,000 calls), and the
+in-place `bytes.with_bytes` form saves only ~0.4% in `relocated`. The copy is reported upstream;
+adoption lands once XSH fixes the read and the full native matrix confirms identical outputs.
