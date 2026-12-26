@@ -164,17 +164,18 @@ pure discarded(section: object.Section) -> object.Section {
   {...section, kind: abi.SHT_NULL, size: 0, data: b""}
 }
 
-# A symbol that points into a discarded .eh_frame section names the output .eh_frame's start or end, as the donor maps
-# those CRT and section symbols; any other name there is refused.
-pure frame_symbol(unit: object.Object, symbol: object.Symbol) -> Result[object.Symbol, failure.LinkError] {
+# A symbol that points into a discarded .eh_frame section names the output .eh_frame's start or end when the donor
+# maps it, as it maps those CRT and section symbols. Any other symbol stays in the discarded section; the donor refuses
+# it only when something asks for its address.
+pure frame_symbol(symbol: object.Symbol) -> object.Symbol? {
   let name = symbol.name
   if symbol.kind == abi.STT_SECTION or name.starts_with("__EH_FRAME_BEGIN__") or name.starts_with("__EH_FRAME_LIST__") or name.starts_with(".eh_frame_seg") or name == "$d" or name.starts_with("$d.") {
-    return Ok({...symbol, value: 0, place: object.ChunkStart(SECTION_NAME)})
+    return {...symbol, value: 0, place: object.ChunkStart(SECTION_NAME)}
   }
   if name.starts_with("__FRAME_END__") or name.starts_with("__EH_FRAME_LIST_END__") {
-    return Ok({...symbol, value: 0, place: object.ChunkEnd(SECTION_NAME)})
+    return {...symbol, value: 0, place: object.ChunkEnd(SECTION_NAME)}
   }
-  Err(failure.unsupported(f"{unit.name}: symbol referring to .eh_frame is not supported: {name}"))
+  null
 }
 
 # Parses every .eh_frame section of every object into CIE classes and live FDEs.
@@ -235,7 +236,10 @@ pure scan(objects: List[object.Object], machine: request.Machine) -> Result[Foun
       var symbols = rewritten[unit_index].symbols
       for symbol_index, symbol in unit.symbols {
         if let object.InSection(target) = symbol.place {
-          if target == section_index { symbols[symbol_index] = frame_symbol(unit, symbol)? }
+          if target == section_index {
+            let mapped = frame_symbol(symbol)
+            if mapped != null { symbols[symbol_index] = mapped ?? symbol }
+          }
         }
       }
       var relocations = rewritten[unit_index].relocations

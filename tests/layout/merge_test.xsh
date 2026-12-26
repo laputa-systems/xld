@@ -63,12 +63,12 @@ pure is_malformed(result: Result[merge.Merged, failure.LinkError]) -> Bool {
   }
 }
 
-test equal_strings_become_one_in_input_order {
+test equal_strings_become_one_in_shard_order {
   let result = merge.merge([plain("a.o", b"a\0b\0"), plain("b.o", b"b\0c\0")])?
   assert result.part.sections.len() == 1
   assert result.part.sections[0].name == ".rodata.str1.1"
   assert result.part.sections[0].flags == STRINGS
-  assert merged_data(result, 0) == b"a\0b\0c\0"
+  assert merged_data(result, 0) == b"c\0b\0a\0"
   for unit in result.objects {
     assert unit.sections[1].kind == abi.SHT_NULL
     assert unit.sections[1].size == 0
@@ -78,7 +78,7 @@ test equal_strings_become_one_in_input_order {
 
 test empty_strings_are_entries_too {
   let result = merge.merge([plain("a.o", b"\0x\0\0"), plain("b.o", b"\0y\0")])?
-  assert merged_data(result, 0) == b"\0x\0y\0"
+  assert merged_data(result, 0) == b"y\0\0x\0"
 }
 
 test wide_strings_end_at_a_wide_terminator {
@@ -100,7 +100,7 @@ test fixed_size_entries_merge_without_strings_flag {
   let first = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"\x01\0\0\0\x02\0\0\0\x01\0\0\0")
   let second = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"\x02\0\0\0\x03\0\0\0")
   let result = merge.merge([unit("a.o", first, [], []), unit("b.o", second, [], [])])?
-  assert merged_data(result, 0) == b"\x01\0\0\0\x02\0\0\0\x03\0\0\0"
+  assert merged_data(result, 0) == b"\x02\0\0\0\x01\0\0\0\x03\0\0\0"
 }
 
 test entries_keep_the_alignment_of_their_section {
@@ -109,7 +109,7 @@ test entries_keep_the_alignment_of_their_section {
   let result = merge.merge([unit("a.o", loose, [], []), unit("b.o", wide, [], [])])?
   assert result.part.sections.len() == 2
   assert merged_data(result, 0) == b"a\0"
-  assert merged_data(result, 1) == b"a\0\0\0\0\0\0\0b\0"
+  assert merged_data(result, 1) == b"b\0\0\0\0\0\0\0a\0\0\0\0\0\0\0"
   assert result.part.sections[1].align == 8
 }
 
@@ -117,7 +117,7 @@ test an_entry_takes_the_largest_alignment_of_its_sections {
   let loose = section(".mine", STRINGS, 1, 1, b"a\0")
   let wide = section(".mine", STRINGS, 8, 1, b"b\0a\0")
   let result = merge.merge([unit("a.o", loose, [], []), unit("b.o", wide, [], [])])?
-  assert merged_data(result, 0) == b"a\0\0\0\0\0\0\0b\0"
+  assert merged_data(result, 0) == b"b\0\0\0\0\0\0\0a\0\0\0\0\0\0\0"
   assert result.part.sections[0].align == 8
 }
 
@@ -166,12 +166,12 @@ test a_relocation_against_a_section_symbol_picks_its_entry_by_addend {
   let first = unit("a.o", section(".rodata.str1.1", STRINGS, 1, 1, b"a\0b\0"), [], [reloc(0, R_64, 1, 2)])
   let second = unit("b.o", section(".rodata.str1.1", STRINGS, 1, 1, b"b\0c\0"), [], [reloc(8, R_64, 1, 3)])
   let result = merge.merge([first, second])?
-  assert merged_data(result, 0) == b"a\0b\0c\0"
-  # "b" is at 2 in both; "c" is at 4, one byte into the second object's second entry.
+  assert merged_data(result, 0) == b"c\0b\0a\0"
+  # "b" stays at 2; "c" is at 0, and the one byte into it keeps its within-entry offset.
   let left = result.objects[0].relocations[2][0]
   let right = result.objects[1].relocations[2][0]
   assert left.addend == 2
-  assert right.addend == 5
+  assert right.addend == 1
   for index, rewritten in result.objects {
     let target = rewritten.symbols[result.objects[index].relocations[2][0].symbol]
     assert target.kind == abi.STT_SECTION
@@ -187,18 +187,18 @@ test a_pc_relative_addend_is_read_without_the_distance_to_the_next_instruction {
   let result = merge.merge([first, second])?
   assert result.objects[0].relocations[2][0].addend == 2 - 4
   assert result.objects[1].relocations[2][0].addend == 2 - 4
-  assert result.objects[1].relocations[2][1].addend == 4 - 4
+  assert result.objects[1].relocations[2][1].addend == 0 - 4
 }
 
 test a_symbol_in_a_merged_section_moves_with_its_entry {
   let second = unit("b.o", section(".rodata.str1.1", STRINGS, 1, 1, b"b\0cd\0"), [global("later", 3, 1), global("elsewhere", 4, 2)], [reloc(0, R_64, 2, 1), reloc(8, R_64, 3, 0)])
   let result = merge.merge([plain("a.o", b"a\0b\0"), second])?
   let moved = result.objects[1]
-  assert merged_data(result, 0) == b"a\0b\0cd\0"
+  assert merged_data(result, 0) == b"cd\0b\0a\0"
   # One section symbol was added before the globals.
   assert moved.first_global == 3
   assert moved.symbols[3].name == "later"
-  assert moved.symbols[3].value == 5
+  assert moved.symbols[3].value == 1
   assert moved.symbols[3].place == object.InObject(2, merge.FIRST_SECTION)
   assert moved.symbols[4].name == "elsewhere"
   assert moved.symbols[4].place == object.InSection(2)

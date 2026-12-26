@@ -208,14 +208,15 @@ test symbols_in_the_consumed_eh_frame_name_its_edges {
   assert mapped[7].name == "__EH_FRAME_BEGIN__"
 }
 
-test an_unrelated_symbol_in_the_consumed_eh_frame_is_refused {
+test an_unrelated_symbol_in_the_consumed_eh_frame_stays_in_the_discarded_section {
   let base = plain("a.o")
   let with_symbols = {
     ...base,
     symbols: [base.symbols[0], base.symbols[1], base.symbols[2], symbol("unrelated", abi.STB_LOCAL, 0, object.InSection(FRAMES)), base.symbols[3]],
     first_global: 4,
   }
-  assert is_unsupported(ehframe.construct([with_symbols], request.Amd64, false))
+  let built = ehframe.construct([with_symbols], request.Amd64, false)?
+  assert built.objects[0].symbols[3].place == object.InSection(FRAMES)
 }
 
 test no_input_frames_means_no_part {

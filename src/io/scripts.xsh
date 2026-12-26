@@ -40,26 +40,123 @@ export proc present(path: Path) -> Bool {
   }
 }
 
-# Whether the file starts like an ELF object of another machine than the link's. The donor skips such a file while it
-# searches for the one a script names, and goes on to the next place.
-proc other_machine(path: Path, machine: request.Machine?) -> Bool {
-  if machine == null { return false }
-  match path.read_prefix(20) {
-    Ok(head) => {
-      if head.len() < 20 or !head.starts_with(b"\x7fELF") { return false }
-      match fields.u16(path.display(), head, 18) {
-        Ok(found) => found != (if machine == request.Amd64 { EM_X86_64 } else { EM_AARCH64 })
-        Err(_) => false
-      }
-    }
-    Err(_) => false
+# The machine an ELF header word in `head` names, or null when it is not an ELF header.
+pure elf_machine(head: Bytes) -> Int? {
+  if head.len() < 20 or !head.starts_with(b"\x7fELF") { return null }
+  match fields.u16("", head, 18) {
+    Ok(found) => found
+    Err(_) => null
   }
 }
 
-# An existing file that can join this link.
-proc usable(candidate: Str, machine: request.Machine?) -> Bool {
+# The machine OUTPUT_FORMAT names, as the donor's script target does.
+pure format_machine(name: Str) -> Int? {
+  if name == "elf64-x86-64" { return EM_X86_64 }
+  if name == "elf32-i386" { return 3 }
+  null
+}
+
+pure looks_printable(data: Bytes) -> Bool {
+  if data.len() < 4 { return false }
+  for b in data[0..4] {
+    if !((b >= 33 and b <= 126) or b == 32 or b == 10 or b == 9) { return false }
+  }
+  true
+}
+
+# Where a member a script names is, without checking its machine: the donor opens the first existing candidate.
+proc resolve_named(script: Str, member: parse.Member, wanted: request.Request) -> Str? {
+  let chroot = wanted.chroot ?? ""
+  let sysroot = wanted.sysroot ?? ""
+  match member.source {
+    parse.Library(name) => {
+      var files = [f"lib{name}.so", f"lib{name}.a"]
+      for directory in wanted.library_paths {
+        for file in files {
+          let candidate = if directory.is_empty() { file } else { f"{directory}/{file}" }
+          let host = rooting.under(chroot, candidate)
+          if present(fp"{host}") { return host }
+        }
+      }
+      null
+    }
+    parse.Sysroot(rest) => {
+      let candidate = rooting.under(chroot, sysroot + rest)
+      if present(fp"{candidate}") { candidate } else { null }
+    }
+    parse.File(name) => {
+      let absolute = name.starts_with("/")
+      if absolute and in_sysroot(script, sysroot) {
+        let candidate = rooting.under(chroot, sysroot + name)
+        if present(fp"{candidate}") { return candidate }
+        return null
+      }
+      if !absolute {
+        let parent = fp"{script}".parent().display()
+        let beside = if parent.is_empty() { name } else { fp"{parent}/{name}".normalize().display() }
+        if present(fp"{beside}") { return beside }
+      }
+      let direct = rooting.under(chroot, name)
+      if present(fp"{direct}") { return direct }
+      for directory in wanted.library_paths {
+        let relative = if absolute { name.byte_slice(1) } else { name }
+        let candidate = if directory.is_empty() { relative } else { f"{directory}/{relative}" }
+        let host = rooting.under(chroot, candidate)
+        if present(fp"{host}") { return host }
+      }
+      null
+    }
+  }
+}
+
+# The machine a file produces, as the donor's get_machine_type names a script's target by OUTPUT_FORMAT or by the
+# first member it names. Null when the file does not say.
+proc path_machine(path: Str, wanted: request.Request, depth: Int) -> Int? {
+  if depth >= 16 { return null }
+  match fp"{path}".read_bytes() {
+    Ok(data) => {
+      if let code = elf_machine(data) { return code }
+      if !looks_printable(data) { return null }
+      match parse.parse(path, data) {
+        Ok(commands) => {
+          if commands.is_empty() { return null }
+          match commands[0].command {
+            parse.OutputFormat(words) => {
+              if words.is_empty() { return null }
+              return format_machine(words[0])
+            }
+            parse.Input(members) => {
+              if members.is_empty() { return null }
+              let found = resolve_named(path, members[0], wanted)
+              if found == null { return null }
+              return path_machine(found ?? "", wanted, depth + 1)
+            }
+            parse.InputGroup(members) => {
+              if members.is_empty() { return null }
+              let found = resolve_named(path, members[0], wanted)
+              if found == null { return null }
+              return path_machine(found ?? "", wanted, depth + 1)
+            }
+            else => return null
+          }
+        }
+        Err(_) => null
+      }
+    }
+    Err(_) => null
+  }
+}
+
+# An existing file that can join this link. A script is judged by the target it produces, as the donor judges it.
+proc usable(candidate: Str, wanted: request.Request) -> Bool {
   let path = fp"{candidate}"
-  present(path) and !other_machine(path, machine)
+  if !present(path) { return false }
+  let machine = wanted.machine
+  if machine == null { return true }
+  let code = path_machine(candidate, wanted, 0)
+  if code == null { return true }
+  let found = code ?? 0
+  found == (if machine is request.Amd64 { EM_X86_64 } else { EM_AARCH64 })
 }
 
 # Whether the script lies in the sysroot. A symlinked script is judged by the directory it is found in, as the donor
@@ -92,15 +189,15 @@ proc locate(script: Str, member: parse.Member, wanted: request.Request) -> Resul
       if !absolute {
         let parent = fp"{script}".parent().display()
         let beside = if parent.is_empty() { name } else { fp"{parent}/{name}".normalize().display() }
-        if usable(beside, wanted.machine) { return Ok(Opened(beside)) }
+        if usable(beside, wanted) { return Ok(Opened(beside)) }
       }
       let direct = rooting.under(chroot, name)
-      if usable(direct, wanted.machine) { return Ok(Opened(direct)) }
+      if usable(direct, wanted) { return Ok(Opened(direct)) }
       for directory in wanted.library_paths {
         let relative = if absolute { name.byte_slice(1) } else { name }
         let candidate = if directory.is_empty() { relative } else { f"{directory}/{relative}" }
         let host = rooting.under(chroot, candidate)
-        if usable(host, wanted.machine) { return Ok(Opened(host)) }
+        if usable(host, wanted) { return Ok(Opened(host)) }
       }
       Err(not_found(script, member.line, name))
     }

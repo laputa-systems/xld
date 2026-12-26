@@ -87,7 +87,7 @@ pure admitted(unit: object.Object, section: object.Section, prepared: placement.
   if section.name == buildid.SECTION and unit.name != "<linker>" { return Ok(false) }
   if section.name == property.SECTION and unit.name != "<linker>" { return Ok(false) }
   if section.flags.word_and(abi.SHF_ALLOC) == 0 {
-    if section.kind != abi.SHT_PROGBITS or section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind} that is not loaded")) }
+    if (section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOTE) or section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind} that is not loaded")) }
     return Ok(true)
   }
   if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and !linker_table(unit, section) and initfini.output_name(section.name, section.kind) == null and section.name != ".eh_frame" {
@@ -111,18 +111,31 @@ pure text_priority(name: Str) -> Int {
   0
 }
 
+# Keeps the primary order dominant while a note's alignment sorts it before a less aligned one, as the donor's
+# -(sh_addralign) tie does.
+const ORDER_SCALE = 4398046511104
+const NOTE_ALIGN_LIMIT = 1099511627776
+
 pure sort_key(chunk: plan.Chunk, pie: Bool, bind_now: Bool) -> Int {
   let section_rank = rank(chunk.kind, chunk.flags)
   let tie = if section_rank == 1 { text_priority(chunk.name) + 8 } else { 8 }
   var base = section_rank * 16 + order(chunk.kind, chunk.flags) % 4
-  if pie and section_rank == 0 {
-    base = relro.leading(chunk.name)
+  let alloc_note = section_rank == 0 and chunk.kind == abi.SHT_NOTE and chunk.flags.word_and(abi.SHF_ALLOC) != 0
+  if alloc_note {
+    base = 1
+  } else if pie and section_rank == 0 {
+    let lead = relro.leading(chunk.name)
+    base = if lead >= 1 { lead + 1 } else { lead }
   } else if pie and section_rank == 2 and !is_tls(chunk.flags) {
     base = section_rank * 16 + 2 + relro.order_with_plt(chunk.name, bind_now)
   } else if pie and section_rank == 3 and !is_tls(chunk.flags) and relro.covers_with_plt(chunk.name, bind_now) {
     base = 42
   }
-  base * 16 + tie
+  let note_rank = if chunk.kind == abi.SHT_NOTE {
+    let align = if chunk.align > NOTE_ALIGN_LIMIT { NOTE_ALIGN_LIMIT } else { chunk.align }
+    0 - align
+  } else { 0 }
+  (base * 16 + tie) * ORDER_SCALE + note_rank
 }
 
 pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: placement.Prepared, order_regular: Bool, binary: Bool, sort_debug: Bool = false) -> Result[List[plan.Chunk], failure.LinkError] {
@@ -168,7 +181,7 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
       named += [chunk]
     }
   }
-  Ok(named |> sort-by { |chunk| sort_key(chunk, pie, bind_now) })
+  Ok(named |> sort-by .name |> sort-by { |chunk| sort_key(chunk, pie, bind_now) })
 }
 
 ## True when the input objects alone produce more output sections than the ELF section table allows.
@@ -191,7 +204,7 @@ export pure over_output_limit(objects: List[object.Object], settings: placement.
 }
 
 # The PT_TLS segment: from the first thread-local chunk through the last. .tdata is its file contents, .tbss its tail.
-pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment {
+pure template_segment(chunks: List[plan.Chunk], page: Int) -> plan.Segment {
   let members = [chunk for chunk in chunks if is_tls(chunk.flags)]
   let first = members[0]
   var end = first.address
@@ -202,7 +215,225 @@ pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment {
     if !is_tbss(chunk.kind, chunk.flags) { contents = chunk.address + chunk.size - first.address }
     if chunk.align > align { align = chunk.align }
   }
-  plan.Segment(kind: abi.PT_TLS, flags: abi.PF_R, offset: first.offset, address: first.address, file_size: contents, memory_size: end - first.address, align: align)
+  let offset = if first.kind == abi.SHT_NOBITS { first.address % page } else { first.offset }
+  plan.Segment(kind: abi.PT_TLS, flags: abi.PF_R, offset: offset, address: first.address, file_size: contents, memory_size: end - first.address, align: align)
+}
+
+# The sections in a PT_LOAD segment: every allocated chunk except the zero-filled tail of the thread template.
+type LoadItem = {flags: Int, address: Int, offset: Int, size: Int, kind: Int, align: Int}
+
+type Placed = {
+  chunks: List[plan.Chunk],
+  addresses: List[List[Int?]],
+  positions: List[List[Int?]],
+  segments: List[plan.Segment],
+  file_size: Int,
+}
+
+pure in_relro_chunk(chunk: plan.Chunk, relro_enabled: Bool, bind_now: Bool) -> Bool {
+  let own_rank = rank(chunk.kind, chunk.flags)
+  relro_enabled and (own_rank == 2 or own_rank == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags)
+}
+
+pure load_segment_align(first: LoadItem, policy: segs.Policy) -> Int {
+  if policy.nmagic or policy.omagic { first.align } else if first.align > policy.page { first.align } else { policy.page }
+}
+
+# Builds one PT_LOAD per run of contiguous chunks that can share it, as the donor's create_phdr does. A chunk that
+# cannot keep the segment's address-to-offset delta starts another segment.
+pure load_segments(chunks: List[plan.Chunk], headers: Int, base: Int, policy: segs.Policy) -> List[plan.Segment] {
+  var items: List[LoadItem] = []
+  if !policy.binary {
+    items += [LoadItem(flags: segs.header_flags(policy), address: base, offset: 0, size: headers, kind: abi.SHT_PROGBITS, align: segs.header_align(policy))]
+  }
+  for chunk in chunks {
+    if chunk.flags.word_and(abi.SHF_ALLOC) == 0 or is_tbss(chunk.kind, chunk.flags) { continue }
+    items += [LoadItem(flags: segs.flags(chunk, policy), address: chunk.address, offset: chunk.offset, size: chunk.size, kind: chunk.kind, align: chunk.align)]
+  }
+  var found: List[plan.Segment] = []
+  var at = 0
+  while at < items.len() {
+    let first = items[at]
+    at += 1
+    let start_offset = if first.kind == abi.SHT_NOBITS { first.address % policy.page } else { first.offset }
+    var segment = plan.Segment(
+      kind: abi.PT_LOAD, flags: first.flags, offset: start_offset, address: first.address,
+      file_size: if first.kind == abi.SHT_NOBITS { 0 } else { first.size },
+      memory_size: first.size, align: load_segment_align(first, policy),
+    )
+    let delta = first.address - start_offset
+    while at < items.len() {
+      let next = items[at]
+      if next.flags != first.flags { break }
+      if next.kind == abi.SHT_NOBITS {
+        let align = if next.align < 1 { 1 } else { next.align }
+        if delta % align != 0 { break }
+      } else if next.address - next.offset != delta {
+        break
+      }
+      let span = next.address + next.size - segment.address
+      if span > segment.memory_size { segment.memory_size = span }
+      if next.kind != abi.SHT_NOBITS { segment.file_size = span }
+      if next.align > segment.align { segment.align = next.align }
+      at += 1
+    }
+    found += [segment]
+  }
+  found
+}
+
+pure empty_segment(kind: Int) -> plan.Segment {
+  plan.Segment(kind: kind, flags: 0, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 0)
+}
+
+# The program headers in the donor's order: the program header table, the interpreter, notes, loads, dynamic, thread
+# template, frame table, property note, stack, RELRO, random data, and the reserved entries.
+pure build_segments(chunks: List[plan.Chunk], headers: Int, base: Int, policy: segs.Policy, bind_now: Bool, relro_enabled: Bool, relro_start: Int?, relro_end: Int?, first_thread_local: Int) -> List[plan.Segment] {
+  if policy.binary { return [] }
+  var result: List[plan.Segment] = []
+  var interp: plan.Segment? = null
+  var dynamic: plan.Segment? = null
+  var table: plan.Segment? = null
+  var property_seg: plan.Segment? = null
+  var openbsd: plan.Segment? = null
+  for chunk in chunks {
+    if chunk.name == ".interp" {
+      interp = plan.Segment(kind: abi.PT_INTERP, flags: abi.PF_R, offset: chunk.offset, address: chunk.address, file_size: chunk.size, memory_size: chunk.size, align: 1)
+    } else if chunk.name == ".dynamic" {
+      dynamic = plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(chunk, policy), offset: chunk.offset, address: chunk.address, file_size: chunk.size, memory_size: chunk.size, align: 8)
+    } else if chunk.name == ehframe.HEADER_NAME {
+      table = plan.Segment(kind: abi.PT_GNU_EH_FRAME, flags: abi.PF_R, offset: chunk.offset, address: chunk.address, file_size: chunk.size, memory_size: chunk.size, align: 4)
+    } else if chunk.name == property.SECTION {
+      property_seg = plan.Segment(kind: abi.PT_GNU_PROPERTY, flags: abi.PF_R, offset: chunk.offset, address: chunk.address, file_size: chunk.size, memory_size: chunk.size, align: chunk.align)
+    } else if chunk.name == ".openbsd.randomdata" {
+      openbsd = plan.Segment(kind: abi.PT_OPENBSD_RANDOMIZE, flags: abi.PF_R + abi.PF_W, offset: chunk.offset, address: chunk.address, file_size: chunk.size, memory_size: chunk.size, align: chunk.align)
+    }
+  }
+  if interp != null { result += [interp ?? empty_segment(abi.PT_INTERP)] }
+  let loadable = [chunk for chunk in chunks if chunk.flags.word_and(abi.SHF_ALLOC) != 0 and !is_tbss(chunk.kind, chunk.flags)]
+  result += notes.segments(loadable, segs.note_flags(policy))
+  var loads = load_segments(chunks, headers, base, policy)
+  # The RELRO region is made read-only a page at a time, so the load that carries it must map through its page-aligned
+  # end even when the last section there is zero-filled and the next segment begins on the following page.
+  if relro_start != null and relro_end != null {
+    let start = relro_start ?? 0
+    let end = relro_end ?? 0
+    for index, segment in loads {
+      if segment.kind == abi.PT_LOAD and segment.address <= start and start < segment.address + segment.memory_size {
+        let reach = end - segment.address
+        if reach > segment.memory_size { loads[index] = {...segment, memory_size: reach} }
+      }
+    }
+  }
+  result += loads
+  if dynamic != null { result += [dynamic ?? empty_segment(abi.PT_DYNAMIC)] }
+  if first_thread_local >= 0 { result += [template_segment(chunks, policy.page)] }
+  if table != null { result += [table ?? empty_segment(abi.PT_GNU_EH_FRAME)] }
+  if property_seg != null { result += [property_seg ?? empty_segment(abi.PT_GNU_PROPERTY)] }
+  result += [segs.stack(policy)]
+  if relro_start != null and relro_end != null {
+    let start = relro_start ?? 0
+    let end = relro_end ?? 0
+    var first_offset = 0
+    var begun = false
+    var file_end = 0
+    for chunk in chunks {
+      if in_relro_chunk(chunk, relro_enabled, bind_now) {
+        if !begun { first_offset = chunk.offset; begun = true }
+        if chunk.kind != abi.SHT_NOBITS {
+          let stop = chunk.offset + chunk.size
+          if stop > file_end { file_end = stop }
+        }
+      }
+    }
+    let relro_size = if file_end > first_offset { file_end - first_offset } else { 0 }
+    result += [plan.Segment(kind: abi.PT_GNU_RELRO, flags: abi.PF_R, offset: first_offset, address: start, file_size: relro_size, memory_size: end - start, align: 1)]
+  }
+  if openbsd != null { result += [openbsd ?? empty_segment(abi.PT_OPENBSD_RANDOMIZE)] }
+  result += segs.spares(policy)
+  let phdr_size = PROGRAM_HEADER_SIZE * (result.len() + 1)
+  let phdr = plan.Segment(kind: abi.PT_PHDR, flags: abi.PF_R, offset: HEADER_SIZE, address: base + HEADER_SIZE, file_size: phdr_size, memory_size: phdr_size, align: 8)
+  [phdr] + result
+}
+
+pure place_layout(base_chunks: List[plan.Chunk], resolution: plan.Resolution, limits: request.Limits, policy: segs.Policy, base: Int, headers: Int, relro_enabled: Bool, bind_now: Bool, first_thread_local: Int) -> Result[Placed, failure.LinkError] {
+  let page = policy.page
+  var chunks = [chunk for chunk in base_chunks]
+  var addresses: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
+  var positions: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
+  var address = base + headers
+  var template_cursor = address
+  var previous_flags: Int? = if policy.binary { null } else { segs.header_flags(policy) }
+  var relro_start: Int? = null
+  var relro_end: Int? = null
+  for index in range(chunks.len()) {
+    let chunk = chunks[index]
+    let own_rank = rank(chunk.kind, chunk.flags)
+    if own_rank == NOT_LOADED {
+      chunks[index].address = 0
+      continue
+    }
+    let chunk_flags = segs.flags(chunk, policy)
+    if previous_flags == null {
+      previous_flags = chunk_flags
+    } else if chunk_flags != (previous_flags ?? 0) {
+      let moved = segs.advance(previous_flags ?? 0, chunk_flags, address, 0, policy)
+      address = moved.address
+      previous_flags = chunk_flags
+      template_cursor = address
+    }
+    let in_relro = in_relro_chunk(chunk, relro_enabled, bind_now)
+    if relro_start != null and relro_end == null and !in_relro {
+      let end = align_up(address, page)
+      address = end
+      template_cursor = address
+      relro_end = end
+    }
+    let beyond = is_tbss(chunk.kind, chunk.flags)
+    let start = if beyond { align_up(template_cursor, chunk.align) } else { align_up(address, chunk.align) }
+    if in_relro and relro_start == null and !beyond { relro_start = start }
+    if !beyond { address = start + chunk.size }
+    chunks[index].address = start
+    for piece in chunk.pieces { addresses[piece.object][piece.section] = start + piece.offset }
+    template_cursor = if beyond { start + chunk.size } else { address }
+  }
+  if relro_start != null and relro_end == null {
+    let end = align_up(address, page)
+    relro_end = end
+  }
+  var offset = if policy.binary { 0 } else { headers }
+  for index in range(chunks.len()) {
+    let chunk = chunks[index]
+    let own_rank = rank(chunk.kind, chunk.flags)
+    if chunk.kind == abi.SHT_NOBITS {
+      chunks[index].offset = offset
+      if own_rank == NOT_LOADED {
+        for piece in chunk.pieces { positions[piece.object][piece.section] = piece.offset }
+      }
+      continue
+    }
+    let at = if policy.binary {
+      chunk.address - base
+    } else if chunk.flags.word_and(abi.SHF_ALLOC) != 0 {
+      let align = if chunk.align > page { chunk.align } else { page }
+      placement.align_with_skew(offset, align, chunk.address)
+    } else {
+      placement.rounded(offset, chunk.align)
+    }
+    if at < 0 or at + chunk.size > limits.output_bytes {
+      return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes"))
+    }
+    chunks[index].offset = at
+    if own_rank == NOT_LOADED {
+      for piece in chunk.pieces { positions[piece.object][piece.section] = piece.offset }
+    }
+    offset = at + chunk.size
+  }
+  if offset > limits.output_bytes {
+    return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes"))
+  }
+  let segments = build_segments(chunks, headers, base, policy, bind_now, relro_enabled, relro_start, relro_end, first_thread_local)
+  Ok(Placed(chunks: chunks, addresses: addresses, positions: positions, segments: segments, file_size: offset))
 }
 
 ## Lays out an output. Segments with different permissions never share a page. Thread-local sections form a PT_TLS segment
@@ -240,167 +471,22 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   }
   # The template starts at its own alignment, so that each thread's copy can be aligned the same way.
   if first_thread_local >= 0 { chunks[first_thread_local].align = template_align }
-  let table = chunks |> where .name == ehframe.HEADER_NAME
-  let has_property = chunks |> any { |chunk| chunk.name == property.SECTION }
-  let has_dynamic = chunks |> any { |chunk| chunk.name == ".dynamic" }
-  let has_interp = chunks |> any { |chunk| chunk.name == ".interp" }
-  let has_openbsd = chunks |> any { |chunk| chunk.name == ".openbsd.randomdata" }
   let relro_enabled = ordered and policy.relro and !policy.omagic and !policy.nmagic
-  let has_relro = relro_enabled and (chunks |> any { |chunk| (rank(chunk.kind, chunk.flags) == 2 or rank(chunk.kind, chunk.flags) == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags) })
-  let phdr = pie or has_dynamic
-  let header_flags = segs.header_flags(policy)
-  var load_count = if policy.binary { 0 } else { 1 }
+  let base_chunks = chunks
+  var headers = if policy.binary { 0 } else { HEADER_SIZE }
+  var placed = place_layout(base_chunks, resolution, limits, policy, base, headers, relro_enabled, bind_now, first_thread_local)?
   if !policy.binary {
-    var previous = header_flags
-    for chunk in chunks {
-      if rank(chunk.kind, chunk.flags) == NOT_LOADED { continue }
-      let flags = segs.flags(chunk, policy)
-      if flags != previous {
-        load_count += 1
-        previous = flags
-      }
+    var rounds = 0
+    while rounds < 32 {
+      let wanted = HEADER_SIZE + PROGRAM_HEADER_SIZE * placed.segments.len()
+      if wanted == headers { break }
+      headers = wanted
+      placed = place_layout(base_chunks, resolution, limits, policy, base, headers, relro_enabled, bind_now, first_thread_local)?
+      rounds += 1
     }
   }
-  let dynamic_segments = (if phdr { 1 } else { 0 }) + (if has_interp { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 }) + (if has_openbsd { 1 } else { 0 })
-  let extra = (if table.is_empty() { 1 } else { 2 }) + (if first_thread_local >= 0 { 1 } else { 0 }) + dynamic_segments
-  let segment_count = if policy.binary { 0 } else { load_count + extra + notes.segments(chunks, segs.note_flags(policy)).len() + (if has_property { 1 } else { 0 }) + policy.spare_program_headers }
-  let headers = if policy.binary { 0 } else { HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count }
-  var segments: List[plan.Segment] = if policy.binary { [] } else { [plan.Segment(kind: abi.PT_LOAD, flags: header_flags, offset: 0, address: base, file_size: headers, memory_size: headers, align: segs.header_align(policy))] }
-  var addresses: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
-  var positions: List[List[Int?]] = [[null for _ in unit.sections] for unit in resolution.objects]
-  var offset = headers
-  var address = base + headers
-  var previous_flags: Int? = if policy.binary { null } else { header_flags }
-  var relro_start: Int? = null
-  var relro_offset = 0
-  var relro_file_end = 0
-  var relro_end: Int? = null
-  var template_cursor = address
-  for index in range(chunks.len()) {
-    let chunk = chunks[index]
-    let own_rank = rank(chunk.kind, chunk.flags)
-    if own_rank == NOT_LOADED {
-      # In the file after every loaded section, in no segment, at address 0.
-      offset = align_up(offset, chunk.align)
-      chunks[index].address = 0
-      chunks[index].offset = offset
-      for piece in chunk.pieces { positions[piece.object][piece.section] = piece.offset }
-      offset += chunk.size
-      if offset > limits.output_bytes { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes")) }
-      continue
-    }
-    let chunk_flags = segs.flags(chunk, policy)
-    var new_segment = false
-    if previous_flags == null {
-      previous_flags = chunk_flags
-    } else if chunk_flags != (previous_flags ?? 0) {
-      let moved = segs.advance(previous_flags ?? 0, chunk_flags, address, offset, policy)
-      address = moved.address
-      offset = moved.offset
-      previous_flags = chunk_flags
-      new_segment = true
-      template_cursor = address
-    }
-    let in_relro = relro_enabled and (own_rank == 2 or own_rank == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags)
-    if relro_start != null and relro_end == null and !in_relro {
-      # The first section after the region starts on a new page, so the pages of the region can be protected alone.
-      let end = align_up(address, page)
-      if own_rank != 3 {
-        if policy.binary or new_segment {
-          offset += end - address
-        } else {
-          # Zero-filled sections in the region take memory but no file bytes, so the file offset follows the segment.
-          let last = segments[segments.len() - 1]
-          offset = last.offset + end - last.address
-        }
-      }
-      address = end
-      template_cursor = address
-      relro_end = end
-    }
-    let beyond = is_tbss(chunk.kind, chunk.flags)
-    let start = if beyond { align_up(template_cursor, chunk.align) } else { align_up(address, chunk.align) }
-    let file_chunk = own_rank != 3 and !beyond
-    # A segment's file offset follows its address: start a zero-filled segment at start too, so later chunks in it
-    # measure their bytes from the segment's start.
-    if file_chunk or new_segment { offset += start - address }
-    if new_segment and !file_chunk { address = start }
-    if file_chunk and chunk.align > page { offset = placement.rounded(offset, chunk.align) }
-    if in_relro and relro_start == null and !beyond {
-      relro_start = start
-      relro_offset = offset
-    }
-    if !policy.binary {
-      if new_segment {
-        segments += [plan.Segment(kind: abi.PT_LOAD, flags: chunk_flags, offset: offset, address: start, file_size: 0, memory_size: 0, align: segs.initial_align(chunk, policy))]
-      } else if policy.nmagic or policy.omagic {
-        let last = segments.len() - 1
-        if chunk.align > segments[last].align { segments[last].align = chunk.align }
-      }
-    }
-    # .tbss sections take addresses in the thread-local template, not in the loaded address space.
-    if !beyond { address = start + chunk.size }
-    chunks[index].address = start
-    chunks[index].offset = offset
-    for piece in chunk.pieces { addresses[piece.object][piece.section] = start + piece.offset }
-    if own_rank != 3 and !beyond { offset += chunk.size }
-    if is_tls(chunk.flags) and beyond { template_cursor = start + chunk.size } else { template_cursor = address }
-    if in_relro and !beyond and chunk.kind != abi.SHT_NOBITS { relro_file_end = offset }
-    if offset > limits.output_bytes { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes")) }
-    if !policy.binary {
-      let last = segments.len() - 1
-      let written = offset - segments[last].offset
-      segments[last].file_size = if written > 0 { written } else { 0 }
-      segments[last].memory_size = address - segments[last].address
-    }
-  }
-  if relro_start != null and relro_end == null {
-    # Nothing follows the region, so the segment grows to the page boundary.
-    address = align_up(address, page)
-    relro_end = address
-    if !policy.binary {
-      let last = segments.len() - 1
-      segments[last].memory_size = address - segments[last].address
-    }
-  }
-  let dynamic = chunks |> where .name == ".dynamic"
-  if !policy.binary {
-    if phdr {
-      let phdr_size = PROGRAM_HEADER_SIZE * segment_count
-      segments = [plan.Segment(kind: abi.PT_PHDR, flags: abi.PF_R, offset: HEADER_SIZE, address: base + HEADER_SIZE, file_size: phdr_size, memory_size: phdr_size, align: 8)] + segments
-    }
-    if has_interp {
-      let found = chunks |> where .name == ".interp"
-      let interp = plan.Segment(kind: abi.PT_INTERP, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: 1)
-      segments = [segments[0], interp] + segments[1..]
-    }
-    if !dynamic.is_empty() {
-      segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(dynamic[0], policy), offset: dynamic[0].offset, address: dynamic[0].address, file_size: dynamic[0].size, memory_size: dynamic[0].size, align: 8)]
-    }
-    if first_thread_local >= 0 { segments += [template_segment(chunks)] }
-    segments += notes.segments(chunks, segs.note_flags(policy))
-    if !table.is_empty() {
-      let found = chunks |> where .name == ehframe.HEADER_NAME
-      segments += [plan.Segment(kind: abi.PT_GNU_EH_FRAME, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: 4)]
-    }
-    if has_property {
-      let found = chunks |> where .name == property.SECTION
-      segments += [plan.Segment(kind: abi.PT_GNU_PROPERTY, flags: abi.PF_R, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: found[0].align)]
-    }
-    if relro_start != null and relro_end != null {
-      let memory_size = relro_end - relro_start
-      let file_size = if relro_file_end > relro_offset { relro_file_end - relro_offset } else { 0 }
-      segments += [plan.Segment(kind: abi.PT_GNU_RELRO, flags: abi.PF_R, offset: relro_offset, address: relro_start, file_size: file_size, memory_size: memory_size, align: 1)]
-    }
-    if has_openbsd {
-      let found = chunks |> where .name == ".openbsd.randomdata"
-      segments += [plan.Segment(kind: abi.PT_OPENBSD_RANDOMIZE, flags: abi.PF_R + abi.PF_W, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: found[0].align)]
-    }
-    segments += [segs.stack(policy)]
-    segments += segs.spares(policy)
-  }
-  let physical = placement.apply_physical(segments, prepared.physical_image_base, page)
-  Ok(plan.Layout(chunks: chunks, segments: physical, addresses: addresses, file_size: offset, positions: positions, thunks: thunk_layout.finish(thunked, chunks)?, ehdr_address: base, phdr_address: base + HEADER_SIZE, phdr_offset: HEADER_SIZE))
+  let physical = placement.apply_physical(placed.segments, prepared.physical_image_base, page)
+  Ok(plan.Layout(chunks: placed.chunks, segments: physical, addresses: placed.addresses, file_size: placed.file_size, positions: placed.positions, thunks: thunk_layout.finish(thunked, placed.chunks)?, ehdr_address: base, phdr_address: base + HEADER_SIZE, phdr_offset: HEADER_SIZE))
 }
 
 type Edges = {start: Int, end: Int}
@@ -446,7 +532,12 @@ pure section_address(resolution: plan.Resolution, layout: plan.Layout, owner: In
   var base = layout.addresses[owner][index]
   if base == null and in_file { base = layout.positions[owner][index] }
   let unit = resolution.objects[owner]
-  if base == null { return Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} in section {unit.sections[index].name}, which is not loaded")) }
+  if base == null {
+    if unit.sections[index].name == ".eh_frame" {
+      return Err(failure.unsupported(f"{unit.name}: symbol referring to .eh_frame is not supported: {symbol.name}"))
+    }
+    return Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} in section {unit.sections[index].name}, which is not loaded"))
+  }
   Ok(base + symbol.value)
 }
 

@@ -203,17 +203,17 @@ test default_static_segments_keep_file_offsets_compact_and_shift_addresses {
   assert rodata.address == BASE + header_size
   assert rodata.offset == header_size
   let text = chunk(layout, ".text")
-  assert text.offset == header_size + 16
-  assert text.address == BASE + header_size + 16 + 4096
+  assert text.offset == arrange.align_up(header_size + 16, 16)
+  assert text.address == BASE + text.offset + 4096
   let data = chunk(layout, ".data")
-  assert data.offset == header_size + 24
-  assert data.address == BASE + header_size + 24 + 8192
+  assert data.offset == text.offset + 8
+  assert data.address == BASE + data.offset + 8192
   let bss = chunk(layout, ".bss")
-  assert bss.offset == header_size + 32
+  assert bss.offset == data.offset + 8
   assert bss.address == data.address + 8
   assert found[2].file_size == 8
   assert found[2].memory_size == 40
-  assert layout.file_size == header_size + 32
+  assert layout.file_size == data.offset + 8
   let stack = layout.segments[layout.segments.len() - 1]
   assert stack.kind == abi.PT_GNU_STACK and stack.flags == RW and stack.align == 1
 }
@@ -224,14 +224,18 @@ test max_page_size_changes_the_page_used_for_every_segment {
   for segment in found { assert segment.align == 65536 }
   let header_size = 64 + 56 * layout.segments.len()
   let text = chunk(layout, ".text")
-  assert text.offset == header_size + 16
-  assert text.address == BASE + header_size + 16 + 65536
+  assert text.offset == arrange.align_up(header_size + 16, 16)
+  assert text.address == BASE + text.offset + 65536
   let data = chunk(layout, ".data")
-  assert data.address == BASE + header_size + 24 + 131072
+  assert data.offset == text.offset + 8
+  assert data.address == BASE + data.offset + 131072
   let arm = laid_out(four_sections(), request.Arm64, segments.Options())
   let arm_loads = loads(arm)
   for segment in arm_loads { assert segment.align == 65536 }
-  assert chunk(arm, ".text").address == BASE + 64 + 56 * arm.segments.len() + 16 + 65536
+  let arm_header = 64 + 56 * arm.segments.len()
+  let arm_text = chunk(arm, ".text")
+  assert arm_text.offset == arrange.align_up(arm_header + 16, 16)
+  assert arm_text.address == BASE + arm_text.offset + 65536
 }
 
 test a_static_base_must_be_a_multiple_of_the_page_size {
@@ -261,8 +265,9 @@ test separate_code_aligns_both_address_and_offset_at_an_exec_boundary {
   assert chunk(all_layout, ".text").address == BASE + 4096
   assert chunk(all_layout, ".text").offset == 4096
   let packed = laid_out(four_sections(), request.Amd64, segments.Options(separate_code: request.PagesOverlap))
-  assert chunk(packed, ".text").offset == header_size + 16
-  assert chunk(packed, ".text").address == BASE + header_size + 16 + 4096
+  let packed_text = chunk(packed, ".text")
+  assert packed_text.offset == arrange.align_up(header_size + 16, 16)
+  assert packed_text.address == BASE + packed_text.offset + 4096
 }
 
 test no_rosegment_merges_read_only_data_into_the_executable_segment {
@@ -317,8 +322,8 @@ test omagic_puts_everything_in_one_read_write_execute_segment {
   let text = chunk(layout, ".text")
   let data = chunk(layout, ".data")
   let bss = chunk(layout, ".bss")
-  assert text.offset == rodata.offset + 16
-  assert text.address == rodata.address + 16
+  assert text.offset == arrange.align_up(rodata.offset + 16, 16)
+  assert text.address == BASE + text.offset
   assert data.address == text.address + 8
   assert bss.address == data.address + 8
   assert found[0].memory_size == bss.address + 32 - BASE
@@ -360,17 +365,21 @@ test execstack_and_stack_size_reach_the_layout {
 test spare_program_headers_are_reserved_and_written_as_null_entries {
   let sections = [section(".text", abi.SHT_PROGBITS, TEXT, 16, 8)]
   let layout = laid_out(sections, request.Amd64, segments.Options(spare_program_headers: 2))
-  assert layout.segments.len() == 5
-  assert layout.segments[0].memory_size == 64 + 56 * layout.segments.len()
-  assert layout.segments[2].kind == abi.PT_GNU_STACK
-  assert layout.segments[3].kind == 0 and layout.segments[3].flags == 0 and layout.segments[3].align == 0
+  assert layout.segments.len() == 6
+  assert layout.segments[0].kind == abi.PT_PHDR
+  assert layout.segments[0].memory_size == 56 * layout.segments.len()
+  assert layout.segments[1].memory_size == 64 + 56 * layout.segments.len()
+  assert layout.segments[3].kind == abi.PT_GNU_STACK
   assert layout.segments[4].kind == 0 and layout.segments[4].flags == 0 and layout.segments[4].align == 0
-  let built = image.image(resolution(sections), layout, request.Amd64, BASE + 64 + 56 * 5, true)?
-  assert (bytes.unpack_le(built, width: 2, offset: 56) ?? -1) == 5
+  assert layout.segments[5].kind == 0 and layout.segments[5].flags == 0 and layout.segments[5].align == 0
+  let built = image.image(resolution(sections), layout, request.Amd64, BASE + 64 + 56 * 6, true)?
+  assert (bytes.unpack_le(built, width: 2, offset: 56) ?? -1) == 6
   assert (bytes.unpack_le(built, width: 8, offset: 32) ?? -1) == 64
-  let null_at = 64 + 3 * 56
-  for at in range(56) {
-    assert (built.byte_at(null_at + at) ?? -1) == 0
+  for spare in [4, 5] {
+    let null_at = 64 + spare * 56
+    for at in range(56) {
+      assert (built.byte_at(null_at + at) ?? -1) == 0
+    }
   }
 }
 
@@ -442,6 +451,18 @@ test relro_zero_filled_sections_extend_the_segment_without_file_bytes {
   assert copyrel.address >= relro.address and copyrel.address + copyrel.size <= relro.address + relro.memory_size
   assert bss.address >= relro.address + relro.memory_size
   assert relro.file_size < relro.memory_size
+}
+
+test a_writable_section_after_zero_filled_relro_shares_the_same_load {
+  let sections = [section(".rodata", abi.SHT_PROGBITS, READONLY, 1, 16), section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".copyrel.rel.ro", abi.SHT_NOBITS, DATA, 16, 128), section(".data", abi.SHT_PROGBITS, DATA, 8, 24), section(".bss", abi.SHT_NOBITS, DATA, 8, 64)]
+  let layout = laid_out(sections, request.Amd64, segments.Options(), request.Exec)
+  let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+  let data = chunk(layout, ".data")
+  let bss = chunk(layout, ".bss")
+  let carried = [segment for segment in loads(layout) if segment.address <= relro.address and relro.address + relro.memory_size <= segment.address + segment.memory_size]
+  assert carried.len() == 1
+  assert data.address >= carried[0].address and data.address + data.size <= carried[0].address + carried[0].memory_size
+  assert bss.address >= carried[0].address and bss.address + bss.size <= carried[0].address + carried[0].memory_size
 }
 
 test file_sections_after_a_zero_filled_relro_section_keep_their_address_mapping {
