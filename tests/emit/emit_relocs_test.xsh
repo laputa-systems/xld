@@ -10,6 +10,7 @@ use src.linker.assemble
 use src.linker.ehframe
 use src.linker.got
 use src.link
+use src.reloc.tlsrelax
 use src.resolve.icf
 use src.resolve.symbols
 
@@ -70,11 +71,15 @@ pure rel(offset: Int, kind: Int, symbol: Int, addend: Int) -> object.Relocation 
   object.Relocation(offset: offset, kind: kind, symbol: symbol, addend: addend)
 }
 
-pure link_fixture(units: List[object.Object], machine: request.Machine, strip: Bool, emit: Bool, discard_locals: Bool = true, icf_mode: request.Icf = request.IcfOff, output_kind: request.OutputKind = request.Static) -> Result[Bytes, failure.LinkError] {
+pure link_fixture(units: List[object.Object], machine: request.Machine, strip: Bool, emit: Bool, discard_locals: Bool = true, icf_mode: request.Icf = request.IcfOff, output_kind: request.OutputKind = request.Static, relax_tls: Bool = false) -> Result[Bytes, failure.LinkError] {
   let folded = icf.fold(units, request.Request(inputs: [], limits: request.Limits(), icf: icf_mode))?
   let merged = merge.merge(folded.objects)?
   let framed = ehframe.construct(merged.objects, machine, true)?
-  let inputs = framed.objects
+  var inputs = framed.objects
+  if relax_tls {
+    let found = symbols.resolve(inputs)?
+    inputs = tlsrelax.relax(inputs, found.sites, {}, machine, output_kind, true, false)
+  }
   let linker = assemble.join([merged.part, framed.part], machine)
   let resolved = symbols.resolve(inputs + [linker])?
   let resolution = {...resolved, slots: got.slots(inputs, machine), output_kind: output_kind}
@@ -442,6 +447,44 @@ test an_executable_tls_sequence_keeps_the_marker_and_is_relaxed {
     relocations: [[], [rel(4, R_TLSGD, 3, -4), rel(12, R_PLT32, 4, -4)], []],
   )
   let image = link_fixture([object], request.Amd64, false, true, output_kind: request.Exec)?
+  let rows = sections_of(image)
+  let symbols = symbols_of(image, rows)
+  let text = rows[section_index(rows, ".text")]
+  let relocs = relocs_of(image, rows[section_index(rows, ".rela.text")])
+  assert relocs.len() == 2
+  assert relocs[0].offset == text.address + 4
+  assert relocs[0].kind == R_TLSGD
+  assert relocs[0].symbol == symbol_index(symbols, "gd")
+  assert relocs[0].addend == -4
+  assert relocs[1].offset == text.address + 12
+  assert relocs[1].kind == R_PLT32
+  assert relocs[1].symbol == symbol_index(symbols, "__tls_get_addr")
+  assert relocs[1].addend == -4
+  let rewritten = image.slice(text.offset, length: 12)
+  assert rewritten == (bytes.from_ints([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192]) ?? b"")
+}
+
+test an_executable_tls_sequence_relaxed_before_layout_keeps_the_marker_relocations {
+  let code = bytes.from_ints([102, 72, 141, 61, 0, 0, 0, 0, 102, 102, 72, 232, 0, 0, 0, 0]) ?? b""
+  let object = object.Object(
+    name: "a.o",
+    machine: request.Amd64,
+    sections: [
+      null_section(),
+      section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, code),
+      section(".tdata", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, 4, bytes.zero(4)?),
+    ],
+    symbols: [
+      nothing(),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
+      symbol("gd", abi.STB_LOCAL, STT_TLS, 0, 4, shifted(2)),
+      symbol("__tls_get_addr", abi.STB_GLOBAL, 0, 0, 0, object.Undefined),
+    ],
+    first_global: 4,
+    relocations: [[], [rel(4, R_TLSGD, 3, -4), rel(12, R_PLT32, 4, -4)], []],
+  )
+  let image = link_fixture([object], request.Amd64, false, true, output_kind: request.Exec, relax_tls: true)?
   let rows = sections_of(image)
   let symbols = symbols_of(image, rows)
   let text = rows[section_index(rows, ".text")]

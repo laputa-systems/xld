@@ -7,6 +7,7 @@ use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
+use src.contracts.request
 use src.dynamic.plt as pltcode
 use src.elf.fields
 use src.emit.pack
@@ -150,10 +151,21 @@ pure plt_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, sec
   let gotplt_address = section_address(layout, ".got.plt")?
   let stride = if unit.sections[section_index].entry_size > 0 { unit.sections[section_index].entry_size } else { pltcode.ENTRY_SIZE }
   let count = if size <= pltcode.HEADER_SIZE { 0 } else { (size - pltcode.HEADER_SIZE) / stride }
+  var endbr_offsets: Map[Bool] = {}
+  for symbol in unit.symbols {
+    if symbol.bind == abi.STB_LOCAL or symbol.name.is_empty() { continue }
+    match symbol.place {
+      object.InSection(section) => if section == section_index and symbol.name in layout.plt_endbr { endbr_offsets[f"{symbol.value}"] = true }
+      else => ()
+    }
+  }
   var parts = [pltcode.header(machine, plt_address, gotplt_address)?]
   for index in range(count) {
-    let entry_plt = plt_address + pltcode.entry_offset(index, stride)
-    parts += [pltcode.entry(machine, entry_plt, gotplt_address + pltcode.slot_offset(index), index, false, layout.plt_pac, layout.plt_bti)?]
+    let offset = pltcode.entry_offset(index, stride)
+    let entry_plt = plt_address + offset
+    let canonical = endbr_offsets.get(f"{offset}") ?? false
+    let landing = canonical and (machine == request.Amd64 or layout.plt_bti)
+    parts += [pltcode.entry(machine, entry_plt, gotplt_address + pltcode.slot_offset(index), index, landing, layout.plt_pac, layout.plt_bti)?]
   }
   let built = bytes.concat(parts)
   if built.len() != size { return Err(failure.malformed(LINKER, ".plt size does not match its entries")) }

@@ -348,6 +348,11 @@ export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, obje
   var position = 0
   while position < sorted.len() {
     let entry = sorted[position].entry
+    if let origin = entry.source {
+      kinds[sorted[position].slot] = origin.kind
+      position += 1
+      continue
+    }
     if relaxable_sequence(resolution, object_index, section, entry) or rewrites_here(unit.machine, resolution.output_kind, resolution.relax, section.data, entry) {
       let patch = rewritten(resolution, layout, object_index, section_index, mapped, position)?
       let replacements = sequence.emitted_kinds(unit.machine, mapped, position, patch.absorbed)
