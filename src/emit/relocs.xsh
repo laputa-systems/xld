@@ -89,7 +89,7 @@ pure symbol_ref(resolution: plan.Resolution, spots: List[List[Spot]], emitted: s
     match resolution.sites.get(symbol.name) {
       Ok(site) => { index = emitted.index[site.object][site.symbol] }
       Err(_) => {
-        match emitted.weak.get(symbol.name) {
+        match emitted.undefined.get(symbol.name) {
           Ok(found) => { index = found }
           Err(_) => ()
         }

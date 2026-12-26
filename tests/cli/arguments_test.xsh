@@ -11,8 +11,9 @@ pure parsed(argv: List[Str]) -> request.Request {
   match arguments.parse(argv) {
     Ok(action) => {
       match action {
-        arguments.Link(wanted) => wanted
-        arguments.ShowVersion => NOTHING
+        arguments.Link(wanted, _) => wanted
+        arguments.ShowVersion(_) => NOTHING
+        arguments.ShowHelp(_) => NOTHING
       }
     }
     Err(problem) => {
@@ -266,8 +267,8 @@ test options_the_donor_ignores_change_nothing {
   let plain = parsed(["a.o", "-o", "out"])
   let ignored = [
     ["-plugin", "x.so"], ["-plugin-opt=O2"], ["--plugin-opt", "thin"], ["-EL"], ["-X"], ["--sort-common"], ["-O1"], ["-O", "2"],
-    ["--threads=4"], ["--thread-count", "2"], ["--thread-count=2"], ["--no-threads"], ["--color-diagnostics=always"],
-    ["--no-color-diagnostics"], ["-z", "combreloc"], ["-z", "common-page-size=4096"], ["--rpath-link=x"], ["--rpath-link", "x"],
+    ["--threads=4"], ["--thread-count", "2"], ["--thread-count=2"], ["--no-threads"],
+    ["-z", "combreloc"], ["-z", "common-page-size=4096"], ["--rpath-link=x"], ["--rpath-link", "x"],
     ["--sort-section=name"], ["-nostdlib"], ["--verbose"], ["--lto-O2"], ["--thinlto-jobs=2"], ["--no-demangle"], ["-fuse-ld=mold"],
     ["-mllvm", "-x"], ["--warn-once"], ["--fork"], ["--no-quick-exit"], ["--stats"], ["--be8"], ["--no-copy-dt-needed-entries"],
   ]
@@ -317,17 +318,38 @@ test unknown_and_incomplete_options_are_refused {
   assert parse_failure(["--auxiliary=x", "-shared"]) == ""
   assert parse_failure(["-s", "--emit-relocs"]) == "--strip-all may not be used with --emit-relocs"
   assert parse_failure(["-m", "elf_i386"]) == "unsupported: -m elf_i386"
-  assert parse_failure(["--help"]) == "unsupported: --help"
   assert parse_failure(["-run", "ld"]) == "unsupported: --run"
   assert parse_failure(["-b", "binary"]) != ""
   assert parse_failure(["--oformat=elf"]) == "--oformat: elf is not supported"
 }
 
-test version_options {
-  assert arguments.parse(["--version"])? is arguments.ShowVersion
-  assert arguments.parse(["-v"])? is arguments.ShowVersion
-  assert arguments.parse(["-V", "-static"])? is arguments.ShowVersion
-  assert parse_failure(["-v", "a.o"]) == "unsupported: -v with input files"
+test version_and_help_options {
+  match arguments.parse(["--version"])? {
+    arguments.ShowVersion(lines) => assert lines == ["mold 3.1.0 (8293c8b8f50c0fddb35cfb02ec1af445732841c0; compatible with GNU ld)"]
+    else => assert false
+  }
+  match arguments.parse(["-v"])? {
+    arguments.ShowVersion(lines) => assert lines.len() == 1 and lines[0].starts_with("mold ")
+    else => assert false
+  }
+  match arguments.parse(["-V", "-static"])? {
+    arguments.ShowVersion(lines) => assert lines.len() == 1 and "Supported emulations:" in lines[0] and "elf_x86_64" in lines[0]
+    else => assert false
+  }
+  match arguments.parse(["-v", "a.o"])? {
+    arguments.Link(wanted, announce) => {
+      assert announce.len() == 1 and announce[0].starts_with("mold ")
+      assert wanted.inputs == [request.File("a.o")]
+    }
+    else => assert false
+  }
+  match arguments.parse(["--help"])? {
+    arguments.ShowHelp(lines) => assert lines.len() == 1 and lines[0].starts_with("Usage: ")
+    else => assert false
+  }
+  assert parsed(["--color-diagnostics=always"]).color_diagnostics
+  assert parsed(["--color-diagnostics=always", "--no-color-diagnostics"]).color_diagnostics == false
+  assert parsed(["--color-diagnostics=never"]).color_diagnostics == false
 }
 
 test machine_selects_the_processor {
@@ -343,18 +365,19 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-r", "--wrap=x", "a.o"]) == ""
   assert refused_option(["-r", "-S", "a.o"]) == ""
   assert refused_option(["-r", "-s", "a.o"]) == ""
-  assert refused_option(["-r", "--build-id", "a.o"]) == "-r with --build-id"
+  assert refused_option(["-r", "--build-id", "a.o"]) == ""
+  assert refused_option(["--package-metadata=x", "a.o"]) == ""
   assert refused_option(["-static", "--separate-debug-file", "-o", "out", "a.o"]) == ""
   assert refused_option(["-r", "--separate-debug-file", "a.o"]) == "-r with --separate-debug-file"
   assert refused_option(["-r", "--gc-sections", "a.o"]) == ""
   assert refused_option(["-q", "a.o"]) == ""
   assert refused_option(["-static", "-Bsymbolic", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
   assert refused_option(["-static", "-z", "ibt", "-z", "shstk", "-z", "force-bti", "-z", "pac-plt", "-z", "gcs=always", "-z", "cet-report=error", "-z", "bti-report=warning", "-z", "gcs-report=warning", "-z", "x86-64-v3", "a.o"]) == ""
-  assert refused_option(["-r", "-z", "ibt", "a.o"]) == "-z ibt"
-  assert refused_option(["-r", "-z", "gcs=always", "a.o"]) == "-z gcs"
-  assert refused_option(["-r", "-z", "gcs-report-dynamic=warning", "a.o"]) == "-z gcs-report-dynamic"
-  assert refused_option(["-static", "-pie", "-z", "force-bti", "a.o"]) == "-z force-bti"
-  assert refused_option(["-static", "-pie", "-z", "x86-64-v3", "a.o"]) == "-z x86-64-v"
+  assert refused_option(["-r", "-z", "ibt", "a.o"]) == ""
+  assert refused_option(["-r", "-z", "gcs=always", "a.o"]) == ""
+  assert refused_option(["-r", "-z", "gcs-report-dynamic=warning", "a.o"]) == ""
+  assert refused_option(["-static", "-pie", "-z", "force-bti", "a.o"]) == ""
+  assert refused_option(["-static", "-pie", "-z", "x86-64-v3", "a.o"]) == ""
   assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
   assert refused_option(["-r", "-Bsymbolic", "a.o"]) == ""
@@ -376,15 +399,9 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--disable-new-dtags"],
     ["--exclude-libs=ALL"],
     ["--no-apply-dynamic-relocs"],
-    ["--package-metadata=x"],
     ["--compact-debug"],
-    ["--repro"],
-    ["-C", "d"],
-    ["--chroot=d"],
     ["-z", "nodelete"],
-    ["-z", "rewrite-endbr"],
     ["-z", "dynamic-undefined-weak"],
-    ["-z", "gcs-report-dynamic=warning"],
   ]
   for argv in cases {
     let option = refused_option(argv)
@@ -415,6 +432,11 @@ test segment_shape_options_are_honored {
   ] {
     assert refused_option(argv) == "", argv.join(" ")
   }
+  assert parsed(["-C", "d"]).directory == "d"
+  assert parsed(["--chroot=/root"]).chroot == "/root"
+  assert parsed(["--chroot=/root", "-Map=m.map"]).map == request.ToFile("/root/m.map")
+  assert parsed(["--chroot=/root", "--dependency-file=dep"]).dependency_file == request.ToFile("/root/dep")
+  assert parsed(["--repro"]).repro
   assert parsed(["-N"]).omagic
   assert parsed(["-n"]).nmagic
   assert parsed(["--nmagic"]).nmagic
@@ -425,7 +447,7 @@ test segment_shape_options_are_honored {
 
 test a_static_pie_honors_what_it_implements_and_refuses_the_rest {
   assert refused_option(["-static", "-pie", "--no-dynamic-linker", "-z", "text", "-z", "now", "-z", "relro", "-Bsymbolic", "--hash-style=gnu", "--spare-dynamic-tags=1"]) == ""
-  assert refused_option(["-static", "-pie", "-z", "norelro"]) == "-z norelro"
+  assert refused_option(["-static", "-pie", "-z", "norelro"]) == ""
   assert refused_option(["-pie", "--spare-dynamic-tags=1"]) == "--spare-dynamic-tags"
   assert refused_option(["-static", "--spare-dynamic-tags=1"]) == "--spare-dynamic-tags"
 }
@@ -438,5 +460,5 @@ test options_that_matter_only_to_other_output_kinds_are_refused_there {
   let dynamic = request.Request(inputs: [], limits: request.Limits(), z_relro: true, output_kind: request.Pie)
   assert link.refuse_unimplemented(dynamic) is Ok(_)
   let norelro = request.Request(inputs: [], limits: request.Limits(), z_relro: false, output_kind: request.Shared)
-  assert link.refuse_unimplemented(norelro) is Err(_)
+  assert link.refuse_unimplemented(norelro) is Ok(_)
 }

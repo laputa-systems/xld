@@ -4,7 +4,10 @@
 use src.contracts.abi
 use src.contracts.object
 use src.contracts.plan
+use src.io.inputs
+use src.linker.versioning
 use src.report.paths
+use src.version.names as symnames
 
 const LINKER = "<linker>"
 
@@ -38,12 +41,14 @@ pure target_display(resolution: plan.Resolution, site: plan.Site) -> Str {
   let symbol = unit.symbols[site.symbol]
   match symbol.place {
     object.InSection(index) => {
+      if unit.name == LINKER { return display(unit) }
       if index < unit.sections.len() { return section_display(unit, unit.sections[index]) }
       display(unit)
     }
     object.InObject(owner, index) => {
-      if owner == resolution.objects.len() - 1 { return display(unit) }
-      if owner < resolution.objects.len() and index < resolution.objects[owner].sections.len() {
+      if owner < 0 or owner >= resolution.objects.len() { return display(unit) }
+      if resolution.objects[owner].name == LINKER { return display(unit) }
+      if index < resolution.objects[owner].sections.len() {
         let moved = resolution.objects[owner]
         return section_display(moved, moved.sections[index])
       }
@@ -53,9 +58,62 @@ pure target_display(resolution: plan.Resolution, site: plan.Site) -> Str {
   }
 }
 
+# The library that supplies a name, when one does.
+pure import_target(name: Str, libraries: List[inputs.DynamicInput], objects: List[object.Object]) -> Str? {
+  if libraries.is_empty() { return null }
+  let binding = versioning.resolve_import(name, libraries, objects)
+  if let index = binding.library {
+    if index >= 0 and index < libraries.len() { return paths.label(libraries[index].path) }
+  }
+  null
+}
+
+# Where a reference resolves for the report: an input definition's section or file, the shared library that supplies
+# an import, or the linker's own object for a symbol no input defines.
+pure site_target(resolution: plan.Resolution, site: plan.Site, name: Str, libraries: List[inputs.DynamicInput]) -> Str {
+  let unit = resolution.objects[site.object]
+  if unit.name == LINKER {
+    if let target = import_target(name, libraries, resolution.objects) { return target }
+    return display(unit)
+  }
+  target_display(resolution, site)
+}
+
+# The first input object that refers to a name nothing defines, which the donor names when a shared library refers
+# to the same unresolved symbol.
+pure unresolved_holder(resolution: plan.Resolution, key: Str) -> object.Object? {
+  for unit in resolution.objects {
+    if unit.name == LINKER { continue }
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if symbol.place is object.Undefined and symnames.symbol_key(symbol) == key { return unit }
+    }
+  }
+  null
+}
+
+# The target of a shared library's undefined reference, or null when no kept file supplies it.
+pure library_reference_target(resolution: plan.Resolution, key: Str, own: Int, libraries: List[inputs.DynamicInput]) -> Str? {
+  match resolution.sites.get(key) {
+    Ok(site) => {
+      let unit = resolution.objects[site.object]
+      if unit.name != LINKER { return target_display(resolution, site) }
+    }
+    Err(_) => ()
+  }
+  if !libraries.is_empty() {
+    let binding = versioning.resolve_import(key, libraries, resolution.objects)
+    if let index = binding.library {
+      if index != own and index >= 0 and index < libraries.len() { return paths.label(libraries[index].path) }
+    }
+  }
+  if let holder = unresolved_holder(resolution, key) { return display(holder) }
+  null
+}
+
 ## The lines of `--print-dependencies`: the comment header, then one line per input section and referenced definition
-## in another file. References repeated in one section appear once.
-export pure lines(resolution: plan.Resolution) -> List[Str] {
+## in another file, then one per shared library reference. References repeated in one input section appear once.
+export pure lines(resolution: plan.Resolution, libraries: List[inputs.DynamicInput] = []) -> List[Str] {
   var out = header()
   for object_index, unit in resolution.objects {
     if unit.name == LINKER { continue }
@@ -75,11 +133,22 @@ export pure lines(resolution: plan.Resolution) -> List[Str] {
             if symbol.name in visited { continue }
             visited[symbol.name] = true
             let kind = if symbol.bind == abi.STB_WEAK { "w" } else { "u" }
-            out += [f"{section_display(unit, section)}\t{target_display(resolution, site)}\t{kind}\t{symbol.name}"]
+            out += [f"{section_display(unit, section)}\t{site_target(resolution, site, symbol.name, libraries)}\t{kind}\t{symbol.name}"]
           }
           Err(_) => ()
         }
       }
+    }
+  }
+  for own, input in libraries {
+    let source = paths.label(input.path)
+    for symbol in input.library.symbols {
+      if !symbol.undefined { continue }
+      let key = if symbol.version == "" { symbol.name } else { symbol.name + "@" + symbol.version }
+      let target = library_reference_target(resolution, key, own, libraries)
+      if target == null { continue }
+      let kind = if symbol.bind == abi.STB_WEAK { "w" } else { "u" }
+      out += [f"{source}\t{target ?? ""}\t{kind}\t{symbol.name}"]
     }
   }
   out

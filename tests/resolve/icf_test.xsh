@@ -248,3 +248,12 @@ test references_to_equal_string_literals_fold {
   let mixed = icf.fold([first, other], asked(request.IcfAll))?
   assert mixed.groups.is_empty()
 }
+
+test group_display_normalizes_object_paths {
+  let body = b"\xb8\x01\0\0\0\xc3"
+  let first = unit("dir/../a.o", [null_section(), code(".text.f", body), code(".text.g", body)], [global("_start", object.InSection(1))], [[], [], []])
+  let folded = icf.fold([first], asked(request.IcfAll))?
+  assert folded.groups.len() == 1
+  assert folded.groups[0].leader == "a.o:(.text.f)"
+  assert folded.groups[0].members == ["a.o:(.text.g)"]
+}
