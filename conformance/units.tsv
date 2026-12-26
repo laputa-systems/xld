@@ -49,7 +49,7 @@ dynamic-pie	strong	static-pie,dynamic-read,tables,tls-static,plt-code	accepted	+
 shared-library	strong	dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh ladder/51-shared-library ladder/52-dlopen
 pack-static	strong	static-pie,tls-static	accepted	+src/,+tests/	sh dev/cases.sh @pack-static
 pack-archives	cheap	inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives
-pack-archives-dynamic	cheap	inputs,dynamic-pie	landed	+src/,+tests/	sh dev/cases.sh @pack-archives-dynamic
+pack-archives-dynamic	cheap	inputs,dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives-dynamic
 pack-non-utf8	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh @pack-non-utf8
 pack-map	cheap	dynamic-pie,map	accepted	+src/,+tests/	sh dev/cases.sh @pack-map
 pack-relr	strong	shared-library,relr	accepted	+src/,+tests/	sh dev/cases.sh @pack-relr
@@ -59,7 +59,7 @@ pack-gc	cheap	gc,dynamic-pie	landed	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-debug-sections	strong	debug,dynamic-pie,compressed-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-debug-sections
 pack-separate-debug	cheap	debug,dynamic-pie,separate-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-separate-debug
 pack-icf	strong	gc,eh-frame,dynamic-pie,icf	landed	+src/,+tests/	sh dev/cases.sh @pack-icf
-pack-weak	cheap	shared-library,symbol-options	landed	+src/,+tests/	sh dev/cases.sh @pack-weak
+pack-weak	cheap	shared-library,symbol-options	accepted	+src/,+tests/	sh dev/cases.sh @pack-weak
 pack-gdb-index	strong	debug,dynamic-pie,gdb-index	accepted	+src/,+tests/	sh dev/cases.sh @pack-gdb-index
 pack-strip	cheap	symtab,dynamic-pie,symbol-table-options	accepted	+src/,+tests/	sh dev/cases.sh @pack-strip
 pack-copyrel-plt	strong	shared-library	accepted	+src/,+tests/	sh dev/cases.sh @pack-copyrel-plt
@@ -67,15 +67,15 @@ pack-symbol-versions	strong	shared-library,version-script-parser,version-tables,
 pack-section-order	strong	dynamic-pie,section-placement	accepted	+src/,+tests/	sh dev/cases.sh @pack-section-order
 pack-hardening	strong	shared-library,segment-options,gnu-property	landed	+src/,+tests/	sh dev/cases.sh @pack-hardening
 pack-scripts	strong	script-parser,shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-scripts
-pack-exports	strong	shared-library,version-script-parser,version-assign	landed	+src/,+tests/	sh dev/cases.sh @pack-exports
+pack-exports	strong	shared-library,version-script-parser,version-assign	accepted	+src/,+tests/	sh dev/cases.sh @pack-exports
 pack-files	cheap	dynamic-pie,response-files,map	accepted	+src/,+tests/	sh dev/cases.sh @pack-files
 pack-tls	strong	shared-library,script-inputs	landed	+src/,+tests/	sh dev/cases.sh @pack-tls
 pack-tls-amd64	strong	pack-tls	landed	+src/,+tests/	sh dev/cases.sh @pack-tls
 pack-needed	cheap	shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-needed
-pack-amd64-pie-copyrel	strong	pack-weak,pack-archives-dynamic,pack-exports	landed	+src/,+tests/	sh dev/cases.sh @pack-weak @pack-archives-dynamic @pack-exports
+pack-amd64-pie-copyrel	strong	pack-weak,pack-archives-dynamic,pack-exports	accepted	+src/,+tests/	sh dev/cases.sh @pack-weak @pack-archives-dynamic @pack-exports
 pack-amd64-misc	strong	pack-icf,pack-hardening,pack-emit-relocs	pending	+src/,+tests/	sh dev/cases.sh @pack-icf @pack-hardening @pack-emit-relocs
-pack-relocatable	strong	relocatable,dynamic-pie	landed	+src/,+tests/	sh dev/cases.sh @pack-relocatable
-pack-diagnostics	cheap	demangle,shared-library,symbol-options	landed	+src/,+tests/	sh dev/cases.sh @pack-diagnostics
+pack-relocatable	strong	relocatable,dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh @pack-relocatable
+pack-diagnostics	cheap	demangle,shared-library,symbol-options	accepted	+src/,+tests/	sh dev/cases.sh @pack-diagnostics
 pack-version-scripts	strong	version-script-parser,shared-library,version-assign	accepted	+src/,+tests/	sh dev/cases.sh @pack-version-scripts
 pack-dynamic	strong	shared-library	landed	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 static-gate	coordinator	pack-static,pack-archives,merge-strings,eh-frame,build-id,response-files,defsym	pending	+src/,+tests/,+docs/	sh dev/cases.sh @pack-static
