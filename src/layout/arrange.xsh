@@ -269,6 +269,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   var relro_start: Int? = null
   var relro_offset = 0
   var relro_end: Int? = null
+  var template_cursor = address
   for index in range(chunks.len()) {
     let chunk = chunks[index]
     let own_rank = rank(chunk.kind, chunk.flags)
@@ -292,6 +293,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       offset = moved.offset
       previous_flags = chunk_flags
       new_segment = true
+      template_cursor = address
     }
     let in_relro = relro_enabled and own_rank == 2 and in_region(chunk, bind_now)
     if relro_start != null and relro_end == null and !in_relro {
@@ -299,10 +301,11 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       let end = align_up(address, page)
       if own_rank != 3 { offset += end - address }
       address = end
+      template_cursor = address
       relro_end = end
     }
-    let start = align_up(address, chunk.align)
     let beyond = is_tbss(chunk.kind, chunk.flags)
+    let start = if beyond { align_up(template_cursor, chunk.align) } else { align_up(address, chunk.align) }
     let file_chunk = own_rank != 3 and !beyond
     # A segment's file offset follows its address: start a zero-filled segment at start too, so later chunks in it
     # measure their bytes from the segment's start.
@@ -321,12 +324,13 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
         if chunk.align > segments[last].align { segments[last].align = chunk.align }
       }
     }
-    # The section after .tbss starts where .tdata ended: only the template, not the address space, has room for .tbss.
+    # .tbss sections take addresses in the thread-local template, not in the loaded address space.
     if !beyond { address = start + chunk.size }
     chunks[index].address = start
     chunks[index].offset = offset
     for piece in chunk.pieces { addresses[piece.object][piece.section] = start + piece.offset }
     if own_rank != 3 and !beyond { offset += chunk.size }
+    if is_tls(chunk.flags) and beyond { template_cursor = start + chunk.size } else { template_cursor = address }
     if offset > limits.output_bytes { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes")) }
     if !policy.binary {
       let last = segments.len() - 1
@@ -411,6 +415,13 @@ pure bss_start(layout: plan.Layout) -> Int {
   if zero.is_empty() { image_edge(layout, 0, true) } else { zero[0].address }
 }
 
+pure tls_block_start(layout: plan.Layout) -> Result[Int, failure.LinkError] {
+  for segment in layout.segments {
+    if segment.kind == abi.PT_TLS { return Ok(segment.address) }
+  }
+  Err(failure.unsupported("thread-local module base in an output without thread-local data"))
+}
+
 pure section_address(resolution: plan.Resolution, layout: plan.Layout, owner: Int, index: Int, symbol: object.Symbol, in_file: Bool) -> Result[Int, failure.LinkError] {
   var base = layout.addresses[owner][index]
   if base == null and in_file { base = layout.positions[owner][index] }
@@ -462,6 +473,7 @@ export pure place_address(layout: plan.Layout, place: object.Place, value: Int) 
       let found = edges(layout, name)?
       Ok(placement.physical_address(layout, found.start) + (found.end - found.start))
     }
+    object.TlsBlockStart => tls_block_start(layout)
   }
 }
 
@@ -494,5 +506,6 @@ pure address_of(resolution: plan.Resolution, layout: plan.Layout, site: plan.Sit
       let found = edges(layout, name)?
       Ok(placement.physical_address(layout, found.start) + (found.end - found.start))
     }
+    object.TlsBlockStart => tls_block_start(layout)
   }
 }

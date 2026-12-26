@@ -1,4 +1,4 @@
-##! Relaxes thread-local descriptor sequences of a dynamic output in place when the target's offset from the thread
+##! Relaxes thread-local access sequences of a dynamic output in place when the target's offset from the thread
 ##! pointer is known at link time (local-exec) or at process startup (initial-exec).
 
 use src.contracts.object
@@ -15,6 +15,13 @@ const ARM64_TLSLE_MOVW_TPREL_G0_NC = 548
 const ARM64_TLSIE_ADR_GOTTPREL_PAGE21 = 541
 const ARM64_TLSIE_LD64_GOTTPREL_LO12_NC = 542
 
+const AMD64_PC32 = 2
+const AMD64_PLT32 = 4
+const AMD64_GOTPCREL = 9
+const AMD64_TLSGD = 19
+const AMD64_TLSLD = 20
+const AMD64_GOTPCRELX = 41
+const AMD64_PLTOFF64 = 31
 const AMD64_GOTPC32_TLSDESC = 34
 const AMD64_TLSDESC_CALL = 35
 const AMD64_TPOFF32 = 23
@@ -148,16 +155,16 @@ pure arm64_changes(section: object.Section, entries: List[object.Relocation], un
   Changes(data: rebuild(section.data, edits), entries: updated)
 }
 
-type Lea = {rex_mov: Int, modrm: Int}
+type RipMove = {rex_imm: Int, modrm_imm: Int}
 
-pure lea_at(data: Bytes, start: Int) -> Lea? {
+pure rip_move_at(data: Bytes, start: Int, opcode: Int) -> RipMove? {
   let rex = at(data, start)
-  let opcode = at(data, start + 1)
+  let actual = at(data, start + 1)
   let modrm = at(data, start + 2)
-  if opcode != AMD64_LEA or modrm < 0 or modrm.word_and(AMD64_MODRM_RM_AND_MODE) != AMD64_RIP_RELATIVE { return null }
+  if actual != opcode or modrm < 0 or modrm.word_and(AMD64_MODRM_RM_AND_MODE) != AMD64_RIP_RELATIVE { return null }
   let register = modrm.word_shr(3).word_and(7)
-  if rex == AMD64_REX_W { return Lea(rex_mov: AMD64_REX_W, modrm: AMD64_REGISTER_DIRECT + register) }
-  if rex == AMD64_REX_WR { return Lea(rex_mov: AMD64_REX_WB, modrm: AMD64_REGISTER_DIRECT + register) }
+  if rex == AMD64_REX_W { return RipMove(rex_imm: AMD64_REX_W, modrm_imm: AMD64_REGISTER_DIRECT + register) }
+  if rex == AMD64_REX_WR { return RipMove(rex_imm: AMD64_REX_WB, modrm_imm: AMD64_REGISTER_DIRECT + register) }
   null
 }
 
@@ -174,14 +181,14 @@ pure amd64_changes(section: object.Section, entries: List[object.Relocation], un
       let call = entries[second]
       let paired = call.kind == AMD64_TLSDESC_CALL and call.offset == entry.offset + 4 and call.symbol == entry.symbol
       if paired and has(section.data, call.offset, [255, 16]) {
-        let lea = lea_at(section.data, entry.offset - 3)
+        let lea = rip_move_at(section.data, entry.offset - 3, AMD64_LEA)
         if lea != null {
-          let shape = lea ?? Lea(rex_mov: 0, modrm: 0)
+          let shape = lea ?? RipMove(rex_imm: 0, modrm_imm: 0)
           let mode = mode_of(unit, entry.symbol, sites, imports, kind, z_dlopen)
           if mode == MODE_LOCAL {
             updated[first] = {...entry, kind: AMD64_TPOFF32, addend: entry.addend + 4}
             updated[second] = {...call, kind: AMD64_NONE}
-            let prefix = raw([shape.rex_mov, AMD64_MOV_IMMEDIATE, shape.modrm])
+            let prefix = raw([shape.rex_imm, AMD64_MOV_IMMEDIATE, shape.modrm_imm])
             edits += [Edit(offset: entry.offset - 3, data: prefix), Edit(offset: call.offset, data: raw([102, 144]))]
             position += 2
             continue
@@ -198,16 +205,69 @@ pure amd64_changes(section: object.Section, entries: List[object.Relocation], un
         }
       }
     }
+    if entry.kind == AMD64_GOTTPOFF {
+      let move = rip_move_at(section.data, entry.offset - 3, AMD64_MOV_LOAD)
+      if move != null and mode_of(unit, entry.symbol, sites, imports, kind, z_dlopen) == MODE_LOCAL {
+        let shape = move ?? RipMove(rex_imm: 0, modrm_imm: 0)
+        updated[first] = {...entry, kind: AMD64_TPOFF32, addend: entry.addend + 4}
+        edits += [Edit(offset: entry.offset - 3, data: raw([shape.rex_imm, AMD64_MOV_IMMEDIATE, shape.modrm_imm]))]
+        position += 1
+        continue
+      }
+      position += 1
+      continue
+    }
+    if entry.kind == AMD64_TLSGD and position + 1 < ordered.len() {
+      let second = ordered[position + 1]
+      let call = entries[second]
+      let mode = mode_of(unit, entry.symbol, sites, imports, kind, z_dlopen)
+      if mode != MODE_KEEP {
+        let paired_offset = call.offset == entry.offset + 8
+        let direct = paired_offset and (call.kind == AMD64_PLT32 or call.kind == AMD64_PC32)
+        let through_table = paired_offset and (call.kind == AMD64_GOTPCREL or call.kind == AMD64_GOTPCRELX)
+        let call_shape = if direct { has(section.data, entry.offset + 4, [102, 102, 72, 232]) } else { through_table and has(section.data, entry.offset + 4, [102, 72, 255, 21]) }
+        let standard_start = entry.offset - 4
+        if (direct or through_table) and call_shape and has(section.data, standard_start, [102, 72, 141, 61]) {
+          let contents = if mode == MODE_LOCAL { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192, 0, 0, 0, 0]) } else { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5, 0, 0, 0, 0]) }
+          updated[first] = {...entry, kind: AMD64_NONE}
+          if mode == MODE_LOCAL {
+            updated[second] = {...call, kind: AMD64_TPOFF32, symbol: entry.symbol, addend: 0}
+          } else {
+            updated[second] = {...call, kind: AMD64_GOTTPOFF, symbol: entry.symbol, addend: entry.addend}
+          }
+          edits += [Edit(offset: standard_start, data: contents)]
+          position += 2
+          continue
+        }
+        let large_start = entry.offset - 3
+        let large_paired = call.offset == entry.offset + 6 and call.kind == AMD64_PLTOFF64
+        if large_paired and has(section.data, large_start, [72, 141, 61]) and has(section.data, entry.offset + 4, [72, 184]) {
+          let contents = if mode == MODE_LOCAL { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192, 0, 0, 0, 0, 102, 15, 31, 68, 0, 0]) } else { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5, 0, 0, 0, 0, 102, 15, 31, 68, 0, 0]) }
+          updated[first] = {...entry, kind: AMD64_NONE}
+          if mode == MODE_LOCAL {
+            updated[second] = {...call, offset: entry.offset + 9, kind: AMD64_TPOFF32, symbol: entry.symbol, addend: 0}
+          } else {
+            updated[second] = {...call, offset: entry.offset + 9, kind: AMD64_GOTTPOFF, symbol: entry.symbol, addend: entry.addend}
+          }
+          edits += [Edit(offset: large_start, data: contents)]
+          position += 2
+          continue
+        }
+      }
+      position += 1
+      continue
+    }
     position += 1
   }
   if edits.is_empty() { return Changes(data: null, entries: entries) }
   Changes(data: rebuild(section.data, edits), entries: updated)
 }
 
-## The objects with every relaxable thread-local descriptor sequence rewritten for a dynamic output.
+## The objects with every relaxable thread-local access sequence rewritten for a dynamic output.
 export pure relax(objects: List[object.Object], sites: Map[plan.Site], imports: Map[Bool], machine: request.Machine, kind: request.OutputKind, relax_enabled: Bool, z_dlopen: Bool) -> List[object.Object] {
   if !relax_enabled { return objects }
-  if !(kind is request.Pie or kind is request.Shared) { return objects }
+  let dynamic_kind = kind is request.Pie or kind is request.Shared or (machine == request.Amd64 and kind is request.Exec)
+  if !dynamic_kind { return objects }
   var result: List[object.Object] = []
   for unit in objects {
     var sections = unit.sections

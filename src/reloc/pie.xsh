@@ -50,6 +50,14 @@ export pure tpoff(machine: request.Machine) -> Int {
   }
 }
 
+## The dynamic relocation that writes a module identifier into a thread-local block.
+export pure dtpmod(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => 16
+    request.Arm64 => 1028
+  }
+}
+
 ## The 64-bit offset from the start of a thread-local block, which the dynamic linker adds its module's base to.
 export pure tls_offset(machine: request.Machine) -> Int {
   match machine {

@@ -21,6 +21,7 @@ const AMD64_GOTPCREL = 9
 const AMD64_TLSGD = 19
 const AMD64_TLSLD = 20
 const AMD64_GOTTPOFF = 22
+const AMD64_PLTOFF64 = 31
 const AMD64_GOTPC32_TLSDESC = 34
 const AMD64_TLSDESC_CALL = 35
 const AMD64_GOTPCRELX = 41
@@ -164,15 +165,25 @@ pure call_reloc(entries: List[object.Relocation], index: Int, gap: Int) -> objec
 pure amd64_general_dynamic(data: Bytes, entries: List[object.Relocation], index: Int, symbol: Int, frame: Frame) -> Result[Patch, Rejected] {
   let entry = entries[index]
   let start = entry.offset - 4
-  guard let call = call_reloc(entries, index, 8) else { return Err(reject("R_X86_64_TLSGD")) }
-  let direct = call.kind == AMD64_PLT32 or call.kind == AMD64_PC32
-  let through_table = call.kind == AMD64_GOTPCREL or call.kind == AMD64_GOTPCRELX
-  let lea = has(data, start, [102, 72, 141, 61])
-  let call_prefix = if direct { has(data, entry.offset + 4, [102, 102, 72, 232]) } else { through_table and has(data, entry.offset + 4, [102, 72, 255, 21]) }
-  if !lea or !call_prefix { return Err(reject("R_X86_64_TLSGD")) }
-  let field = immediate(instruction_end_offset(symbol, entry, frame.thread_pointer))?
-  # mov %fs:0, %rax; add $offset, %rax
-  Ok(Patch(start: start, contents: bytes.concat([raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192]), field]), absorbed: 1))
+  if let call = call_reloc(entries, index, 8) {
+    let direct = call.kind == AMD64_PLT32 or call.kind == AMD64_PC32
+    let through_table = call.kind == AMD64_GOTPCREL or call.kind == AMD64_GOTPCRELX
+    let lea = has(data, start, [102, 72, 141, 61])
+    let call_prefix = if direct { has(data, entry.offset + 4, [102, 102, 72, 232]) } else { through_table and has(data, entry.offset + 4, [102, 72, 255, 21]) }
+    if lea and call_prefix {
+      let field = immediate(instruction_end_offset(symbol, entry, frame.thread_pointer))?
+      # mov %fs:0, %rax; add $offset, %rax
+      return Ok(Patch(start: start, contents: bytes.concat([raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192]), field]), absorbed: 1))
+    }
+  }
+  let large = call_reloc(entries, index, 6)
+  let large_start = entry.offset - 3
+  let large_pair = large != null and (large.kind == AMD64_PLTOFF64) and has(data, large_start, [72, 141, 61]) and has(data, entry.offset + 4, [72, 184])
+  if large_pair {
+    let field = immediate(instruction_end_offset(symbol, entry, frame.thread_pointer))?
+    return Ok(Patch(start: large_start, contents: bytes.concat([raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192]), field, raw([102, 15, 31, 68, 0, 0])]), absorbed: 1))
+  }
+  Err(reject("R_X86_64_TLSGD"))
 }
 
 pure amd64_local_dynamic(data: Bytes, entries: List[object.Relocation], index: Int, frame: Frame) -> Result[Patch, Rejected] {
@@ -190,6 +201,9 @@ pure amd64_local_dynamic(data: Bytes, entries: List[object.Relocation], index: I
   if indirect != null and (indirect.kind == AMD64_GOTPCREL or indirect.kind == AMD64_GOTPCRELX) and has(data, entry.offset + 4, [255, 21]) {
     # xor %rax, %rax; mov %fs:(%rax), %rax; sub $size, %rax
     return Ok(Patch(start: start, contents: bytes.concat([raw([72, 49, 192, 100, 72, 139, 0, 72, 45]), size]), absorbed: 1))
+  }
+  if indirect != null and indirect.kind == AMD64_PLTOFF64 and has(data, start, [72, 141, 61]) and has(data, entry.offset + 4, [72, 184]) {
+    return Ok(Patch(start: start, contents: bytes.concat([raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 45]), size, raw([15, 31, 128, 0, 0, 0, 0])]), absorbed: 1))
   }
   Err(reject("R_X86_64_TLSLD"))
 }

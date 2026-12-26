@@ -290,7 +290,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
       warnings += applied.warnings
     }
   }
-  let dynamic_slots = got.slots(objects, machine, dynamic_output)
+  let dynamic_slots = got.slots(objects, machine, dynamic_output, got.relaxes_tlsld(machine, effective.output_kind, effective.relax))
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, loaded.libraries, dynamic_slots, applied, provided)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
