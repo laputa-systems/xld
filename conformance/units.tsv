@@ -73,7 +73,7 @@ pack-tls	strong	shared-library,script-inputs	landed	+src/,+tests/	sh dev/cases.s
 pack-tls-amd64	strong	pack-tls	landed	+src/,+tests/	sh dev/cases.sh @pack-tls
 pack-needed	cheap	shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-needed
 pack-amd64-pie-copyrel	strong	pack-weak,pack-archives-dynamic,pack-exports	accepted	+src/,+tests/	sh dev/cases.sh @pack-weak @pack-archives-dynamic @pack-exports
-pack-amd64-misc	strong	pack-icf,pack-hardening,pack-emit-relocs	pending	+src/,+tests/	sh dev/cases.sh @pack-icf @pack-hardening @pack-emit-relocs
+pack-amd64-misc	strong	pack-icf,pack-hardening,pack-emit-relocs	landed	+src/,+tests/	sh dev/cases.sh @pack-icf @pack-hardening @pack-emit-relocs
 pack-relocatable	strong	relocatable,dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh @pack-relocatable
 pack-diagnostics	cheap	demangle,shared-library,symbol-options	accepted	+src/,+tests/	sh dev/cases.sh @pack-diagnostics
 pack-version-scripts	strong	version-script-parser,shared-library,version-assign	accepted	+src/,+tests/	sh dev/cases.sh @pack-version-scripts
