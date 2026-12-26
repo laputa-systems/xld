@@ -1,19 +1,36 @@
 ##! Links the captured XSH runtime object closure with mold and xld in the lab, measures both,
 ##! checks ELF semantics and runtime behavior, and prints one TSV row per linker.
-##! Usage: xsh run.xsh -- (inside the lab; objects are under /xld/.work/tmp/runtime-fixture/objects)
+##! Usage: xsh run.xsh -- [aarch64|x86_64] (inside the lab; default aarch64)
 
-const MANIFEST = "/xld/dev/runtime-fixture/inputs.tsv"
-const OBJECTS = "/xld/.work/tmp/runtime-fixture/objects"
-const SYSROOT = "/opt/sysroot/aarch64"
+proc fixture_target() -> Str {
+  if args.is_empty() { "aarch64" } else { args[0] }
+}
+
+pure manifest_of(target: Str) -> Str {
+  if target == "x86_64" { "/xld/dev/runtime-fixture/inputs.x86_64.tsv" } else { "/xld/dev/runtime-fixture/inputs.tsv" }
+}
+
+pure objects_of(target: Str) -> Str {
+  if target == "x86_64" { "/xld/.work/tmp/runtime-fixture/objects-x86_64" } else { "/xld/.work/tmp/runtime-fixture/objects" }
+}
+
+pure sysroot_of(target: Str) -> Str {
+  if target == "x86_64" { "/opt/sysroot/x86_64" } else { "/opt/sysroot/aarch64" }
+}
+
+pure machine_flag(target: Str) -> Str {
+  if target == "x86_64" { "elf_x86_64" } else { "aarch64linux" }
+}
+
 const MOLD = "/opt/donor/mold"
 const XSH = "/opt/xsh/xsh"
 const XLD = "/xld/src/main.xsh"
 
 type Entry = {name: Str, bytes: Int, digest: Str}
 
-proc read_manifest() -> Result[List[Entry]] {
+proc read_manifest(manifest: Str) -> Result[List[Entry]] {
   var entries: List[Entry] = []
-  for line in fp"{MANIFEST}".lines()? {
+  for line in fp"{manifest}".lines()? {
     if line.is_empty() or line.starts_with("#") { continue }
     let fields = line.split("\t")
     if fields.len() < 4 or fields[0] != "obj" { fail f"manifest: bad line: {line}" }
@@ -22,10 +39,10 @@ proc read_manifest() -> Result[List[Entry]] {
   entries
 }
 
-proc verify_objects(entries: List[Entry]) -> Result[Int] {
+proc verify_objects(entries: List[Entry], objects: Str) -> Result[Int] {
   var total = 0
   for entry in entries {
-    let path = fp"{OBJECTS}/{entry.name}"
+    let path = fp"{objects}/{entry.name}"
     let data = path.read_bytes()?
     let digest = hash.sha256(data).hex()
     if data.len() != entry.bytes { fail f"objects: {entry.name} is {data.len()} bytes, manifest says {entry.bytes}" }
@@ -102,16 +119,20 @@ proc check_behavior(label: Str, output: Path, work: Path) -> Result[CommandResul
 }
 
 proc main() {
-  let entries = read_manifest()?
+  let target = fixture_target()
+  let manifest = manifest_of(target)
+  let objects = objects_of(target)
+  let sysroot = sysroot_of(target)
+  let entries = read_manifest(manifest)?
   if entries.is_empty() { fail "manifest has no objects" }
-  let total_input_bytes = verify_objects(entries)?
+  let total_input_bytes = verify_objects(entries, objects)?
   let work = p"/xld/.work/tmp/runtime-fixture/run"
   work.remove()?
   work.mkdir(parents: true)?
   var object_args: List[Str] = []
-  for entry in entries { object_args += [f"{OBJECTS}/{entry.name}"] }
+  for entry in entries { object_args += [f"{objects}/{entry.name}"] }
   let common: List[Str] = [
-    "-m", "aarch64linux",
+    "-m", machine_flag(target),
     "-static",
     "-e", "_start",
     "--gc-sections",
@@ -120,14 +141,14 @@ proc main() {
     "--defsym=__isoc23_strtol=strtol",
   ]
   let inputs: List[Str] = [
-    f"{SYSROOT}/usr/lib/crt1.o",
-    f"{SYSROOT}/usr/lib/crti.o",
+    f"{sysroot}/usr/lib/crt1.o",
+    f"{sysroot}/usr/lib/crti.o",
   ] + object_args + [
     "--start-group",
-    f"{SYSROOT}/usr/lib/libc.a",
-    f"{SYSROOT}/gcc/libgcc.a",
+    f"{sysroot}/usr/lib/libc.a",
+    f"{sysroot}/gcc/libgcc.a",
     "--end-group",
-    f"{SYSROOT}/usr/lib/crtn.o",
+    f"{sysroot}/usr/lib/crtn.o",
   ]
   let mold_out = work / "mold.out"
   let xld_out = work / "xld.out"
@@ -140,7 +161,7 @@ proc main() {
   print f"inputs\tobjects={entries.len()}\tbytes={total_input_bytes}"
   check_linker("mold", mold_out, work)?
   check_linker("xld", xld_out, work)?
-  let compared = run_command(XSH, ["xsh", "/xld/dev/runtime-fixture/compare.xsh", "--", f"{mold_out}", f"{xld_out}"], work, "compare")?
+  let compared = run_command(XSH, ["xsh", "/xld/dev/runtime-fixture/compare.xsh", "--", f"{mold_out}", f"{xld_out}", target], work, "compare")?
   if compared.code != 0 { fail f"semantic comparison failed: {compared.stderr}" }
   print f"compare\t{compared.stdout.trim()}"
   let reference_behavior = check_behavior("mold", mold_out, work)?
