@@ -27,7 +27,7 @@ pure take(data: Bytes, position: Int, count: Int) -> Int {
   let width = if need <= 8 { 1 } else if need <= 16 { 2 } else if need <= 32 { 4 } else { 8 }
   let mask = 1.word_shl(count) - 1
   if byte >= 0 and byte + width <= data.len() {
-    let word = bytes.unpack_le(data, width: width, offset: byte) ?? 0
+    let word = bytes.read_le(data, width, byte) ?? 0
     return word.word_shr(shift).word_and(mask)
   }
   var value = 0

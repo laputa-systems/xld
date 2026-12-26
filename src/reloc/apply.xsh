@@ -265,7 +265,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   var base = loaded
   if base == null { base = layout.positions[object_index][section_index] }
   if base == null { return Err(failure.malformed(unit.name, f"relocations for section {section.name}, which is not in the output")) }
-  var parts: List[Bytes] = []
+  var out = section.data
   var cursor = 0
   let ordered = if ordered_by_offset(entries) { entries } else { entries |> sort-by .offset }
   var position = 0
@@ -276,7 +276,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       let patch = relaxed_got ?? RelaxPatch(start: 0, contents: b"", absorbed: 0)
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
       if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
-      parts += [section.data.slice(cursor, length: patch.start - cursor), patch.contents]
+      out = bytes.with_bytes(out, patch.start, patch.contents) ?? out
       cursor = patch.start + patch.contents.len()
       position += 1 + patch.absorbed
       continue
@@ -285,7 +285,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       let patch = rewritten(resolution, layout, object_index, section_index, ordered, position)?
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
       if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
-      parts += [section.data.slice(cursor, length: patch.start - cursor), patch.contents]
+      out = bytes.with_bytes(out, patch.start, patch.contents) ?? out
       cursor = patch.start + patch.contents.len()
       position += 1 + patch.absorbed
       continue
@@ -338,7 +338,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
     let operands = relocation.Operands(symbol: target, addend: addend, place: base + entry.offset, weak_undefined: unresolved_weak(resolution, object_index, entry.symbol))
     let result = if loaded != null { with_thunk(layout, unit.machine, entry.kind, before, operands) } else { encoded(unit.machine, entry.kind, before, operands) }
     match result {
-      Ok(field) => { parts += [section.data.slice(cursor, length: entry.offset - cursor), field] }
+      Ok(field) => { out = bytes.with_bytes(out, entry.offset, field) ?? out }
       Err(problem) => {
         let name = unit.symbols[entry.symbol].name
         let detail = match problem {
@@ -350,8 +350,10 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
     }
     cursor = entry.offset + width
   }
-  Ok(bytes.concat(parts + [section.data.slice(cursor)]))
+  Ok(out)
 }
+
+
 
 pure ordered_by_offset(entries: List[object.Relocation]) -> Bool {
   var previous = -1
