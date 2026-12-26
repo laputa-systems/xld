@@ -14,6 +14,7 @@ use src.dynamic.versions as vtable
 use src.emit.digest
 use src.emit.endbr
 use src.emit.image
+use src.emit.late
 use src.emit.relocatable
 use src.emit.separate_debug
 use src.emit.symbols as symtab
@@ -209,10 +210,6 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   } else {
     machine_for(effective, objects)?
   }
-  let reducible = effective.gc_sections or effective.strip != request.KeepAll or !effective.discard_sections.is_empty() or effective.oformat_binary or effective.icf != request.IcfOff
-  if effective.output_kind != request.Relocatable and !reducible and arrange.over_output_limit(objects, placement.settings_of(effective), false)? {
-    return Err(failure.unsupported("too many output sections"))
-  }
   var trace_lines: List[Str] = []
   if effective.trace { trace_lines += report_trace.file_lines(sources, loaded.libraries)? }
   if !effective.trace_symbols.is_empty() {
@@ -327,10 +324,10 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null, effective.start_stop)
   let object_sites = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?.sites
-  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, marked)
+  let import_index = versioning.import_index(loaded.libraries, objects)
+  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, marked, import_index)
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind, dynamicout.promotes_weak(effective, effective.output_kind), marked) }
-  let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
   var seen_shlibs: Map[Bool] = {}
   var shlibs: List[unresolved.ShlibFile] = []
   for input in loaded.libraries {
@@ -343,7 +340,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     }
     shlibs += [unresolved.ShlibFile(name: input.path, soname: soname, needed: input.library.needed, symbols: entries)]
   }
-  let shlib_errors = unresolved.shlib_undefined(objects, defined.sites, shlibs, effective)
+  let shlib_errors = unresolved.shlib_undefined(objects, object_sites, shlibs, effective)
   if !shlib_errors.is_empty() {
     if effective.noinhibit_exec {
       warnings += shlib_errors
@@ -355,7 +352,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   for input in kept_libraries {
     type_foreign += [symbols.ForeignFile(name: input.path, symbols: [symbols.ForeignSymbol(name: item.name, kind: item.kind) for item in input.library.symbols])]
   }
-  let type_warnings = symbols.type_mismatches(objects, type_foreign, defined.sites, demangle_enabled: effective.demangle)
+  let type_warnings = symbols.type_mismatches(objects, type_foreign, object_sites, demangle_enabled: effective.demangle)
   if !type_warnings.is_empty() {
     if effective.no_warnings {
       ()
@@ -365,14 +362,14 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
       warnings += type_warnings
     }
   }
-  objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
+  objects = tlsrelax.relax(objects, object_sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
   objects = symbols.merge_visibility(objects)
   var no_objects: List[contract.Object] = []
   var foreign: Map[Bool] = {}
   if dynamic_output { foreign = dynamicout.external_names(no_objects, kept_libraries, effective.output_kind) }
-  let discarded = unresolved.discarded_comdat(objects, defined.sites, foreign, effective)
+  let discarded = unresolved.discarded_comdat(objects, object_sites, foreign, effective)
   if !discarded.is_empty() { return Err(failure.LinkError.Report(lines: discarded)) }
-  let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
+  let applied = versioning.apply(objects, object_sites, loaded.libraries, effective, version_sources)?
   if !applied.warnings.is_empty() {
     if effective.no_warnings {
       ()
@@ -388,10 +385,10 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   if dynamic_output {
     var provided_map: Map[contract.Symbol] = {}
     for symbol in provided.symbols { provided_map[symbol.name] = symbol }
-    let cie = dynamicout.cie_imports(framed.part.sections, framed.part.symbols, framed.part.relocations, objects, defined.sites, provided_map, imports, kept_libraries, effective.output_kind)?
+    let cie = dynamicout.cie_imports(framed.part.sections, framed.part.symbols, framed.part.relocations, objects, object_sites, provided_map, imports, kept_libraries, effective.output_kind)?
     for name in cie.keys { plt_endbr[name] = true }
   }
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt, marked)?
+  let linker_object = assemble.linker_object(objects, object_sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt, marked, import_index)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   let missing = unresolved.policy(effective)
@@ -435,6 +432,14 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   let policy = segs.policy(machine, shaping)?
   if let segment = effective.ttext_segment {
     if segment % policy.page != 0 { warnings += [f"-Ttext-segment is not a multiple of page size: {segment}"] }
+  }
+  let oversized = arrange.dynsym_over_limit(resolution, machine, effective.output_kind, bind_now, shaping, settings, sort_debug)?
+  if oversized != null {
+    let chunks = oversized ?? 0
+    let stripped = effective.strip == request.StripAll
+    let base = 1 + chunks + (if stripped { 0 } else { 3 }) + (if effective.gdb_index { 1 } else { 0 })
+    let count = if !effective.z_sectionheader { 0 } else { base + (if !stripped and base >= abi.SHN_LORESERVE { 1 } else { 0 }) }
+    return Err(failure.LinkError.Report(lines: [f"{effective.output}: .dynsym: too many output sections: {count} requested, but ELF allows at most 65279"]))
   }
   var layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings, sort_debug)?
   layout = {...layout, plt_bti: plt_bti, plt_pac: effective.z_pac_plt, plt_endbr: plt_endbr}
@@ -484,13 +489,14 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   var import_names: Map[Str] = {}
   if dynamic_output {
+    let kept_index = versioning.import_index(kept_libraries, objects)
     for unit in objects {
       for index in range(unit.first_global, unit.symbols.len()) {
         let symbol = unit.symbols[index]
         if !(symbol.place is contract.Undefined) { continue }
         let key = version_names.symbol_key(symbol)
         if key not in imports or key in import_names { continue }
-        let target = versioning.resolve_import(version_names.raw(symbol), kept_libraries, objects)
+        let target = versioning.resolve_import_indexed(kept_index, version_names.raw(symbol))
         if target.library != null {
           let shown = match target.binding {
             vtable.Needed(_, version, _) => f"{target.name}@{version}"
@@ -500,6 +506,12 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
         }
       }
     }
+  }
+  if late.dynsym_over_limit(resolution, layout)? {
+    let stripped = effective.strip == request.StripAll
+    let base = 1 + layout.chunks.len() + (if stripped { 0 } else { 3 }) + (if gdb_index_bytes == null { 0 } else { 1 })
+    let count = if !effective.z_sectionheader { 0 } else { base + (if !stripped and base >= abi.SHN_LORESERVE { 1 } else { 0 }) }
+    return Err(failure.LinkError.Report(lines: [f"{effective.output}: .dynsym: too many output sections: {count} requested, but ELF allows at most 65279"]))
   }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader, import_names: import_names, marked: marked)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)

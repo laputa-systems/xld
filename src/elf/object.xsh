@@ -80,7 +80,7 @@ pure read_symbols(name: Str, table: Bytes, strings: Bytes, section_count: Int, e
     let at = index * SYMBOL_SIZE
     let info = table.byte_at(at + 4) ?? 0
     let other = table.byte_at(at + 5) ?? 0
-    let section = fields.u16(name, table, at + 6)?
+    let section = bytes.unpack_le(table, width: 2, offset: at + 6) ?? 0
     var place = object.InSection(section)
     if section == abi.SHN_UNDEF {
       place = object.Undefined
@@ -97,9 +97,9 @@ pure read_symbols(name: Str, table: Bytes, strings: Bytes, section_count: Int, e
       return Err(failure.malformed(name, f"symbol {index} names section {section}"))
     }
     symbols += [object.Symbol(
-      name: text_at(name, strings, fields.u32(name, table, at)?)?,
-      value: fields.u64(name, table, at + 8)?,
-      size: fields.u64(name, table, at + 16)?,
+      name: text_at(name, strings, bytes.unpack_le(table, width: 4, offset: at) ?? -1)?,
+      value: bytes.unpack_le(table, width: 8, offset: at + 8) ?? 0,
+      size: bytes.unpack_le(table, width: 8, offset: at + 16) ?? 0,
       bind: info / 16,
       kind: info % 16,
       visibility: other % 4,
@@ -116,10 +116,10 @@ pure read_relocations(name: Str, table: Bytes, symbol_count: Int, target_size: I
   for index in range(table.len() / RELA_SIZE) {
     let at = index * RELA_SIZE
     let entry = object.Relocation(
-      offset: fields.u64(name, table, at)?,
-      kind: fields.u32(name, table, at + 8)?,
-      symbol: fields.u32(name, table, at + 12)?,
-      addend: fields.u64(name, table, at + 16)?,
+      offset: bytes.unpack_le(table, width: 8, offset: at) ?? 0,
+      kind: bytes.unpack_le(table, width: 4, offset: at + 8) ?? 0,
+      symbol: bytes.unpack_le(table, width: 4, offset: at + 12) ?? 0,
+      addend: bytes.unpack_le(table, width: 8, offset: at + 16) ?? 0,
     )
     if entry.symbol >= symbol_count { return Err(failure.malformed(name, f"relocation {index} names symbol {entry.symbol}")) }
     if entry.offset < 0 or entry.offset > target_size { return Err(failure.malformed(name, f"relocation {index} lies outside its section")) }

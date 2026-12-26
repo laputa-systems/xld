@@ -50,9 +50,6 @@ export const SHF_GNU_RETAIN = 2097152
 ## Left out of executables and shared objects.
 export const SHF_EXCLUDE = 2147483648
 
-## The highest section table count ELF64 can address without the extension: 65279.
-export const MOST_OUTPUT_SECTIONS = 65279
-
 ## Undefined symbol.
 export const SHN_UNDEF = 0
 ## First reserved section index.

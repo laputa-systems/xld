@@ -19,6 +19,10 @@ const ALWAYS_NAMES = [
   "__preinit_array_start", "__preinit_array_end", "__bss_start", "_end", "_etext", "_edata",
   "__executable_start", "__rela_iplt_start", "__rela_iplt_end",
 ]
+const ARRAY_BOUNDARIES = [
+  "__init_array_start", "__init_array_end", "__fini_array_start", "__fini_array_end",
+  "__preinit_array_start", "__preinit_array_end",
+]
 
 ## Whether a section name is a C identifier, so that `__start_NAME` and `__stop_NAME` can bound it.
 export pure is_identifier(name: Str) -> Bool {
@@ -137,9 +141,11 @@ pure physical_boundary(name: Str, section_names: Map[Bool], physical: Bool) -> o
 
 # Whether a synthetic symbol of this name overrides an input definition, as the donor's internal object takes priority.
 pure always_synthetic(name: Str, section_names: Map[Bool], physical: Bool, start_stop: Bool = false) -> Bool {
+  if !name.starts_with("_") { return false }
   if name in CONDITIONAL_NAMES { return false }
   if name == "_TLS_MODULE_BASE_" { return true }
-  if name in ALWAYS_NAMES or boundary(name, section_names) != null or physical_boundary(name, section_names, physical) != null { return true }
+  if name in ALWAYS_NAMES or name in ARRAY_BOUNDARIES { return true }
+  if boundary(name, section_names) != null or physical_boundary(name, section_names, physical) != null { return true }
   if start_stop {
     for prefix in ["__start_", "__stop_"] {
       if !name.starts_with(prefix) { continue }
@@ -148,10 +154,6 @@ pure always_synthetic(name: Str, section_names: Map[Bool], physical: Bool, start
         if start_stop_suffix(section, start_stop) == suffix { return true }
       }
     }
-  }
-  for array in [abi.SHT_INIT_ARRAY, abi.SHT_FINI_ARRAY, abi.SHT_PREINIT_ARRAY] {
-    let stem = initfini.name_of(array).byte_slice(1)
-    if name == f"__{stem}_start" or name == f"__{stem}_end" { return true }
   }
   false
 }

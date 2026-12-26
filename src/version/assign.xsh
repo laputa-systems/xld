@@ -90,10 +90,7 @@ const FIRST_INDEX = 2
 type Named = {key: Str, base: Str, symver: Bool, default: Bool, version: Str}
 
 pure at_sign(name: Str) -> Int {
-  for index in range(name.byte_len()) {
-    if (name.byte_at(index) ?? 0) == 64 { return index }
-  }
-  -1
+  name.find("@") ?? -1
 }
 
 # The donor reads `foo@V` as symbol `foo@V` of name `foo`, `foo@@V` as symbol `foo`, and a final `foo@` as itself.

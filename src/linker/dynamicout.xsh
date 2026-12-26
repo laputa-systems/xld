@@ -406,7 +406,7 @@ export pure cie_imports(sections: List[object.Section], symbols: List[object.Sym
   Ok(CieImports(keys: keys, plt_entries: plt_entries, promoted: promoted, exports: exports))
 }
 
-pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], libraries: List[inputs.DynamicInput], machine: request.Machine, wanted: request.Request) -> Result[ImportPlan, failure.LinkError] {
+pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], libraries: List[inputs.DynamicInput], import_index: versioning.ImportIndex, machine: request.Machine, wanted: request.Request) -> Result[ImportPlan, failure.LinkError] {
   let empty = ImportPlan(symbols: [], exports: [], promoted: {}, canonical: [], copies: [], size: 0, align: 1, aliases: [], alias_of: {})
   if wanted.output_kind != request.Exec and wanted.output_kind != request.Pie { return Ok(empty) }
   var aliases: List[Str] = []
@@ -419,7 +419,7 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
       let name = symbol.name
       if name in sites or name in extra or name not in import_set or name in seen_alias { continue }
       seen_alias[name] = true
-      let target = versioning.resolve_import(name, libraries, objects)
+      let target = versioning.resolve_import_indexed(import_index, name)
       if target.library == null { continue }
       let key = import_key(target)
       if key != name {
@@ -461,7 +461,7 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
           pcrel_reference(machine, entry.kind) or meaning is relocation.GotOffset or relocpie.narrow_absolute(machine, entry.kind) != null or (entry.kind == absolute and read_only)
         }
         if !triggered { continue }
-        let resolved = versioning.resolve_import(name, libraries, objects)
+        let resolved = versioning.resolve_import_indexed(import_index, name)
         if resolved.library == null {
           let needs_copy = pcrel_reference(machine, entry.kind) or meaning is relocation.GotOffset or relocpie.narrow_absolute(machine, entry.kind) != null
           if target_symbol.bind == abi.STB_WEAK and !function_kind(target_symbol.kind) and needs_copy and !linker_defined(name) {
@@ -564,14 +564,14 @@ pure has_tp_slot(slots: Map[Int]) -> Bool {
   false
 }
 
-pure plt_variant_pcs(machine: request.Machine, names: List[Str], sites: Map[plan.Site], objects: List[object.Object], libraries: List[inputs.DynamicInput], extra: Map[object.Symbol]) -> Bool {
+pure plt_variant_pcs(machine: request.Machine, names: List[Str], sites: Map[plan.Site], objects: List[object.Object], import_index: versioning.ImportIndex, extra: Map[object.Symbol]) -> Bool {
   if !(machine is request.Arm64) { return false }
   for name in names {
     if let Ok(site) = sites.get(name) {
       if objects[site.object].symbols[site.symbol].variant_pcs { return true }
     } else if let Ok(symbol) = extra.get(name) {
       if symbol.variant_pcs { return true }
-    } else if versioning.resolve_import(name, libraries, objects).variant_pcs {
+    } else if versioning.resolve_import_indexed(import_index, name).variant_pcs {
       return true
     }
   }
@@ -609,13 +609,13 @@ type Tables = {
   verdef_count: Int,
 }
 
-pure build_tables(objects: List[object.Object], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], sites: Map[plan.Site], import_names: List[Str], exports: List[Export], strings_tail: List[Str], applied: versioning.Applied?) -> Result[Tables, failure.LinkError] {
+pure build_tables(objects: List[object.Object], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], import_index: versioning.ImportIndex, sites: Map[plan.Site], import_names: List[Str], exports: List[Export], strings_tail: List[Str], applied: versioning.Applied?) -> Result[Tables, failure.LinkError] {
   var entries: List[DynEntry] = []
   var bindings: List[vtable.Binding] = []
   var dynindex: Map[Int] = {}
   var import_positions: Map[Int] = {}
   for name in import_names {
-    let target = versioning.resolve_import(name, libraries, objects)
+    let target = versioning.resolve_import_indexed(import_index, name)
     var position = -1
     match import_positions.get(target.id) {
       Ok(known) => position = known
@@ -630,7 +630,8 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
   }
   let import_count = entries.len()
   let export_names = [symnames.base(entry.name) for entry in exports]
-  let order = hashes.gnu_order(export_names)
+  let ordered_names = hashes.gnu_order_hashes(export_names)
+  let order = ordered_names.order
   var exports_ordered: List[Export] = []
   for index in order { exports_ordered += [exports[index]] }
   for entry in exports_ordered {
@@ -671,14 +672,16 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
   for name in version_plan.strings { offsets[name] = strtab.offset(table, name) }
   let encoded = vtable.encode(version_plan, offsets)?
   var dynsym_data_parts: List[Bytes] = [pack.padding(SYMBOL_SIZE)?]
+  let zero_shndx = pack.field(0, 2)?
+  let zero_value = pack.word(0)
   var dynsym_symbols: List[object.Symbol] = []
   var refs: Map[Int] = {}
   var fills: List[object.Relocation] = []
   for index, entry in entries {
     let name_offset = strtab.offset(table, entry.name)
     dynsym_data_parts += [
-      pack.field(name_offset, 4)?, pack.field(entry.info, 1)?, pack.field(entry.other, 1)?, pack.field(0, 2)?,
-      pack.word(0), pack.field(entry.size, 8)?,
+      pack.field(name_offset, 4)?, pack.field(entry.info, 1)?, pack.field(entry.other, 1)?, zero_shndx,
+      zero_value, pack.field(entry.size, 8)?,
     ]
     if entry.defined {
       if entry.key not in refs {
@@ -706,9 +709,8 @@ pure build_tables(objects: List[object.Object], machine: request.Machine, wanted
     )]
   }
   if style == request.HashGnu or style == request.HashBoth {
-    var gnu_names: List[Str] = []
-    for entry in exports_ordered { gnu_names += [symnames.base(entry.name)] }
-    let gnu_data = hashes.gnu(gnu_names, 1 + import_count)?
+    let gnu_hashes = [ordered_names.hashes[index] for index in order]
+    let gnu_data = hashes.gnu_hashed(gnu_hashes, 1 + import_count)?
     parts += [linker.Part(
       sections: [object.Section(name: ".gnu.hash", kind: SHT_GNU_HASH, flags: SHF_ALLOC, align: 8, entry_size: 0, size: gnu_data.len(), link: 0, info: 0, data: gnu_data)],
       symbols: [], relocations: [[]],
@@ -1323,41 +1325,29 @@ pure build_plt(names: List[Str], machine: request.Machine, bti: Bool, pac: Bool,
 pure build_got_plt(machine: request.Machine, count: Int) -> Result[linker.Part, failure.LinkError] {
   if count == 0 and machine != request.Amd64 { return Ok(linker.Part(sections: [], symbols: [], relocations: [])) }
   let size = PLT_HEADER_SIZE + count * WORD_SIZE
-  var symbols = [
-    object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.ChunkStart(".dynamic")),
-    object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.ChunkStart(".plt")),
-  ]
-  let absolute = relocpie.absolute_64(machine)
-  var fills: List[object.Relocation] = [object.Relocation(offset: 0, kind: absolute, symbol: 0, addend: 0)]
-  for index in range(count) {
-    fills += [object.Relocation(offset: PLT_HEADER_SIZE + index * WORD_SIZE, kind: absolute, symbol: 1, addend: 0)]
-  }
   Ok(linker.Part(
     sections: [object.Section(name: ".got.plt", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_WRITE, align: 8, entry_size: 0, size: size, link: 0, info: 0, data: bytes.concat([pack.padding(size)?]))],
-    symbols: symbols,
-    relocations: [fills],
+    symbols: [],
+    relocations: [[]],
   ))
 }
 
-pure build_rela_plt(machine: request.Machine, names: List[Str], gotplt_index: Int, objects_len: Int, dynindex: Map[Int]) -> Result[linker.Part, failure.LinkError] {
+pure build_rela_plt(machine: request.Machine, names: List[Str], dynindex: Map[Int]) -> Result[linker.Part, failure.LinkError] {
   if names.is_empty() { return Ok(linker.Part(sections: [], symbols: [], relocations: [])) }
-  let absolute = relocpie.absolute_64(machine)
   let jump = relocpie.jump_slot(machine)
+  let zero = pack.padding(8)?
   var data_parts: List[Bytes] = []
-  var fills: List[object.Relocation] = []
-  for index, name in names {
+  for name in names {
     let symbol_index = dynindex.get(name) ?? -1
     if symbol_index < 0 { return Err(failure.malformed("<linker>", f"procedure linkage table entry for {name}, which is not in .dynsym")) }
     let number = symbol_index * HIGH32 + jump
-    data_parts += [pack.padding(8)?, pack.field(number, 8)?, pack.word(0)]
-    fills += [object.Relocation(offset: index * RELA_SIZE, kind: absolute, symbol: 0, addend: PLT_HEADER_SIZE + index * WORD_SIZE)]
+    data_parts += [zero, pack.field(number, 8)?, zero]
   }
   let data = bytes.concat(data_parts)
-  let place = place_symbol(objects_len, gotplt_index)
   Ok(linker.Part(
     sections: [object.Section(name: ".rela.plt", kind: abi.SHT_RELA, flags: SHF_ALLOC, align: 8, entry_size: RELA_SIZE, size: data.len(), link: 0, info: 0, data: data)],
-    symbols: [place],
-    relocations: [fills],
+    symbols: [],
+    relocations: [[]],
   ))
 }
 
@@ -1379,14 +1369,15 @@ export pure interpreter(path: Str) -> linker.Part {
 ## objects.len() is the final linker object's index, and the base object's section indices stay the same in the joined
 ## object. extra holds the linker's own definitions that can become dynamic symbols: --defsym aliases, PROVIDE symbols,
 ## common storage and the boundary symbols. live names the globals that survived --gc-sections, if it ran.
-export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], applied: versioning.Applied? = null, extra: List[object.Symbol] = [], plt_bti: Bool = false, plt_pac: Bool = false, live: Map[Bool]? = null) -> Result[List[linker.Part], failure.LinkError] {
+export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], applied: versioning.Applied? = null, extra: List[object.Symbol] = [], plt_bti: Bool = false, plt_pac: Bool = false, live: Map[Bool]? = null, prebuilt: versioning.ImportIndex? = null) -> Result[List[linker.Part], failure.LinkError] {
   let kind = wanted.output_kind
   let objects_len = objects.len()
   let import_set = external_names(objects, libraries, kind, promotes_weak(wanted, kind), live)
   let got_index = got_section(base)
   var extra_map: Map[object.Symbol] = {}
   for symbol in extra { extra_map[symbol.name] = symbol }
-  var plan = plan_imports(objects, sites, extra_map, import_set, libraries, machine, wanted)?
+  let import_index = prebuilt ?? versioning.import_index(libraries, objects)
+  var plan = plan_imports(objects, sites, extra_map, import_set, libraries, import_index, machine, wanted)?
   let cie = cie_imports(base.sections, base.symbols, base.relocations, objects, sites, extra_map, import_set, libraries, kind)?
   if !cie.keys.is_empty() or !cie.promoted.is_empty() {
     var promoted = plan.promoted
@@ -1428,12 +1419,19 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     exports += [Export(name: symbol.name, symbol: symbol)]
   }
   var names: List[Str] = []
+  var seen_names: Map[Bool] = {}
   for raw in plt_names(objects, sites, extra_map, import_set, machine, kind, wanted, applied) + cie.plt_entries {
     let name = plan.alias_of.get(raw) ?? raw
-    if name not in names { names += [name] }
+    if name not in seen_names {
+      seen_names[name] = true
+      names += [name]
+    }
   }
   for name in plan.canonical {
-    if name not in names { names += [name] }
+    if name not in seen_names {
+      seen_names[name] = true
+      names += [name]
+    }
   }
   var scan = scan_got(Scan(relative: [], named: [], fixed: [], imports: []), base, got_index, machine, kind, sites, objects, import_set, plan.promoted, extra_map, objects_len, wanted, applied)
   var object_index = 0
@@ -1451,8 +1449,12 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   var exported_names: Map[Bool] = {}
   for entry in exports { exported_names[entry.name] = true }
   var imports: List[Str] = []
+  var seen_imports: Map[Bool] = {}
   for name in names + scan.imports {
-    if name not in sites and name not in extra_map and name not in exported_names and name not in imports { imports += [name] }
+    if name not in sites and name not in extra_map and name not in exported_names and name not in seen_imports {
+      seen_imports[name] = true
+      imports += [name]
+    }
   }
   let needed = sonames(libraries)
   let audit_value = wanted.audit.join(":")
@@ -1471,7 +1473,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   if depaudit_value != "" { tail_strings += [depaudit_value] }
   if !wanted.rpaths.is_empty() { tail_strings += [runpath_string] }
   if soname_value != "" { tail_strings += [soname_value] }
-  let tables = build_tables(objects, machine, wanted, libraries, sites, imports, exports, tail_strings, applied)?
+  let tables = build_tables(objects, machine, wanted, libraries, import_index, sites, imports, exports, tail_strings, applied)?
   let dynindex = tables.dynindex
   let dynstr = tables.dynstr
   var extras: List[linker.Part] = []
@@ -1554,7 +1556,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     next_section += 1
   }
   if !names.is_empty() {
-    let rela_plt = build_rela_plt(machine, names, gotplt_index, objects_len, dynindex)?
+    let rela_plt = build_rela_plt(machine, names, dynindex)?
     extras += [rela_plt]
     next_section += 1
   }
@@ -1625,7 +1627,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     arrays: dynsec.array_sections(objects),
     static_tls: has_tp_slot(slots),
     no_open: !wanted.z_dlopen,
-    variant_pcs: plt_variant_pcs(machine, names, sites, objects, libraries, extra_map),
+    variant_pcs: plt_variant_pcs(machine, names, sites, objects, import_index, extra_map),
   )
   let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites, writable: !wanted.z_rodynamic)?
   if !use_android {

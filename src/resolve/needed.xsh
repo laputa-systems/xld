@@ -45,7 +45,8 @@ export pure claims(libraries: List[inputs.DynamicInput]) -> Map[selection.Librar
 ## The shared libraries the output needs, in command-line order. A library named under `--as-needed` stays when an
 ## object refers to a symbol it defines, or when a needed library refers to it without listing it in DT_NEEDED so that
 ## the loader would not load it anyway.
-export pure select_needed(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], marked: Map[Bool]? = null) -> List[inputs.DynamicInput] {
+export pure select_needed(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], marked: Map[Bool]? = null, prebuilt: versioning.ImportIndex? = null) -> List[inputs.DynamicInput] {
+  let import_index = prebuilt ?? versioning.import_index(libraries, objects)
   var reachable: List[Bool] = [!input.as_needed for input in libraries]
   for unit in objects {
     for index in range(unit.first_global, unit.symbols.len()) {
@@ -55,7 +56,7 @@ export pure select_needed(objects: List[object.Object], sites: Map[plan.Site], l
       if let live = marked {
         if symnames.symbol_key(symbol) not in live { continue }
       }
-      if let target = versioning.resolve_import(symbol.name, libraries, objects).library { reachable[target] = true }
+      if let target = versioning.resolve_import_indexed(import_index, symbol.name).library { reachable[target] = true }
     }
   }
   var listed: Map[Bool] = {}
@@ -73,7 +74,7 @@ export pure select_needed(objects: List[object.Object], sites: Map[plan.Site], l
     for symbol in libraries[index].library.symbols {
       if !symbol.undefined or symbol.bind == abi.STB_WEAK { continue }
       let reference = if symbol.version == "" { symbol.name } else { symbol.name + "@" + symbol.version }
-      if let target = versioning.resolve_import(reference, libraries, objects).library {
+      if let target = versioning.resolve_import_indexed(import_index, reference).library {
         if reachable[target] { continue }
         if versioning.library_name(libraries[target]) in listed { continue }
         reachable[target] = true

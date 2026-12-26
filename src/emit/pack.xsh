@@ -12,8 +12,11 @@ export pure field(value: Int, width: Int) -> Result[Bytes, failure.LinkError] {
 
 ## Packs a 64-bit value as little-endian bytes, including one whose top bit is set.
 export pure word(value: Int) -> Bytes {
-  # Every byte is masked to 0..255, so bytes.from_ints cannot fail.
-  bytes.from_ints([value.word_shr(index * 8).word_and(255) for index in range(8)]) ?? b""
+  if value >= 0 { return bytes.pack_le(value, 8) ?? b"" }
+  bytes.from_ints([
+    value.word_and(255), value.word_shr(8).word_and(255), value.word_shr(16).word_and(255), value.word_shr(24).word_and(255),
+    value.word_shr(32).word_and(255), value.word_shr(40).word_and(255), value.word_shr(48).word_and(255), value.word_shr(56).word_and(255),
+  ]) ?? b""
 }
 
 ## Count zero bytes.

@@ -208,6 +208,58 @@ export pure entry(machine: request.Machine, plt: Int, slot: Int, index: Int, end
   }
 }
 
+## The bytes of `count` lazy `.plt` entries at `plt`, with `.got.plt` at `got_plt`, stride bytes each. `pac` and `bti`
+## have the meaning they have in entry(). endbr_offsets holds the entry offsets that need a landing pad: endbr64 on
+## x86-64, and `bti c` on AArch64 when bti is set.
+export pure entries(machine: request.Machine, plt: Int, got_plt: Int, count: Int, stride: Int = ENTRY_SIZE, pac: Bool = false, bti: Bool = false, endbr_offsets: Map[Bool] = {}) -> Result[Bytes, failure.LinkError] {
+  let _ = check_address(SECTION_PLT, "section", plt)?
+  let _ = check_address(SECTION_GOT_PLT, "section", got_plt)?
+  if count <= 0 { return Ok(b"") }
+  let last_entry = plt + entry_offset(count - 1, stride)
+  let last_slot = got_plt + slot_offset(count - 1)
+  let _ = check_address(SECTION_PLT, "entry", last_entry)?
+  let _ = check_address(SECTION_GOT_PLT, "slot", last_slot)?
+  match machine {
+    request.Amd64 => {
+      var parts: List[Bytes] = []
+      for index in range(count) {
+        let offset = entry_offset(index, stride)
+        let canonical = endbr_offsets.get(f"{offset}") ?? false
+        parts += [amd64_entry(plt + offset, got_plt + slot_offset(index), index, canonical)?]
+      }
+      Ok(bytes.concat(parts))
+    }
+    request.Arm64 => {
+      let width = if pac or bti { WIDE_ENTRY_SIZE } else { ENTRY_SIZE }
+      var parts: List[Bytes] = []
+      for index in range(count) {
+        let offset = entry_offset(index, stride)
+        let at = plt + offset
+        let slot = got_plt + slot_offset(index)
+        let landing = bti and (endbr_offsets.get(f"{offset}") ?? false)
+        let pad = if landing { 4 } else { 0 }
+        let wanted = (width - pad) / 4
+        if slot % WORD_SIZE != 0 { return Err(failure.malformed("<linker>", f"{SECTION_PLT}: slot address {slot} is not 8-byte aligned")) }
+        let pages = ((slot - slot % PAGE) - (at + pad - (at + pad) % PAGE)) / PAGE
+        if pages < -PAGES_LIMIT or pages >= PAGES_LIMIT { return Err(overflow(SECTION_PLT, at, f".got.plt slot is {pages} pages away, outside the ADRP range of +-1048576 pages")) }
+        let field = (pages + 2 * PAGES_LIMIT) % (2 * PAGES_LIMIT)
+        let page = ADRP_X16 + (field % 4) * 536870912 + (field / 4) * 32
+        let load = LDR_X17_X16 + (slot % PAGE / WORD_SIZE) * 1024
+        let add = ADD_X16_X16 + (slot % PAGE) * 1024
+        let rest = if pac { [AUTIA1716, BR_X17, BRK] } else { [BR_X17, BRK, BRK] }
+        let list = [page, load, add] + rest
+        var out: List[Int] = []
+        if landing { out += [BTI_C] }
+        for position in range(wanted) { out += [list[position]] }
+        var words64: List[Bytes] = []
+        for position, word in out { words64 += [pack(SECTION_PLT, at + position * 4, word, 4)?] }
+        parts += [bytes.concat(words64)]
+      }
+      Ok(bytes.concat(parts))
+    }
+  }
+}
+
 ## One `.plt.got` entry at address `plt`, jumping through the `.got` word at `got`. `endbr` adds the x86_64 `endbr64`
 ## of a taken ifunc address, or the AArch64 `bti c` landing pad.
 export pure got_entry(machine: request.Machine, plt: Int, got: Int, endbr: Bool) -> Result[Bytes, failure.LinkError] {

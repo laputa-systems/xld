@@ -96,6 +96,16 @@ pure reference_version(key: Str) -> Str {
   if suffix.starts_with("@@") { suffix.byte_slice(2) } else { suffix.byte_slice(1) }
 }
 
+type ReferenceParts = {name: Str, version: Str}
+
+pure reference_parts(reference: Str) -> ReferenceParts {
+  let suffix = symnames.suffix(reference)
+  if suffix == "" { return ReferenceParts(name: reference, version: "") }
+  let name = reference.byte_slice(0, reference.byte_len() - suffix.byte_len())
+  let version = if suffix == "@" { "" } else if suffix.starts_with("@@") { suffix.byte_slice(2) } else { suffix.byte_slice(1) }
+  ReferenceParts(name: name, version: version)
+}
+
 # An import is weak only when every object reference to it is weak.
 pure import_bind(reference: Str, objects: List[object.Object], fallback: Int) -> Int {
   var found = false
@@ -113,45 +123,76 @@ pure import_bind(reference: Str, objects: List[object.Object], fallback: Int) ->
   if weak { abi.STB_WEAK } else { abi.STB_GLOBAL }
 }
 
-## Resolves an imported reference to its library symbol and table binding. A reference with a version suffix binds to
-## that version; an unversioned reference binds to an unversioned symbol or a default-versioned one.
-export pure resolve_import(reference: Str, libraries: List[inputs.DynamicInput], objects: List[object.Object]) -> ImportBinding {
-  let name = symnames.base(reference)
-  let version = reference_version(reference)
+## One visible library definition, as the index lists it under its name.
+export type ImportCandidate = {input: Int, symbol: Int, version: Str, default_version: Bool, bind: Int, kind: Int, version_index: Int, variant_pcs: Bool = false}
+
+## The visible definitions of every library, in command-line order, and the undefined references of the objects. It
+## lets a link with many imports resolve each one without scanning every library symbol.
+export type ImportIndex = {
+  libraries: List[inputs.DynamicInput],
+  candidates: Map[List[ImportCandidate]],
+  undefined_binds: Map[Int],
+  first_references: Map[object.Symbol],
+}
+
+## Builds the lookup tables resolve_import_indexed uses.
+export pure import_index(libraries: List[inputs.DynamicInput], objects: List[object.Object]) -> ImportIndex {
+  var candidates: Map[List[ImportCandidate]] = {}
   for input_index, input in libraries {
     for symbol_index, symbol in input.library.symbols {
       if symbol.undefined or symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
-      if symbol.name != name { continue }
-      let matched = if version == "" { symbol.version == "" or symbol.default_version } else { symbol.version == version }
-      if !matched { continue }
-      let binding = if symbol.version_index > 1 {
-        vtable.Needed(library_name(input), symbol.version, symbol.version_index)
-      } else {
-        vtable.Plain
-      }
-      return ImportBinding(id: f"i:{input_index}:{symbol_index}", name: name, binding: binding, bind: import_bind(reference, objects, symbol.bind), kind: symbol.kind, visibility: 0, library: input_index, variant_pcs: symbol.variant_pcs)
+      let entry = ImportCandidate(input: input_index, symbol: symbol_index, version: symbol.version, default_version: symbol.default_version, bind: symbol.bind, kind: symbol.kind, version_index: symbol.version_index, variant_pcs: symbol.variant_pcs)
+      candidates[symbol.name] = (candidates.get(symbol.name) ?? []) + [entry]
     }
   }
-  var bind = abi.STB_GLOBAL
-  var kind = 0
-  var visibility = 0
-  var variant_pcs = false
-  var found = false
+  var undefined_binds: Map[Int] = {}
+  var first_references: Map[object.Symbol] = {}
   for unit in objects {
-    if found { break }
     for index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[index]
-      if symbol.place is object.Undefined and symbol.name == reference {
-        bind = symbol.bind
-        kind = symbol.kind
-        visibility = symbol.visibility
-        variant_pcs = symbol.variant_pcs
-        found = true
-        break
+      if !(symbol.place is object.Undefined) { continue }
+      let key = symbol.name
+      if key not in first_references { first_references[key] = symbol }
+      if key not in undefined_binds {
+        undefined_binds[key] = if symbol.bind == abi.STB_WEAK { abi.STB_WEAK } else { abi.STB_GLOBAL }
+      } else if (undefined_binds.get(key) ?? abi.STB_GLOBAL) != abi.STB_WEAK or symbol.bind != abi.STB_WEAK {
+        undefined_binds[key] = abi.STB_GLOBAL
       }
     }
   }
-  ImportBinding(id: f"u:{reference}", name: name, binding: vtable.Undef, bind: bind, kind: kind, visibility: visibility, variant_pcs: variant_pcs)
+  ImportIndex(libraries: libraries, candidates: candidates, undefined_binds: undefined_binds, first_references: first_references)
+}
+
+## Resolves an imported reference to its library symbol and table binding. A reference with a version suffix binds to
+## that version; an unversioned reference binds to an unversioned symbol or a default-versioned one.
+export pure resolve_import_indexed(index: ImportIndex, reference: Str) -> ImportBinding {
+  let parts = reference_parts(reference)
+  let name = parts.name
+  let version = parts.version
+  for entry in index.candidates.get(name) ?? [] {
+    let matched = if version == "" { entry.version == "" or entry.default_version } else { entry.version == version }
+    if !matched { continue }
+    let input = index.libraries[entry.input]
+    let bind = match index.undefined_binds.get(reference) {
+      Ok(aggregate) => aggregate
+      Err(_) => entry.bind
+    }
+    let binding = if entry.version_index > 1 {
+      vtable.Needed(library_name(input), entry.version, entry.version_index)
+    } else {
+      vtable.Plain
+    }
+    return ImportBinding(id: f"i:{entry.input}:{entry.symbol}", name: name, binding: binding, bind: bind, kind: entry.kind, visibility: 0, library: entry.input, variant_pcs: entry.variant_pcs)
+  }
+  match index.first_references.get(reference) {
+    Ok(symbol) => ImportBinding(id: f"u:{reference}", name: name, binding: vtable.Undef, bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility, variant_pcs: symbol.variant_pcs)
+    Err(_) => ImportBinding(id: f"u:{reference}", name: name, binding: vtable.Undef, bind: abi.STB_GLOBAL, kind: 0, visibility: 0)
+  }
+}
+
+## Resolves one imported reference after building the index for it.
+export pure resolve_import(reference: Str, libraries: List[inputs.DynamicInput], objects: List[object.Object]) -> ImportBinding {
+  resolve_import_indexed(import_index(libraries, objects), reference)
 }
 
 pure default_name(wanted: request.Request) -> Str {
@@ -274,9 +315,44 @@ pure refused_conflict(symbols: List[assign.Symbol], weak: List[Bool], placed: Li
   Ok(())
 }
 
+# The exported map when no script, dynamic list or default version applies and every name is plain. Null when a
+# versioned name or an option needs the full assignment.
+pure plain_exports(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], wanted: request.Request, shared: Bool) -> Applied? {
+  var referenced: Map[Bool] = {}
+  if !shared { referenced = referenced_names(libraries) }
+  var exported: Map[Bool] = {}
+  for object_index, unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if symbol.place is object.Undefined or symbol.place is object.Common { continue }
+      guard let site = sites.get(symbol.name) else { continue }
+      if site.object != object_index or site.symbol != index { continue }
+      if symbol.suffix != "" or symbol.name.find("@") != null { return null }
+      let raw_name = symbol.name
+      let hidden = symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN
+      var take = false
+      if !hidden {
+        if shared {
+          take = true
+        } else if wanted.export_dynamic or (wanted.dynamic_list_data and symbol.kind != STT_FUNC and symbol.kind != STT_GNU_IFUNC) {
+          take = true
+        } else if raw_name in referenced or symbol.name in referenced {
+          take = true
+        }
+      }
+      exported[raw_name] = take
+    }
+  }
+  Applied(definitions: [], exported: exported, version: {}, hidden: {}, localized: {}, listed: {}, warnings: [])
+}
+
 ## Decides versions and exports for the definitions of objects that won resolution. Anything the scripts decide is
 ## checked here: an invalid pattern or a `.symver` name whose version is undefined fails the link.
 export pure apply(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], wanted: request.Request, sources: Sources) -> Result[Applied, failure.LinkError] {
+  if sources.scripts.is_empty() and sources.lists.is_empty() and !wanted.default_symver and wanted.exclude_libs.is_empty() and (wanted.output_kind is request.Shared or wanted.output_kind is request.Pie or wanted.output_kind is request.Exec) {
+    let plain = plain_exports(objects, sites, libraries, wanted, wanted.output_kind is request.Shared)
+    if plain != null { return Ok(plain ?? Applied(definitions: [], exported: {}, version: {}, hidden: {}, localized: {}, listed: {}, warnings: [])) }
+  }
   let collected = collect(objects, sites, libraries, wanted.exclude_libs)
   let symbols = collected.symbols
   let shared = wanted.output_kind is request.Shared

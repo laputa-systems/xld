@@ -267,11 +267,11 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   if base == null { return Err(failure.malformed(unit.name, f"relocations for section {section.name}, which is not in the output")) }
   var parts: List[Bytes] = []
   var cursor = 0
-  let ordered = entries |> sort-by .offset
+  let ordered = if ordered_by_offset(entries) { entries } else { entries |> sort-by .offset }
   var position = 0
   while position < ordered.len() {
     let entry = ordered[position]
-    let relaxed_got = got_relaxation(resolution, layout, object_index, section_index, ordered, position)?
+    let relaxed_got = if might_relax(unit.machine, resolution.relax, entry.kind) { got_relaxation(resolution, layout, object_index, section_index, ordered, position)? } else { null }
     if relaxed_got != null {
       let patch = relaxed_got ?? RelaxPatch(start: 0, contents: b"", absorbed: 0)
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
@@ -353,6 +353,22 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   Ok(bytes.concat(parts + [section.data.slice(cursor)]))
 }
 
+pure ordered_by_offset(entries: List[object.Relocation]) -> Bool {
+  var previous = -1
+  for entry in entries {
+    if entry.offset < previous { return false }
+    previous = entry.offset
+  }
+  true
+}
+
+pure might_relax(machine: request.Machine, relax: Bool, kind: Int) -> Bool {
+  match machine {
+    request.Amd64 => kind == 41 or kind == 42
+    request.Arm64 => relax and (kind == ARM64_ADR_GOT_PAGE or kind == ARM64_ADR_PREL_PG_HI21)
+  }
+}
+
 pure relaxable_sequence(resolution: plan.Resolution, object_index: Int, section: object.Section, entry: object.Relocation) -> Bool {
   if !sequence.rewrites(resolution.objects[object_index].machine, section.data, entry) { return false }
   if !(resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.Exec) { return true }
@@ -374,7 +390,7 @@ export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, obje
   var kinds = [entry.kind for entry in entries]
   var ordered: List[Ordered] = []
   for slot, entry in entries { ordered += [Ordered(slot: slot, entry: entry)] }
-  let sorted = ordered |> sort-by { |item| item.entry.offset }
+  let sorted = if ordered_by_offset(entries) { ordered } else { ordered |> sort-by { |item| item.entry.offset } }
   let mapped = [item.entry for item in sorted]
   var position = 0
   while position < sorted.len() {
@@ -392,7 +408,7 @@ export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, obje
       position += 1 + patch.absorbed
       continue
     }
-    let relaxed_got = got_relaxation(resolution, layout, object_index, section_index, mapped, position)?
+    let relaxed_got = if might_relax(unit.machine, resolution.relax, entry.kind) { got_relaxation(resolution, layout, object_index, section_index, mapped, position)? } else { null }
     if relaxed_got != null {
       let patch = relaxed_got ?? RelaxPatch(start: 0, contents: b"", absorbed: 0)
       if position + 1 + patch.absorbed > sorted.len() { return Err(failure.malformed(unit.name, f"a relaxation in {section.name} lies outside the section")) }

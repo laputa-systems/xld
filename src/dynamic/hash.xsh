@@ -73,22 +73,34 @@ pure bucket_count(n: Int) -> Int { n / LOAD_FACTOR + 1 }
 
 type Keyed = {index: Int, bucket: Int, name: Str}
 
-## The order GNU hash requires for exported names: by bucket, then name, then input position.
-## Returns the input indices in output order.
-export pure gnu_order(names: List[Str]) -> List[Int] {
+## The GNU hash order and each name's hash, in input order.
+export type GnuOrder = {order: List[Int], hashes: List[Int]}
+
+## The order GNU hash requires for exported names: by bucket, then name, then input position, with each name's hash.
+export pure gnu_order_hashes(names: List[Str]) -> GnuOrder {
   let buckets = bucket_count(names.len())
   var keyed: List[Keyed] = []
+  var hashes: List[Int] = []
   for i, name in names {
-    keyed += [Keyed(index: i, bucket: gnu_hash(name) % buckets, name: name)]
+    let h = gnu_hash(name)
+    hashes += [h]
+    keyed += [Keyed(index: i, bucket: h % buckets, name: name)]
   }
   let by_name = keyed |> sort-by .name
   let by_bucket = by_name |> sort-by .bucket
-  by_bucket |> map .index
+  GnuOrder(order: [item.index for item in by_bucket], hashes: hashes)
 }
 
-## Builds `.gnu.hash` for exported names already in gnu_order. first_index is the dynamic symbol index of names[0].
-export pure gnu(names: List[Str], first_index: Int) -> Result[Bytes, failure.LinkError] {
-  let n = names.len()
+## The order GNU hash requires for exported names: by bucket, then name, then input position.
+## Returns the input indices in output order.
+export pure gnu_order(names: List[Str]) -> List[Int] {
+  gnu_order_hashes(names).order
+}
+
+## Builds `.gnu.hash` for exported names already in gnu_order, given each name's hash. first_index is the dynamic symbol
+## index of names[0].
+export pure gnu_hashed(hashes: List[Int], first_index: Int) -> Result[Bytes, failure.LinkError] {
+  let n = hashes.len()
   let _ = fits("dynamic symbol index", first_index)?
   let _ = fits("dynamic symbol index", first_index + n)?
   let buckets = bucket_count(n)
@@ -102,11 +114,8 @@ export pure gnu(names: List[Str], first_index: Int) -> Result[Bytes, failure.Lin
   }
   var heads: List[Int] = []
   for _ in range(buckets) { heads += [0] }
-  var hashes: List[Int] = []
   var slots: List[Int] = []
-  for i, name in names {
-    let h = gnu_hash(name)
-    hashes += [h]
+  for h in hashes {
     slots += [h % buckets]
     let w = (h / 64) % bloom_count
     for bit in [h % 64, h.word_shr(BLOOM_SHIFT) % 64] {
@@ -130,4 +139,9 @@ export pure gnu(names: List[Str], first_index: Int) -> Result[Bytes, failure.Lin
     parts += [word(if last { hashes[i].word_or(1) } else { hashes[i].word_and(MASK32 - 1) })]
   }
   Ok(bytes.concat(parts))
+}
+
+## Builds `.gnu.hash` for exported names already in gnu_order. first_index is the dynamic symbol index of names[0].
+export pure gnu(names: List[Str], first_index: Int) -> Result[Bytes, failure.LinkError] {
+  gnu_hashed([gnu_hash(name) for name in names], first_index)
 }
