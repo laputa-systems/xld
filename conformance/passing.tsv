@@ -54,6 +54,7 @@ donor/as-needed-dso	aarch64	native
 donor/as-needed-dso	x86_64	native
 donor/as-needed-dso2	aarch64	native
 donor/as-needed-dso2	x86_64	native
+donor/as-needed-gc	aarch64	native
 donor/as-needed-weak	aarch64	native
 donor/as-needed-weak	x86_64	native
 donor/audit	aarch64	native
@@ -234,7 +235,10 @@ donor/func-addr	aarch64	native
 donor/func-addr	x86_64	native
 donor/gc-sections	aarch64	native
 donor/gc-sections	x86_64	native
+donor/gc-sections-dso-import	aarch64	native
+donor/gc-sections-patchable	aarch64	native
 donor/gc-sections-start-stop	aarch64	native
+donor/gc-sections-undef-symtab	aarch64	native
 donor/gdb-index-compress-output	aarch64	native
 donor/gdb-index-compress-output	x86_64	native
 donor/gdb-index-dwarf2	aarch64	native
