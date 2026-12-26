@@ -3,6 +3,8 @@
 
 use src.cli.identity
 use src.contracts.failure
+use src.elf.names as elfn
+use src.io.host_paths
 use src.io.rooting
 use src.report.paths
 
@@ -64,7 +66,7 @@ pure ustar_header(name: Str, mode: Str, size: Int, typeflag: Int) -> Result[Byte
 # The donor's PAX path record: its length includes the digits of the length itself.
 pure pax_path(basedir: Str, path: Str) -> Bytes {
   let full = paths.clean(f"{basedir}/{path}")
-  let encoded = bytes.from_text(full)
+  let encoded = elfn.encode(full)
   let body = 7 + encoded.len()
   let first = body + f"{body}".byte_len()
   let total = body + f"{first}".byte_len()
@@ -103,10 +105,10 @@ pure append_entry(chunks: List[Bytes], basedir: Str, entry: Entry) -> Result[Lis
 
 ## The bytes of the whole archive: response.txt, version.txt and each captured file once, sorted by name.
 export pure pack(output: Str, command_line: List[Str], cwd: Str, captures: List[Capture]) -> Result[Bytes, failure.LinkError] {
-  let leaf = fp"{output}".name()
+  let leaf = host_paths.leaf(output)
   let basedir = f"{leaf}.repro"
   var chunks: List[Bytes] = []
-  chunks = append_entry(chunks, basedir, Entry(name: "response.txt", data: bytes.from_text(response(command_line, cwd))))?
+  chunks = append_entry(chunks, basedir, Entry(name: "response.txt", data: elfn.encode(response(command_line, cwd))))?
   chunks = append_entry(chunks, basedir, Entry(name: "version.txt", data: bytes.from_text(f"{identity.VERSION}\n")))?
   var seen: Map[Bool] = {}
   for item in captures |> sort-by .name {
@@ -124,11 +126,11 @@ export pure pack(output: Str, command_line: List[Str], cwd: Str, captures: List[
 export proc write_archive(output: Str, chroot: Str, command_line: List[Str], captures: List[Capture]) -> Result[Unit, failure.LinkError] {
   let path = f"{rooting.under(chroot, output)}.repro.tar"
   let cwd = match fs.cwd() {
-    Ok(found) => found.display()
+    Ok(found) => host_paths.shown(found)
     Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot get current directory: {error.message}")) }
   }
   let data = pack(output, command_line, cwd, captures)?
-  match fp"{path}".write(data) {
+  match host_paths.host(path).write(data) {
     Ok(_) => Ok(())
     Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}"))
   }

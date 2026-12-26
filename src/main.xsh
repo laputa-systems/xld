@@ -1,6 +1,7 @@
 # The command-line entry point. Exit status 1 is a failed link, with the reason on standard error.
 use src.cli.arguments
 use src.contracts.failure
+use src.elf.names as elfn
 use src.io.response_files
 use src.link
 use src.report.diagnostics
@@ -43,10 +44,14 @@ proc run_command(argv: List[Str]) -> Result[Unit, Failure] {
   Ok(())
 }
 
-match run_command(args) {
-  Ok(_) => ()
-  Err(failed) => {
-    report(failed.problem, failed.color)
-    exit 1
+proc main(...argv: List[Bytes]) {
+  var decoded: List[Str] = []
+  for word in argv { decoded += [elfn.decode(word)] }
+  match run_command(decoded) {
+    Ok(_) => ()
+    Err(failed) => {
+      report(failed.problem, failed.color)
+      exit 1
+    }
   }
 }

@@ -2,6 +2,7 @@
 
 use src.contracts.failure
 use src.contracts.request
+use src.io.host_paths
 use src.resolve.icf
 use src.report.diagnostics
 
@@ -17,7 +18,7 @@ export proc gc_sections(target: request.ReportTo, removed: List[Str]) -> Result[
       if path == "-" {
         print (text)
       } else {
-        match fp"{path}".write_atomic(text + "\n") {
+        match host_paths.host(path).write_atomic(text + "\n") {
           Ok(_) => ()
           Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot write {path}: {error.message}")) }
         }
@@ -47,7 +48,7 @@ export proc icf_sections(target: request.ReportTo, groups: List[icf.Group]) -> R
       if path == "-" {
         print (text)
       } else {
-        match fp"{path}".write_atomic(text + "\n") {
+        match host_paths.host(path).write_atomic(text + "\n") {
           Ok(_) => ()
           Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot write {path}: {error.message}")) }
         }
@@ -67,7 +68,7 @@ export proc publish_text(target: request.ReportTo, text: Str, option: Str = "") 
         print (text)
       } else {
         let prefix = if option.is_empty() { "" } else { f"{option}: " }
-        match fp"{path}".write_atomic(text + "\n") {
+        match host_paths.host(path).write_atomic(text + "\n") {
           Ok(_) => ()
           Err(error) => {
             return Err(failure.LinkError.Io(path: path, message: f"{prefix}cannot open {path}: {diagnostics.reason(error.message)}"))

@@ -2,6 +2,8 @@
 
 use src.cli.response
 use src.contracts.failure
+use src.elf.names as elfn
+use src.io.host_paths
 use src.io.repro
 use src.report.diagnostics
 
@@ -13,7 +15,7 @@ type Opened = {text: Str, data: Bytes}
 
 proc read_text(path: Str) -> Result[Opened?, failure.LinkError] {
   if path.is_empty() { return Ok(null) }
-  let target = fp"{path}"
+  let target = host_paths.host(path)
   let present = match target.exists() {
     Ok(found) => found
     Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {diagnostics.reason(error.message)}")) }
@@ -24,10 +26,7 @@ proc read_text(path: Str) -> Result[Opened?, failure.LinkError] {
     Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {diagnostics.reason(error.message)}")) }
   }
   if data.find(b"\x00") != null { return Err(failure.LinkError.Usage(message: f"{path}: response file contains a NUL byte")) }
-  match data.utf8() {
-    Ok(text) => Ok(Opened(text: text, data: data))
-    Err(_) => Err(failure.LinkError.Usage(message: f"{path}: response file is not valid UTF-8"))
-  }
+  Ok(Opened(text: elfn.decode(data), data: data))
 }
 
 ## The arguments a response file contributes and the files read to produce them, for `--repro`.

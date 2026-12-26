@@ -5,7 +5,9 @@
 use src.contracts.failure
 use src.contracts.request
 use src.elf.fields
+use src.io.host_paths
 use src.io.rooting
+use src.report.paths
 use src.script.expr
 use src.script.parse
 use src.script.tokens
@@ -75,34 +77,34 @@ proc resolve_named(script: Str, member: parse.Member, wanted: request.Request) -
         for file in files {
           let candidate = if directory.is_empty() { file } else { f"{directory}/{file}" }
           let host = rooting.under(chroot, candidate)
-          if present(fp"{host}") { return host }
+          if present(host_paths.host(host)) { return host }
         }
       }
       null
     }
     parse.Sysroot(rest) => {
       let candidate = rooting.under(chroot, sysroot + rest)
-      if present(fp"{candidate}") { candidate } else { null }
+      if present(host_paths.host(candidate)) { candidate } else { null }
     }
     parse.File(name) => {
       let absolute = name.starts_with("/")
       if absolute and in_sysroot(script, sysroot) {
         let candidate = rooting.under(chroot, sysroot + name)
-        if present(fp"{candidate}") { return candidate }
+        if present(host_paths.host(candidate)) { return candidate }
         return null
       }
       if !absolute {
-        let parent = fp"{script}".parent().display()
-        let beside = if parent.is_empty() { name } else { fp"{parent}/{name}".normalize().display() }
-        if present(fp"{beside}") { return beside }
+        let parent = host_paths.parent(script)
+        let beside = if parent.is_empty() { name } else { paths.clean(parent + "/" + name) }
+        if present(host_paths.host(beside)) { return beside }
       }
       let direct = rooting.under(chroot, name)
-      if present(fp"{direct}") { return direct }
+      if present(host_paths.host(direct)) { return direct }
       for directory in wanted.library_paths {
         let relative = if absolute { name.byte_slice(1) } else { name }
         let candidate = if directory.is_empty() { relative } else { f"{directory}/{relative}" }
         let host = rooting.under(chroot, candidate)
-        if present(fp"{host}") { return host }
+        if present(host_paths.host(host)) { return host }
       }
       null
     }
@@ -113,7 +115,7 @@ proc resolve_named(script: Str, member: parse.Member, wanted: request.Request) -
 # first member it names. Null when the file does not say.
 proc path_machine(path: Str, wanted: request.Request, depth: Int) -> Int? {
   if depth >= 16 { return null }
-  match fp"{path}".read_bytes() {
+  match host_paths.host(path).read_bytes() {
     Ok(data) => {
       if let code = elf_machine(data) { return code }
       if !looks_printable(data) { return null }
@@ -149,7 +151,7 @@ proc path_machine(path: Str, wanted: request.Request, depth: Int) -> Int? {
 
 # An existing file that can join this link. A script is judged by the target it produces, as the donor judges it.
 proc usable(candidate: Str, wanted: request.Request) -> Bool {
-  let path = fp"{candidate}"
+  let path = host_paths.host(candidate)
   if !present(path) { return false }
   let machine = wanted.machine
   if machine == null { return true }
@@ -163,10 +165,10 @@ proc usable(candidate: Str, wanted: request.Request) -> Bool {
 # does. Without a sysroot every script does.
 proc in_sysroot(script: Str, sysroot: Str) -> Bool {
   if sysroot.is_empty() { return true }
-  let parent = fp"{script}".parent().display()
+  let parent = host_paths.parent(script)
   let directory = if parent.is_empty() { "." } else { parent }
-  let inside = fp"{directory}".resolve() ?? null
-  let root = fp"{sysroot}".resolve() ?? null
+  let inside = host_paths.host(directory).resolve() ?? null
+  let root = host_paths.host(sysroot).resolve() ?? null
   if inside == null or root == null { return false }
   (inside ?? p"/").starts_with(root ?? p"/")
 }
@@ -187,8 +189,8 @@ proc locate(script: Str, member: parse.Member, wanted: request.Request) -> Resul
       let absolute = name.starts_with("/")
       if absolute and in_sysroot(script, sysroot) { return Ok(Opened(rooting.under(chroot, sysroot + name))) }
       if !absolute {
-        let parent = fp"{script}".parent().display()
-        let beside = if parent.is_empty() { name } else { fp"{parent}/{name}".normalize().display() }
+        let parent = host_paths.parent(script)
+        let beside = if parent.is_empty() { name } else { paths.clean(parent + "/" + name) }
         if usable(beside, wanted) { return Ok(Opened(beside)) }
       }
       let direct = rooting.under(chroot, name)

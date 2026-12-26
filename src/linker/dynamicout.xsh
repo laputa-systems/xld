@@ -3,6 +3,7 @@
 
 use src.contracts.abi
 use src.contracts.failure
+use src.elf.names as elfn
 use src.contracts.linker
 use src.contracts.object
 use src.contracts.plan
@@ -1358,7 +1359,7 @@ pure boundary_name(name: Str) -> Bool {
 
 ## The .interp section that names the program interpreter at path.
 export pure interpreter(path: Str) -> linker.Part {
-  let data = bytes.concat([bytes.from_text(path), b"\0"])
+  let data = bytes.concat([elfn.encode(path), b"\0"])
   linker.Part(
     sections: [object.Section(name: ".interp", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC, align: 1, entry_size: 0, size: data.len(), link: 0, info: 0, data: data)],
     symbols: [], relocations: [[]],

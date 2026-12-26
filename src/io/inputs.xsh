@@ -6,6 +6,7 @@ use src.contracts.failure
 use src.contracts.request
 use src.elf.fields
 use src.elf.shared as elfshared
+use src.io.host_paths
 use src.io.repro
 use src.io.rooting
 use src.io.scripts
@@ -73,14 +74,14 @@ export proc find_library(directories: List[Str], name: Str, is_static: Bool, chr
     for file in wanted {
       let candidate = if directory.is_empty() { file } else { f"{directory}/{file}" }
       let path = rooting.under(chroot, candidate)
-      if scripts.present(fp"{path}") { return Ok(path) }
+      if scripts.present(host_paths.host(path)) { return Ok(path) }
     }
   }
   Err(not_found(name))
 }
 
 proc read_file(path: Str, walk: Walk, limits: request.Limits) -> Result[Bytes, failure.LinkError] {
-  match fp"{path}".read_bytes() {
+  match host_paths.host(path).read_bytes() {
     Ok(data) => {
       if walk.total + data.len() > limits.input_bytes {
         return Err(failure.LinkError.Limit(limit: "input_bytes", message: f"inputs exceed {limits.input_bytes} bytes"))
@@ -145,13 +146,13 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, search
   }
   var external: Map[Bytes] = {}
   if data.starts_with(b"!<thin>\n") {
-    let base = fp"{path}".parent()
+    let base = host_paths.parent(path)
     let chroot = wanted.chroot ?? ""
     for member in reader.members(path, data)? {
-      let at = if member.name.starts_with("/") { fp"{rooting.under(chroot, member.name)}" } else { base / member.name }
-      next.opened += [at.display()]
-      let contents = read_file(at.display(), next, wanted.limits)?
-      next.captures += [repro.Capture(name: at.display(), data: contents)]
+      let at = if member.name.starts_with("/") { rooting.under(chroot, member.name) } else { host_paths.join(base, member.name) }
+      next.opened += [at]
+      let contents = read_file(at, next, wanted.limits)?
+      next.captures += [repro.Capture(name: at, data: contents)]
       next.total += contents.len()
       external[member.name] = contents
     }

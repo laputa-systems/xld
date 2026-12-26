@@ -3,6 +3,7 @@
 
 use src.contracts.failure
 use src.elf.fields
+use src.elf.names as elfn
 
 ## One member. offset is the member header's offset in the archive, the value symbol indexes name.
 ## For a thin archive's member external is true, data is empty and the file named name holds the contents.
@@ -17,11 +18,8 @@ const HEADER_SIZE = 60
 const REGULAR_MAGIC = b"!<arch>\n"
 const THIN_MAGIC = b"!<thin>\n"
 
-pure field_text(name: Str, data: Bytes, at: Int, width: Int) -> Result[Str, failure.LinkError] {
-  match data.slice(at, length: width).utf8() {
-    Ok(text) => Ok(text)
-    Err(_) => Err(failure.malformed(name, "a member header is not text"))
-  }
+pure field_text(data: Bytes, at: Int, width: Int) -> Str {
+  elfn.decode(data.slice(at, length: width))
 }
 
 pure all_digits(text: Str) -> Bool {
@@ -42,23 +40,38 @@ pure number(name: Str, text: Str, what: Str) -> Result[Int, failure.LinkError] {
   }
 }
 
-pure utf8_name(name: Str, raw: Bytes) -> Result[Str, failure.LinkError] {
-  match raw.utf8() {
-    Ok(text) => Ok(text)
-    Err(_) => Err(failure.malformed(name, "a member name is not UTF-8"))
+# The donor reads an offset or size field as its leading decimal digits, after leading white space, and ignores what
+# follows them (`parse_decimal`, like atoi).
+pure atoi(text: Str) -> Int? {
+  let raw = elfn.encode(text)
+  var index = 0
+  while index < raw.len() and ((raw.byte_at(index) ?? 0) == 32 or ((raw.byte_at(index) ?? 0) >= 9 and (raw.byte_at(index) ?? 0) <= 13)) { index += 1 }
+  var value = 0
+  var digits = 0
+  while index < raw.len() {
+    let byte = raw.byte_at(index) ?? 0
+    if byte < 48 or byte > 57 { break }
+    if value > 1844674407370955161 { return null }
+    value = value * 10 + (byte - 48)
+    digits += 1
+    index += 1
   }
+  if digits == 0 { return null }
+  value
 }
 
 # The name a "/123" header points to: from the offset up to "/\n" in the name table.
 pure long_name(name: Str, table: Bytes?, digits: Str) -> Result[Str, failure.LinkError] {
-  let at = number(name, digits, "a long name offset")?
+  let parsed = atoi(digits)
+  if parsed == null { return Err(failure.malformed(name, "a long name offset is not a decimal number")) }
+  let at = parsed ?? 0
   if table == null { return Err(failure.malformed(name, "a long name has no name table")) }
   if at >= table.len() { return Err(failure.malformed(name, "a long name lies past its table")) }
   let end = table.find(b"\n", start: at)
   if end == null { return Err(failure.malformed(name, "a long name is not terminated")) }
   var stop = end
   if stop > at and table.byte_at(stop - 1) == 47 { stop = stop - 1 }
-  utf8_name(name, table[at..stop])
+  Ok(elfn.decode(table[at..stop]))
 }
 
 pure strip_nuls(raw: Bytes) -> Bytes {
@@ -87,8 +100,8 @@ pure scan(name: Str, data: Bytes) -> Result[Scan, failure.LinkError] {
   while at < data.len() {
     if data.len() - at < HEADER_SIZE { return Err(failure.malformed(name, "a member header is truncated")) }
     if data.slice(at + 58, length: 2) != b"\x60\n" { return Err(failure.malformed(name, "a member header does not end in the magic")) }
-    let raw_name = field_text(name, data, at, 16)?.trim_end()
-    let size = number(name, field_text(name, data, at + 48, 10)?.trim_end(), "a member size")?
+    let raw_name = field_text(data, at, 16).trim_end()
+    let size = number(name, field_text(data, at + 48, 10).trim_end(), "a member size")?
     let body = at + HEADER_SIZE
     let special = raw_name == "/" or raw_name == "//" or raw_name == "/SYM64/"
     let inline = !thin or special
@@ -111,7 +124,7 @@ pure scan(name: Str, data: Bytes) -> Result[Scan, failure.LinkError] {
         if thin { return Err(failure.unsupported(f"{name}: BSD member names in a thin archive")) }
         let length = number(name, raw_name[3..], "a BSD name length")?
         if length > size { return Err(failure.malformed(name, "a BSD name extends past its member")) }
-        member_name = utf8_name(name, strip_nuls(contents.slice(0, length: length)))?
+        member_name = elfn.decode(strip_nuls(contents.slice(0, length: length)))
         member_data = contents.slice(length)
         member_size = size - length
       } else if raw_name.starts_with("/") {
@@ -155,7 +168,7 @@ export pure symbol_index(name: Str, data: Bytes) -> Result[List[Entry]?, failure
     if f"{offset}" not in starts { return Err(failure.malformed(name, "a symbol index offset is not a member")) }
     let end = table.find(b"\0", start: cursor)
     if end == null { return Err(failure.malformed(name, "a symbol index name is not terminated")) }
-    entries += [Entry(symbol: utf8_name(name, table[cursor..end])?, member_offset: offset)]
+    entries += [Entry(symbol: elfn.decode(table[cursor..end]), member_offset: offset)]
     cursor = end + 1
   }
   Ok(entries)

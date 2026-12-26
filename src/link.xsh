@@ -20,6 +20,7 @@ use src.emit.separate_debug
 use src.emit.symbols as symtab
 use src.io.entropy
 use src.io.files
+use src.io.host_paths
 use src.io.inputs
 use src.io.report
 use src.io.repro
@@ -157,7 +158,7 @@ pure relocatable_part(machine: request.Machine, part: linker.Part) -> contract.O
 }
 
 proc read_retained(path: Str) -> Result[Retained, failure.LinkError] {
-  match fp"{path}".read_bytes() {
+  match host_paths.host(path).read_bytes() {
     Ok(data) => Ok(Retained(names: symtab.retained_names(data), data: data))
     Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {diagnostics.reason(error.message)}"))
   }
@@ -596,7 +597,7 @@ export proc link(wanted: request.Request, command_line: List[Str] = [], captured
   let prepared = resolve_pre(wanted, cwd)
   let dir = prepared.directory ?? ""
   if dir.is_empty() { return link_here(prepared, command_line, captured) }
-  match cd (fp"{dir}") { link_here(prepared, command_line, captured) } {
+  match cd (host_paths.host(dir)) { link_here(prepared, command_line, captured) } {
     Ok(inner) => inner
     Err(error) => Err(failure.LinkError.Io(path: dir, message: f"chdir failed: {dir}: {diagnostics.reason(error.message)}"))
   }

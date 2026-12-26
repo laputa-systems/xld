@@ -3,6 +3,7 @@
 ##! Every error is `NAME:LINE: message`.
 
 use src.contracts.failure
+use src.elf.names as elfn
 use src.script.expr
 use src.script.tokens
 
@@ -141,16 +142,12 @@ pure version(script: tokens.Script, at: Int) -> Result[Step, failure.LinkError] 
   }
   let first = script.tokens[open - 1]
   let last = script.tokens[next - 1]
-  match script.source[first.end..last.start].utf8() {
-    Ok(body) => {
-      let lead = match "\n".repeat(first.line - 1) {
-        Ok(text) => text
-        Err(_) => ""
-      }
-      Ok(Step(command: Version(lead + body), at: next))
-    }
-    Err(_) => Err(tokens.refuse(script.name, first.line, "a script token that is not UTF-8"))
+  let body = elfn.decode(script.source[first.end..last.start])
+  let lead = match "\n".repeat(first.line - 1) {
+    Ok(text) => text
+    Err(_) => ""
   }
+  Ok(Step(command: Version(lead + body), at: next))
 }
 
 # `NAME = WORD ;` where the donor takes the word as another symbol.

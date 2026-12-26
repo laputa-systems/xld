@@ -5,6 +5,7 @@ use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
+use src.elf.names as elfn
 use src.emit.pack
 use src.emit.sections
 use src.emit.strtab
@@ -173,7 +174,7 @@ export pure retained_names(data: Bytes) -> List[Str] {
     var last = end
     while first < last and ((data.byte_at(first) ?? 0) == 32 or (data.byte_at(first) ?? 0) == 9) { first += 1 }
     while last > first and ((data.byte_at(last - 1) ?? 0) == 32 or (data.byte_at(last - 1) ?? 0) == 9) { last -= 1 }
-    if last > first { names += [data[first..last].utf8() ?? data[first..last].decode_lossy()] }
+    if last > first { names += [elfn.decode(data[first..last])] }
     if end == data.len() { break }
     start = end + 1
   }

@@ -1,5 +1,6 @@
 use src.archive.reader
 use src.contracts.failure
+use src.elf.names as names
 use tests.archive.build
 
 pure is_malformed(result: Result[List[reader.Member], failure.LinkError]) -> Bool {
@@ -183,4 +184,16 @@ test truncated_or_oversized_index_is_malformed {
   let cut = body.slice(0, length: body.len() - 1)
   assert index_malformed(reader.symbol_index("a.a", build.whole([build.member("/", cut), build.member("a.o/", b"ab")])))
   assert index_malformed(reader.symbol_index("a.a", build.whole([build.member("/SYM64/", build.be(100, 8))])))
+}
+
+test thin_long_name_offset_takes_the_leading_digits_of_its_field {
+  let table = b"input\xff object.o/\n\n"
+  let data = build.thin([
+    build.member("//", table),
+    build.header("/0             /", "2"),
+  ])
+  let found = reader.members("a.a", data)?
+  assert found.len() == 1
+  assert names.encode(found[0].name) == b"input\xff object.o"
+  assert found[0].external
 }

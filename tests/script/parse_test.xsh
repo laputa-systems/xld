@@ -1,4 +1,5 @@
 use src.contracts.failure
+use src.elf.names as names
 use src.script.expr
 use src.script.parse
 
@@ -240,15 +241,31 @@ test unclosed_comments_and_strings_are_malformed_at_their_start {
   assert malformed("\n\nENTRY(\"a") == "s.ld:3: unclosed string literal"
 }
 
-test a_word_that_is_not_utf8_is_refused_not_misread {
+test a_word_that_is_not_utf8_keeps_its_bytes_through_the_token {
   let data = b"INPUT(\xff.o)"
   match parse.parse("s.ld", data) {
-    Err(failure.LinkError.Unsupported {message: message, ..}) => assert message == "s.ld:1: unsupported: a script token that is not UTF-8"
-    else => assert false, "a non-UTF-8 word was accepted"
+    Ok(commands) => {
+      let member = match commands[0].command {
+        parse.Input(found) => found[0],
+        else => { assert false, "the command is not INPUT"; return }
+      }
+      let name = match member.source {
+        parse.File(name) => name,
+        else => { assert false, "the member is not a file"; return }
+      }
+      assert names.encode(name) == b"\xff.o"
+    }
+    Err(_) => assert false, "a non-UTF-8 word was refused"
   }
   match parse.parse("s.ld", b"VERSION { /* \xff */ }") {
-    Err(failure.LinkError.Unsupported {..}) => ()
-    else => assert false, "a non-UTF-8 version body was accepted"
+    Ok(commands) => {
+      let body = match commands[0].command {
+        parse.Version(text) => text,
+        else => { assert false, "the command is not VERSION"; return }
+      }
+      assert names.encode(body).find(b"\xff") != null
+    }
+    Err(_) => assert false, "a non-UTF-8 version body was refused"
   }
 }
 

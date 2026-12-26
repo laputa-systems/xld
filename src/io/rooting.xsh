@@ -1,5 +1,6 @@
 ##! Path handling for `--chroot` and for the files read before `-C` changes the directory.
 
+use src.io.host_paths
 use src.report.paths
 
 ## The donor's `apply_chroot`: an absolute path is resolved under `chroot`; any other path is returned as written.
@@ -23,5 +24,5 @@ export pure join(root: Str, path: Str) -> Str {
 export pure pre_chdir(root: Str, base: Path, path: Str) -> Str {
   let applied = under(root, path)
   if applied.starts_with("/") { return paths.clean(applied) }
-  paths.clean(f"{base.display()}/{applied}")
+  paths.clean(f"{host_paths.shown(base)}/{applied}")
 }

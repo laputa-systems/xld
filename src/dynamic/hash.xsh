@@ -2,6 +2,7 @@
 ##! Layouts follow the donor's `.hash` and `.gnu.hash` chunks (MIT, mold).
 
 use src.contracts.failure
+use src.elf.names as elfn
 
 const MASK32 = 4294967295
 const LOAD_FACTOR = 8
@@ -9,7 +10,7 @@ const BLOOM_SHIFT = 26
 
 pure sysv_hash(name: Str) -> Int {
   var h = 0
-  for c in bytes.from_text(name) {
+  for c in elfn.encode(name) {
     h = (h * 16 + c).word_and(MASK32)
     let g = h.word_and(4026531840)
     if g != 0 { h = h.word_xor(g.word_shr(24)) }
@@ -20,7 +21,7 @@ pure sysv_hash(name: Str) -> Int {
 
 pure gnu_hash(name: Str) -> Int {
   var h = 5381
-  for c in bytes.from_text(name) {
+  for c in elfn.encode(name) {
     h = (h * 33 + c).word_and(MASK32)
   }
   h
