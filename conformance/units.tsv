@@ -58,7 +58,7 @@ pack-thunks	strong	thunks-plan,dynamic-pie,thunks	pending	+src/,+tests/	sh dev/c
 pack-amd64-dynamic-reloc	strong	pack-dynamic	pending	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 pack-amd64-dynamic-layout	strong	pack-dynamic	pending	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 pack-amd64-tls-large	strong	pack-tls	pending	+src/,+tests/	sh dev/cases.sh @pack-tls
-pack-amd64-exception	cheap	pack-gc	pending	+src/,+tests/	sh dev/cases.sh @pack-gc
+pack-amd64-exception	cheap	pack-gc	landed	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-gc	cheap	gc,dynamic-pie	landed	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-debug-sections	strong	debug,dynamic-pie,compressed-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-debug-sections
 pack-separate-debug	cheap	debug,dynamic-pie,separate-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-separate-debug
