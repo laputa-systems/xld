@@ -79,6 +79,7 @@ pure read_symbols(name: Str, table: Bytes, strings: Bytes, section_count: Int, e
   for index in range(table.len() / SYMBOL_SIZE) {
     let at = index * SYMBOL_SIZE
     let info = table.byte_at(at + 4) ?? 0
+    let other = table.byte_at(at + 5) ?? 0
     let section = bytes.unpack_le(table, width: 2, offset: at + 6) ?? 0
     var place = object.InSection(section)
     if section == abi.SHN_UNDEF {
@@ -101,8 +102,9 @@ pure read_symbols(name: Str, table: Bytes, strings: Bytes, section_count: Int, e
       size: bytes.unpack_le(table, width: 8, offset: at + 16) ?? 0,
       bind: info / 16,
       kind: info % 16,
-      visibility: (table.byte_at(at + 5) ?? 0) % 4,
+      visibility: other % 4,
       place: place,
+      variant_pcs: other.word_and(128) != 0,
     )]
   }
   Ok(symbols)

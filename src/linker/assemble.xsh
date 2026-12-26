@@ -64,8 +64,17 @@ export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], m
   let got_part = got.part(objects, sites, machine, dynamic, got.relaxes_tlsld(machine, wanted.output_kind, wanted.relax))
   let edges = boundaries.part(objects + [defsym.target_references(wanted.defsyms, machine)], sites, wanted.physical_image_base != null, true, wanted.start_stop, wanted.z_start_stop_visibility_protected)
   let defined_edges = edges.symbols + [symbol for symbol in got_part.symbols if symbol.name != "" and !(symbol.place is object.Undefined)]
-  let aliases = defsym.part(objects, sites, defined_edges, wanted.defsyms)?
   let commons_part = commons.part(objects, sites)
+  let commons_base = 1 + merged.sections.len() + frames.sections.len() + properties.sections.len()
+  var common_storage: List[object.Symbol] = []
+  for symbol in commons_part.symbols {
+    let local = match symbol.place {
+      object.InSection(index) => index
+      else => 0
+    }
+    common_storage += [{...symbol, place: object.InObject(objects.len(), commons_base + local)}]
+  }
+  let aliases = defsym.part(objects, sites, defined_edges, wanted.defsyms, false, common_storage)?
   let exports_requested = wanted.export_dynamic or !wanted.dynamic_list.is_empty() or wanted.dynamic_list_data
   let dynamic_tables = dynamic or (wanted.output_kind is request.Static and exports_requested)
   let parts = [

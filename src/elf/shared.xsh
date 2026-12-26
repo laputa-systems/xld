@@ -27,6 +27,7 @@ export type Symbol = {
   undefined: Bool,
   align: Int,
   writable: Bool,
+  variant_pcs: Bool = false,
   readonly: Bool = false,
 }
 
@@ -358,6 +359,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
       undefined: undefined,
       align: align,
       writable: writable,
+      variant_pcs: (symbol_data.byte_at(at + 5) ?? 0).word_and(128) != 0,
       readonly: readonly,
     )]
   }

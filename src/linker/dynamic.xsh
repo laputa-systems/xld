@@ -60,6 +60,7 @@ const DT_VERDEFNUM = 1879048189
 const DT_VERNEED = 1879048190
 const DT_VERNEEDNUM = 1879048191
 const DT_FLAGS_1 = 1879048187
+const DT_AARCH64_VARIANT_PCS = 1879048197
 const DT_GNU_HASH = 1879047925
 const DT_AARCH64_BTI_PLT = 1879048193
 const DT_AARCH64_PAC_PLT = 1879048195
@@ -177,6 +178,7 @@ export type LinkFacts = {
   arrays: Map[Bool] = {},
   static_tls: Bool = false,
   no_open: Bool = false,
+  variant_pcs: Bool = false,
   bti: Bool = false,
   pac: Bool = false,
   textrel: Bool = false,
@@ -270,6 +272,7 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
     + (if facts.initfirst { DF_1_INITFIRST } else { 0 }) + (if facts.interpose { DF_1_INTERPOSE } else { 0 })
     + (if facts.nodefaultlib { DF_1_NODEFLIB } else { 0 }) + (if facts.nodump { DF_1_NODUMP } else { 0 })
   if flags1 != 0 { entries += [Entry(tag: DT_FLAGS_1, value: Constant(flags1))] }
+  if facts.variant_pcs { entries += [Entry(tag: DT_AARCH64_VARIANT_PCS, value: Constant(0))] }
   if facts.bti { entries += [Entry(tag: DT_AARCH64_BTI_PLT, value: Constant(0))] }
   if facts.pac { entries += [Entry(tag: DT_AARCH64_PAC_PLT, value: Constant(0))] }
   if facts.debug { entries += [Entry(tag: DT_DEBUG, value: Constant(0))] }

@@ -368,3 +368,21 @@ test section_start_thunks_a_far_arm64_branch_into_the_callers_chunk {
   assert layout.thunks[0].address == callers.address + layout.thunks[0].offset
   assert layout.thunks[0].name == "target$thunk0", layout.thunks[0].name
 }
+
+test gnu_linkonce_sections_merge_into_their_stems {
+  let unit = holder([
+    section(".gnu.linkonce.t.foo", abi.SHT_PROGBITS, 6, 1, 1),
+    section(".gnu.linkonce.t.baz", abi.SHT_PROGBITS, 6, 1, 2),
+    section(".gnu.linkonce.d.bar", abi.SHT_PROGBITS, 3, 1, 3),
+    section(".gnu.linkonce.d.rel.ro.ptr", abi.SHT_PROGBITS, 3, 1, 4),
+  ])
+  let layout = laid_out(unit, placement.Settings())?
+  let names = [chunk.name for chunk in layout.chunks]
+  assert ".gnu.linkonce.t" in names, names.join(",")
+  assert ".gnu.linkonce.d" in names, names.join(",")
+  assert ".gnu.linkonce.d.rel.ro" in names, names.join(",")
+  assert ".gnu.linkonce.t.foo" not in names
+  assert chunk_named(layout, ".gnu.linkonce.t").size == 3
+  assert chunk_named(layout, ".gnu.linkonce.d").size == 3
+  assert chunk_named(layout, ".gnu.linkonce.d.rel.ro").size == 4
+}

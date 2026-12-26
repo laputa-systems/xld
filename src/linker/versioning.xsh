@@ -32,7 +32,7 @@ export type Applied = {
 
 ## Where an imported reference binds: the shared library symbol's identity, its table name, its version binding, and
 ## the index of the library in the inputs when a library defines it.
-export type ImportBinding = {id: Str, name: Str, binding: vtable.Binding, bind: Int, kind: Int, visibility: Int, library: Int? = null}
+export type ImportBinding = {id: Str, name: Str, binding: vtable.Binding, bind: Int, kind: Int, visibility: Int, library: Int? = null, variant_pcs: Bool = false}
 
 const STV_INTERNAL = 1
 const STV_HIDDEN = 2
@@ -124,7 +124,7 @@ pure import_bind(reference: Str, objects: List[object.Object], fallback: Int) ->
 }
 
 ## One visible library definition, as the index lists it under its name.
-export type ImportCandidate = {input: Int, symbol: Int, version: Str, default_version: Bool, bind: Int, kind: Int, version_index: Int}
+export type ImportCandidate = {input: Int, symbol: Int, version: Str, default_version: Bool, bind: Int, kind: Int, version_index: Int, variant_pcs: Bool = false}
 
 ## The visible definitions of every library, in command-line order, and the undefined references of the objects. It
 ## lets a link with many imports resolve each one without scanning every library symbol.
@@ -141,7 +141,7 @@ export pure import_index(libraries: List[inputs.DynamicInput], objects: List[obj
   for input_index, input in libraries {
     for symbol_index, symbol in input.library.symbols {
       if symbol.undefined or symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
-      let entry = ImportCandidate(input: input_index, symbol: symbol_index, version: symbol.version, default_version: symbol.default_version, bind: symbol.bind, kind: symbol.kind, version_index: symbol.version_index)
+      let entry = ImportCandidate(input: input_index, symbol: symbol_index, version: symbol.version, default_version: symbol.default_version, bind: symbol.bind, kind: symbol.kind, version_index: symbol.version_index, variant_pcs: symbol.variant_pcs)
       candidates[symbol.name] = (candidates.get(symbol.name) ?? []) + [entry]
     }
   }
@@ -182,10 +182,10 @@ export pure resolve_import_indexed(index: ImportIndex, reference: Str) -> Import
     } else {
       vtable.Plain
     }
-    return ImportBinding(id: f"i:{entry.input}:{entry.symbol}", name: name, binding: binding, bind: bind, kind: entry.kind, visibility: 0, library: entry.input)
+    return ImportBinding(id: f"i:{entry.input}:{entry.symbol}", name: name, binding: binding, bind: bind, kind: entry.kind, visibility: 0, library: entry.input, variant_pcs: entry.variant_pcs)
   }
   match index.first_references.get(reference) {
-    Ok(symbol) => ImportBinding(id: f"u:{reference}", name: name, binding: vtable.Undef, bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility)
+    Ok(symbol) => ImportBinding(id: f"u:{reference}", name: name, binding: vtable.Undef, bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility, variant_pcs: symbol.variant_pcs)
     Err(_) => ImportBinding(id: f"u:{reference}", name: name, binding: vtable.Undef, bind: abi.STB_GLOBAL, kind: 0, visibility: 0)
   }
 }

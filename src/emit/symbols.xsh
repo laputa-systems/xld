@@ -64,6 +64,25 @@ pure placed_in_file(layout: plan.Layout, owner: Int, section: Int) -> Int? {
   row[section]
 }
 
+pure row_placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], owner: Int, address_row: List[Int?], position_row: List[Int?], shndx_row: List[Int], site: plan.Site, in_file: Bool, template: plan.Segment?) -> Result[Placement?, failure.LinkError] {
+  let symbol = resolution.objects[site.object].symbols[site.symbol]
+  match symbol.place {
+    object.InSection(section) => {
+      if site.object != owner { return placement(resolution, layout, shndx, site, in_file) }
+      let loaded = address_row[section]
+      let placed = if section < position_row.len() { position_row[section] } else { null }
+      if loaded == null and placed == null { return Ok(null) }
+      if loaded == null and !in_file { return placement(resolution, layout, shndx, site, in_file) }
+      let base = if loaded != null { loaded ?? 0 } else { placed ?? 0 }
+      let address = base + symbol.value
+      let thread_local = symbol.kind == abi.STT_TLS
+      let index = if section < shndx_row.len() { shndx_row[section] } else { 0 }
+      Ok(Placement(shndx: index, value: if thread_local and template != null { address - thread.block_start(template ?? plan.Segment(kind: 0, flags: 0, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 1)) } else { address }))
+    }
+    else => placement(resolution, layout, shndx, site, in_file)
+  }
+}
+
 pure in_section(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site, owner: Int, section: Int, in_file: Bool, symbol: object.Symbol) -> Result[Placement?, failure.LinkError] {
   let loaded = layout.addresses[owner][section]
   if loaded != null and !in_file and symbol.kind != abi.STT_TLS {
@@ -225,13 +244,19 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
   var local_position: List[List[Int]] = if track { [[-1 for _ in unit.symbols] for unit in resolution.objects] } else { [] }
   var global_position: List[List[Int]] = if track { [[-1 for _ in unit.symbols] for unit in resolution.objects] } else { [] }
   var undefined_position: Map[Int] = {}
+  let address_rows = layout.addresses
+  let position_rows = layout.positions
+  let template = thread.segment(layout)
   for owner, unit in resolution.objects {
+    let address_row = if owner < address_rows.len() { address_rows[owner] } else { [] }
+    let position_row = if owner < position_rows.len() { position_rows[owner] } else { [] }
+    let shndx_row = if owner < shndx.len() { shndx[owner] } else { [] }
     for index, symbol in unit.symbols {
       if index < unit.first_global {
         if rules.discard_all or filter { continue }
         if symbol.kind == abi.STT_SECTION or symbol.place is object.Undefined { continue }
         if temporary(symbol.name) and (rules.discard_locals or mergeable(resolution, unit, symbol)) { continue }
-        let at = placement(resolution, layout, shndx, plan.Site(object: owner, symbol: index), in_file)?
+        let at = row_placement(resolution, layout, shndx, owner, address_row, position_row, shndx_row, plan.Site(object: owner, symbol: index), in_file, template)?
         if at != null {
           if track { local_position[owner][index] = locals.len() }
           locals += [entry(symbol, abi.STB_LOCAL, at, symbol_other(resolution, owner, symbol))]
@@ -253,7 +278,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       guard let site = defining else { continue }
       if site.object != owner or site.symbol != index { continue }
       if filter and symbol.name not in kept { continue }
-      let at = placement(resolution, layout, shndx, site, in_file)?
+      let at = row_placement(resolution, layout, shndx, owner, address_row, position_row, shndx_row, site, in_file, template)?
       if at == null { continue }
       if unit.name == "<linker>" and symbol.kind == abi.STT_FUNC {
         var in_plt = false
