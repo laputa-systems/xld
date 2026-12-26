@@ -88,6 +88,7 @@ dynamic-gate	coordinator	static-gate,pack-archives-dynamic,shared-library,pack-m
 performance	coordinator	static-gate	accepted	+src/,+tests/,+docs/	.work/tools/xsht test tests/io/timing_test.xsh
 perf-emit-phases	coordinator	performance	accepted	+src/,+tests/,+docs/	.work/tools/xsht test tests/emit tests/io/timing_test.xsh
 perf-substrate-adopt	coordinator	perf-emit-phases	pending	+src/,+tests/,+docs/	.work/tools/xsht test tests/elf/fields_test.xsh
+perf-columnar	coordinator	perf-emit-phases	pending	+src/,+tests/,+docs/	.work/tools/xsht test tests/elf/columns_test.xsh
 crabc-static	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
 crabc-dynamic	coordinator	dynamic-gate,crabc-static	blocked	+src/,+tests/,+docs/	make score
 buildlib	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
