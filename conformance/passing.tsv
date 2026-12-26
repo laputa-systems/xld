@@ -497,10 +497,12 @@ donor/range-extension-thunk	aarch64	native
 donor/range-extension-thunk	x86_64	native
 donor/range-extension-thunk-section-offset	aarch64	native
 donor/range-extension-thunk-section-offset	x86_64	native
+donor/range-extension-thunk-symtab	aarch64	native
 donor/range-extension-thunk2	aarch64	native
 donor/range-extension-thunk2	x86_64	native
 donor/range-extension-thunk4	aarch64	native
 donor/range-extension-thunk4	x86_64	native
+donor/range-extension-thunk5	aarch64	native
 donor/relacount	aarch64	native
 donor/relacount	x86_64	native
 donor/relative-vtables	aarch64	native
