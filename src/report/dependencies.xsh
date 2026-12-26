@@ -83,20 +83,16 @@ pure library_reference_target(resolution: plan.Resolution, key: Str, own: Int, l
   match resolution.sites.get(key) {
     Ok(site) => {
       let unit = resolution.objects[site.object]
-      if unit.name == LINKER {
-        if let target = import_target(key, libraries, resolution.objects) { return target }
-        return null
-      }
-      return target_display(resolution, site)
+      if unit.name != LINKER { return target_display(resolution, site) }
     }
-    Err(_) => {
-      let binding = versioning.resolve_import(key, libraries, resolution.objects)
-      if let index = binding.library {
-        if index != own and index >= 0 and index < libraries.len() { return paths.label(libraries[index].path) }
-      }
-      null
-    }
+    Err(_) => ()
   }
+  if libraries.is_empty() { return null }
+  let binding = versioning.resolve_import(key, libraries, resolution.objects)
+  if let index = binding.library {
+    if index != own and index >= 0 and index < libraries.len() { return paths.label(libraries[index].path) }
+  }
+  null
 }
 
 ## The lines of `--print-dependencies`: the comment header, then one line per input section and referenced definition
