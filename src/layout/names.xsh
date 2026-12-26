@@ -5,7 +5,7 @@ use src.contracts.request
 use src.layout.initfini
 use src.layout.placement
 
-const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss", ".sdata", ".sbss", ".srodata"]
+const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss", ".sdata", ".sbss", ".srodata", ".gcc_except_table"]
 
 ## The output section name of an input section. merged keeps the name of a section the merge pass built for a
 ## SHF_MERGE group, as the donor keeps every merge section's name.

@@ -11,8 +11,11 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.request
 use src.emit.compressed
+use src.emit.digest
 use src.emit.pack
 use src.emit.strtab
+use src.linker.buildid
+use src.linker.packagemeta
 
 const HEADER_SIZE = 64
 const SECTION_HEADER_SIZE = 64
@@ -108,7 +111,7 @@ pure survey(objects: List[object.Object]) -> Result[Survey, failure.LinkError] {
 # Whether the output makes its own sections for the input section instead of copying it.
 pure regenerated(unit: object.Object, index: Int) -> Result[Bool, failure.LinkError] {
   let section = unit.sections[index]
-  if index == 0 or section.kind in [abi.SHT_NULL, abi.SHT_SYMTAB, abi.SHT_SYMTAB_SHNDX, abi.SHT_RELA, abi.SHT_CREL, abi.SHT_GROUP, SHT_LLVM_ADDRSIG] { return Ok(true) }
+  if index == 0 or section.kind in [abi.SHT_NULL, abi.SHT_SYMTAB, abi.SHT_SYMTAB_SHNDX, abi.SHT_RELA, abi.SHT_GROUP, SHT_LLVM_ADDRSIG] { return Ok(true) }
   if section.kind == abi.SHT_STRTAB {
     if section.name in [".strtab", ".shstrtab"] { return Ok(true) }
     return Err(failure.unsupported(f"{unit.name}: string table {section.name}"))
@@ -174,13 +177,13 @@ pure shifted(unit: object.Object, symbol: object.Symbol, offset: Int) -> Result[
 }
 
 # A local symbol that stays, or null when its section is not in the output.
-pure local_entry(unit: object.Object, spots: List[Spot], symbol: object.Symbol) -> Result[Entry?, failure.LinkError] {
+pure local_entry(unit: object.Object, spots: List[Spot], symbol: object.Symbol, shift: Int) -> Result[Entry?, failure.LinkError] {
   let info = abi.STB_LOCAL * 16 + symbol.kind
   match symbol.place {
     object.InSection(section) => {
       let spot = spots[section]
       if spot.out < 0 { return Ok(null) }
-      Ok(Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size))
+      Ok(Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: shift + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size))
     }
     object.Absolute => Ok(Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size))
     object.Undefined => Ok(Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_UNDEF, value: 0, size: 0))
@@ -190,11 +193,11 @@ pure local_entry(unit: object.Object, spots: List[Spot], symbol: object.Symbol) 
 }
 
 # The local symbols. Output symbol 0 is null and 1..N are the section symbols, so the first local symbol is N + 1.
-pure local_symbols(objects: List[object.Object], placed: Placed) -> Result[Locals, failure.LinkError] {
+pure local_symbols(objects: List[object.Object], placed: Placed, lead: Int) -> Result[Locals, failure.LinkError] {
   var entries: List[Entry] = []
   var index: List[List[Int]] = []
   var shift: List[List[Int]] = []
-  let base = 1 + placed.outs.len()
+  let base = 1 + lead + placed.outs.len()
   for owner, unit in objects {
     var map = [-1 for _ in unit.symbols]
     var adjust = [0 for _ in unit.symbols]
@@ -206,7 +209,7 @@ pure local_symbols(objects: List[object.Object], placed: Placed) -> Result[Local
           object.InSection(section) => {
             let spot = placed.spots[owner][section]
             if spot.out >= 0 {
-              map[number] = spot.out + 1
+              map[number] = lead + spot.out + 1
               adjust[number] = spot.offset
             }
           }
@@ -214,7 +217,7 @@ pure local_symbols(objects: List[object.Object], placed: Placed) -> Result[Local
         }
         continue
       }
-      let entry = local_entry(unit, placed.spots[owner], symbol)?
+      let entry = local_entry(unit, placed.spots[owner], symbol, lead)?
       if entry != null {
         map[number] = base + entries.len()
         entries += [entry]
@@ -231,7 +234,7 @@ pure definition_state(symbol: object.Symbol) -> Int {
 }
 
 # The global a symbol reference or definition adds to: what it makes the name, with its section and value in the output.
-pure incoming(unit: object.Object, spots: List[Spot], symbol: object.Symbol) -> Result[Global, failure.LinkError] {
+pure incoming(unit: object.Object, spots: List[Spot], symbol: object.Symbol, shift: Int) -> Result[Global, failure.LinkError] {
   let empty = Global(name: symbol.name, bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility, state: UNDEFINED, shndx: abi.SHN_UNDEF, value: 0, size: 0, all_weak: symbol.bind == abi.STB_WEAK, owner: unit.name)
   match symbol.place {
     object.Undefined => Ok(empty)
@@ -241,7 +244,7 @@ pure incoming(unit: object.Object, spots: List[Spot], symbol: object.Symbol) -> 
       let spot = spots[section]
       # A definition in a section the output drops is a reference to the definition that was kept.
       if spot.out < 0 { return Ok(empty) }
-      Ok({...empty, state: definition_state(symbol), shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size})
+      Ok({...empty, state: definition_state(symbol), shndx: shift + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size})
     }
     else => Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} placed by a pass"))
   }
@@ -268,13 +271,13 @@ pure merged(known: Global, wanted: Global) -> Result[Global, failure.LinkError] 
   Ok({...known, kind: if known.kind == 0 { wanted.kind } else { known.kind }, visibility: visibility, all_weak: weak})
 }
 
-pure global_symbols(objects: List[object.Object], placed: Placed, first: Int) -> Result[Globals, failure.LinkError] {
+pure global_symbols(objects: List[object.Object], placed: Placed, first: Int, shift: Int) -> Result[Globals, failure.LinkError] {
   var entries: List[Global] = []
   var index: Map[Int] = {}
   for owner, unit in objects {
     for number in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[number]
-      let wanted = incoming(unit, placed.spots[owner], symbol)?
+      let wanted = incoming(unit, placed.spots[owner], symbol, shift)?
       let at = index.get(symbol.name) ?? -1
       if at < 0 {
         index[symbol.name] = entries.len()
@@ -290,6 +293,21 @@ pure global_symbols(objects: List[object.Object], placed: Placed, first: Int) ->
 pure global_entry(item: Global) -> Entry {
   let bind = if item.state == UNDEFINED and !item.all_weak { abi.STB_GLOBAL } else { item.bind }
   Entry(name: item.name, info: bind * 16 + item.kind, other: item.visibility, shndx: item.shndx, value: item.value, size: item.size)
+}
+
+pure synthetic(section: object.Section) -> Final {
+  Final(name: section.name, kind: section.kind, flags: section.flags, align: section.align, link: 0, info: 0, entry_size: 0, size: section.size, data: section.data)
+}
+
+# The file offset of the first synthetic section with the wanted name.
+pure prefix_offset(sections: List[Final], want: Str) -> Int {
+  var cursor = HEADER_SIZE
+  for section in sections {
+    let start = aligned(cursor, section.align)
+    if section.name == want { return start }
+    if section.kind != abi.SHT_NOBITS { cursor = start + section.data.len() }
+  }
+  -1
 }
 
 pure encode_symbol(entry: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
@@ -385,15 +403,21 @@ pure write(machine: request.Machine, sections: List[Final], limits: request.Limi
   Ok(bytes.concat([file_header] + parts))
 }
 
-## Combines objects that are all for machine into the bytes of one relocatable object. The same objects give the same bytes.
-export pure combine(objects: List[object.Object], machine: request.Machine, limits: request.Limits, compression: request.DebugCompression = request.DebugPlain) -> Result[Bytes, failure.LinkError] {
+## Combines objects that are all for machine into the bytes of one relocatable object, with the build-id and package
+## metadata notes the options ask for. The same objects give the same bytes; only `uuid` reads random.
+export pure combine(objects: List[object.Object], machine: request.Machine, limits: request.Limits, compression: request.DebugCompression = request.DebugPlain, build_id: request.BuildId = request.NoId, package_metadata: Bytes? = null, random: Bytes = b"") -> Result[Bytes, failure.LinkError] {
   let found = survey(objects)?
   let placed = place_sections(objects, found, machine, limits)?
-  let locals = local_symbols(objects, placed)?
-  let globals = global_symbols(objects, placed, 1 + placed.outs.len() + locals.entries.len())?
+  # The synthetic notes lead the file: the build id first, then the package metadata.
+  var prefix: List[Final] = []
+  for section in buildid.part(build_id).sections { prefix += [synthetic(section)] }
+  for section in packagemeta.part(package_metadata).sections { prefix += [synthetic(section)] }
+  let shift = prefix.len()
+  let locals = local_symbols(objects, placed, shift)?
+  let globals = global_symbols(objects, placed, 1 + shift + placed.outs.len() + locals.entries.len(), shift)?
   let count = placed.outs.len()
 
-  # Content sections are 1..count, then the relocation sections, the groups, .symtab and .strtab.
+  # Content sections are shift+1..shift+count, then the relocation sections, the groups, .symtab and .strtab.
   var relocations: List[Bytes?] = []
   var relocation_index = [0 for _ in placed.outs]
   var relocated = 0
@@ -402,7 +426,7 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     relocations += [data]
     if data != null {
       relocated += 1
-      relocation_index[number] = count + relocated
+      relocation_index[number] = shift + count + relocated
     }
   }
   var groups: List[Kept] = []
@@ -412,16 +436,17 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     for member in item.group.members {
       let spot = placed.spots[item.object][member]
       if spot.out < 0 { continue }
-      members += [spot.out + 1]
+      members += [shift + spot.out + 1]
       if relocation_index[spot.out] != 0 { members += [relocation_index[spot.out]] }
     }
     if members.is_empty() { continue }
     groups += [item]
     group_members += [members]
   }
-  let symtab_index = count + relocated + groups.len() + 1
+  let symtab_index = shift + count + relocated + groups.len() + 1
 
   var sections: List[Final] = []
+  sections += prefix
   for number, out in placed.outs {
     let data = content(objects, out, placed.pieces[number])?
     var flags = out.flags
@@ -443,7 +468,7 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     let data = relocations[number]
     if data == null { continue }
     let flags = SHF_INFO_LINK + (if out.flags.word_and(abi.SHF_GROUP) != 0 { abi.SHF_GROUP } else { 0 })
-    sections += [Final(name: f".rela{out.name}", kind: abi.SHT_RELA, flags: flags, align: 8, link: symtab_index, info: number + 1, entry_size: RELA_SIZE, size: data.len(), data: data)]
+    sections += [Final(name: f".rela{out.name}", kind: abi.SHT_RELA, flags: flags, align: 8, link: symtab_index, info: shift + number + 1, entry_size: RELA_SIZE, size: data.len(), data: data)]
   }
   for number, item in groups {
     let signature = symbol_of(objects, locals, globals, item.object, objects[item.object].sections[item.section].info)?
@@ -454,8 +479,11 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
   }
 
   var entries = [Entry(name: "", info: 0, other: 0, shndx: abi.SHN_UNDEF, value: 0, size: 0)]
-  for number, out in placed.outs {
+  for number in range(shift) {
     entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, other: 0, shndx: number + 1, value: 0, size: 0)]
+  }
+  for number, out in placed.outs {
+    entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, other: 0, shndx: shift + number + 1, value: 0, size: 0)]
   }
   entries += locals.entries
   let first_global = entries.len()
@@ -467,5 +495,14 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
   let symtab = bytes.concat(table)
   sections += [Final(name: ".symtab", kind: abi.SHT_SYMTAB, flags: 0, align: 8, link: symtab_index + 1, info: first_global, entry_size: SYMBOL_SIZE, size: symtab.len(), data: symtab)]
   sections += [Final(name: ".strtab", kind: abi.SHT_STRTAB, flags: 0, align: 1, link: 0, info: 0, entry_size: 0, size: strings.data.len(), data: strings.data)]
-  write(machine, sections, limits)
+  let image = write(machine, sections, limits)?
+  if build_id == request.NoId { return Ok(image) }
+  match build_id {
+    request.Hex(_) => Ok(image)
+    else => {
+      let start = prefix_offset(prefix, buildid.SECTION)
+      if start < 0 { return Err(failure.LinkError.Limit(limit: "build_id", message: "the build ID note was not laid out")) }
+      digest.place(image, start + buildid.HEADER_SIZE, digest.note_bytes(build_id, image, random)?)
+    }
+  }
 }

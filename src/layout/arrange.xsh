@@ -80,8 +80,8 @@ pure linker_table(unit: object.Object, section: object.Section) -> Bool {
 
 pure admitted(unit: object.Object, section: object.Section, prepared: placement.Prepared) -> Result[Bool, failure.LinkError] {
   if placement.discarded(prepared, section.name) { return Ok(false) }
-  if section.kind == SHT_LLVM_ADDRSIG { return Ok(false) }
-  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>" and section.name != ".relr.dyn") or section.kind == abi.SHT_SYMTAB or section.kind == abi.SHT_SYMTAB_SHNDX or section.kind == abi.SHT_GROUP or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or ((section.kind == abi.SHT_RELA or section.kind == abi.SHT_CREL) and !linker_table(unit, section)) { return Ok(false) }
+  if section.kind == SHT_LLVM_ADDRSIG or section.kind == abi.SHT_AARCH64_ATTRIBUTES { return Ok(false) }
+  if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>" and section.name != ".relr.dyn") or section.kind == abi.SHT_SYMTAB or section.kind == abi.SHT_SYMTAB_SHNDX or section.kind == abi.SHT_GROUP or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
   if section.flags.word_and(abi.SHF_EXCLUDE) != 0 or section.name in DROPPED_NAMES { return Ok(false) }
   # An identifier from an earlier link is not this output's.
   if section.name == buildid.SECTION and unit.name != "<linker>" { return Ok(false) }
@@ -119,6 +119,8 @@ pure sort_key(chunk: plan.Chunk, pie: Bool, bind_now: Bool) -> Int {
     base = relro.leading(chunk.name)
   } else if pie and section_rank == 2 and !is_tls(chunk.flags) {
     base = section_rank * 16 + 2 + relro.order_with_plt(chunk.name, bind_now)
+  } else if pie and section_rank == 3 and !is_tls(chunk.flags) and relro.covers_with_plt(chunk.name, bind_now) {
+    base = 42
   }
   base * 16 + tie
 }
@@ -211,8 +213,9 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let policy = segs.policy(machine, options)?
   let page = policy.page
   let pie = relro.position_independent(kind)
+  let ordered = pie or kind == request.Exec
   let base = placement.base_address(prepared, kind, page)?
-  var chunks = gather(resolution.objects, pie, bind_now, prepared, prepared.section_order.is_empty(), policy.binary, sort_debug)?
+  var chunks = gather(resolution.objects, ordered, bind_now, prepared, prepared.section_order.is_empty(), policy.binary, sort_debug)?
   if chunks.len() + 4 > abi.MOST_OUTPUT_SECTIONS {
     return Err(failure.unsupported(f"too many output sections: {chunks.len() + 4}"))
   }
@@ -241,8 +244,9 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let has_property = chunks |> any { |chunk| chunk.name == property.SECTION }
   let has_dynamic = chunks |> any { |chunk| chunk.name == ".dynamic" }
   let has_interp = chunks |> any { |chunk| chunk.name == ".interp" }
-  let relro_enabled = pie and !policy.omagic and !policy.nmagic
-  let has_relro = relro_enabled and (chunks |> any { |chunk| rank(chunk.kind, chunk.flags) == 2 and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags) })
+  let has_openbsd = chunks |> any { |chunk| chunk.name == ".openbsd.randomdata" }
+  let relro_enabled = ordered and policy.relro and !policy.omagic and !policy.nmagic
+  let has_relro = relro_enabled and (chunks |> any { |chunk| (rank(chunk.kind, chunk.flags) == 2 or rank(chunk.kind, chunk.flags) == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags) })
   let phdr = pie or has_dynamic
   let header_flags = segs.header_flags(policy)
   var load_count = if policy.binary { 0 } else { 1 }
@@ -257,7 +261,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       }
     }
   }
-  let dynamic_segments = (if phdr { 1 } else { 0 }) + (if has_interp { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 })
+  let dynamic_segments = (if phdr { 1 } else { 0 }) + (if has_interp { 1 } else { 0 }) + (if has_dynamic { 1 } else { 0 }) + (if has_relro { 1 } else { 0 }) + (if has_openbsd { 1 } else { 0 })
   let extra = (if table.is_empty() { 1 } else { 2 }) + (if first_thread_local >= 0 { 1 } else { 0 }) + dynamic_segments
   let segment_count = if policy.binary { 0 } else { load_count + extra + notes.segments(chunks, segs.note_flags(policy)).len() + (if has_property { 1 } else { 0 }) + policy.spare_program_headers }
   let headers = if policy.binary { 0 } else { HEADER_SIZE + PROGRAM_HEADER_SIZE * segment_count }
@@ -269,6 +273,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   var previous_flags: Int? = if policy.binary { null } else { header_flags }
   var relro_start: Int? = null
   var relro_offset = 0
+  var relro_file_end = 0
   var relro_end: Int? = null
   for index in range(chunks.len()) {
     let chunk = chunks[index]
@@ -294,11 +299,19 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       previous_flags = chunk_flags
       new_segment = true
     }
-    let in_relro = relro_enabled and own_rank == 2 and in_region(chunk, bind_now)
+    let in_relro = relro_enabled and (own_rank == 2 or own_rank == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags)
     if relro_start != null and relro_end == null and !in_relro {
       # The first section after the region starts on a new page, so the pages of the region can be protected alone.
       let end = align_up(address, page)
-      if own_rank != 3 { offset += end - address }
+      if own_rank != 3 {
+        if policy.binary or new_segment {
+          offset += end - address
+        } else {
+          # Zero-filled sections in the region take memory but no file bytes, so the file offset follows the segment.
+          let last = segments[segments.len() - 1]
+          offset = last.offset + end - last.address
+        }
+      }
       address = end
       relro_end = end
     }
@@ -328,6 +341,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     chunks[index].offset = offset
     for piece in chunk.pieces { addresses[piece.object][piece.section] = start + piece.offset }
     if own_rank != 3 and !beyond { offset += chunk.size }
+    if in_relro and !beyond and chunk.kind != abi.SHT_NOBITS { relro_file_end = offset }
     if offset > limits.output_bytes { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes")) }
     if !policy.binary {
       let last = segments.len() - 1
@@ -357,7 +371,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       segments = [segments[0], interp] + segments[1..]
     }
     if !dynamic.is_empty() {
-      segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: abi.PF_R + abi.PF_W, offset: dynamic[0].offset, address: dynamic[0].address, file_size: dynamic[0].size, memory_size: dynamic[0].size, align: 8)]
+      segments += [plan.Segment(kind: abi.PT_DYNAMIC, flags: segs.flags(dynamic[0], policy), offset: dynamic[0].offset, address: dynamic[0].address, file_size: dynamic[0].size, memory_size: dynamic[0].size, align: 8)]
     }
     if first_thread_local >= 0 { segments += [template_segment(chunks)] }
     segments += notes.segments(chunks, segs.note_flags(policy))
@@ -371,7 +385,12 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
     }
     if relro_start != null and relro_end != null {
       let memory_size = relro_end - relro_start
-      segments += [plan.Segment(kind: abi.PT_GNU_RELRO, flags: abi.PF_R, offset: relro_offset, address: relro_start, file_size: offset - relro_offset, memory_size: memory_size, align: 1)]
+      let file_size = if relro_file_end > relro_offset { relro_file_end - relro_offset } else { 0 }
+      segments += [plan.Segment(kind: abi.PT_GNU_RELRO, flags: abi.PF_R, offset: relro_offset, address: relro_start, file_size: file_size, memory_size: memory_size, align: 1)]
+    }
+    if has_openbsd {
+      let found = chunks |> where .name == ".openbsd.randomdata"
+      segments += [plan.Segment(kind: abi.PT_OPENBSD_RANDOMIZE, flags: abi.PF_R + abi.PF_W, offset: found[0].offset, address: found[0].address, file_size: found[0].size, memory_size: found[0].size, align: found[0].align)]
     }
     segments += [segs.stack(policy)]
     segments += segs.spares(policy)

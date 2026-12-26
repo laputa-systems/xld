@@ -5,12 +5,14 @@
 use src.contracts.failure
 use src.contracts.request
 use src.elf.fields
+use src.elf.gnu_note
 use src.elf.names
 
 ## One dynamic symbol. version is "" for an unversioned symbol. A versioned definition is the default version (`foo@@V`,
 ## default_version) unless its hidden bit is set (`foo@V`, hidden). For an undefined symbol, version is the version it
 ## requires. align and writable describe the section that holds a defined symbol (an absolute symbol has align 1 and is
-## not writable); a copy relocation needs both. Undefined symbols have align 1 and are not writable.
+## not writable), and readonly says the symbol's address is in a PT_LOAD or PT_GNU_RELRO segment without PF_W; a copy
+## relocation needs all three. Undefined symbols have align 1, are not writable and are not readonly.
 export type Symbol = {
   name: Str,
   version: Str,
@@ -25,6 +27,7 @@ export type Symbol = {
   undefined: Bool,
   align: Int,
   writable: Bool,
+  readonly: Bool = false,
 }
 
 ## A shared library. soname is the DT_SONAME entry, or null when there is none. needed lists DT_NEEDED in order.
@@ -37,9 +40,12 @@ export type Library = {
   audit: Str = "",
   machine: request.Machine,
   symbols: List[Symbol],
+  properties: List[gnu_note.Entry] = [],
 }
 
 type Header = {name: Int, kind: Int, flags: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
+
+type Phdr = {kind: Int, flags: Int, vaddr: Int, memory_size: Int}
 
 const HEADER_SIZE = 64
 const SECTION_HEADER_SIZE = 64
@@ -54,12 +60,17 @@ const ET_DYN = 3
 const SHT_NULL = 0
 const SHT_STRTAB = 3
 const SHT_DYNAMIC = 6
+const SHT_NOTE = 7
 const SHT_NOBITS = 8
 const SHT_DYNSYM = 11
 const SHT_GNU_VERDEF = 1879048189
 const SHT_GNU_VERNEED = 1879048190
 const SHT_GNU_VERSYM = 1879048191
 const SHF_WRITE = 1
+const PF_W = 2
+const PT_LOAD = 1
+const PT_GNU_RELRO = 1685382482
+const PROGRAM_HEADER_SIZE = 56
 const SHN_UNDEF = 0
 const SHN_LORESERVE = 65280
 const SHN_ABS = 65521
@@ -219,6 +230,31 @@ pure is_compatibility_alias(raw: Int, undefined: Bool) -> Bool {
   raw == VERSYM_HIDDEN + VER_NDX_GLOBAL and !undefined
 }
 
+# The program headers of a shared library, for deciding whether an address is read-only.
+pure program_headers(name: Str, data: Bytes) -> Result[List[Phdr], failure.LinkError] {
+  let offset = fields.u64(name, data, 32)?
+  let entry_size = fields.u16(name, data, 54)?
+  let count = fields.u16(name, data, 56)?
+  if count == 0 { return Ok([]) }
+  if entry_size != PROGRAM_HEADER_SIZE { return Err(failure.malformed(name, "program header size is not 56")) }
+  let table = slice_of(name, data, offset, count * PROGRAM_HEADER_SIZE, "the program header table")?
+  var found: List[Phdr] = []
+  for index in range(count) {
+    let at = index * PROGRAM_HEADER_SIZE
+    found += [Phdr(kind: fields.u32(name, table, at)?, flags: fields.u32(name, table, at + 4)?, vaddr: fields.u64(name, table, at + 16)?, memory_size: fields.u64(name, table, at + 40)?)]
+  }
+  Ok(found)
+}
+
+pure in_readonly(phdrs: List[Phdr], value: Int) -> Bool {
+  for header in phdrs {
+    if header.kind != PT_LOAD and header.kind != PT_GNU_RELRO { continue }
+    if header.flags.word_and(PF_W) != 0 { continue }
+    if header.vaddr <= value and value - header.vaddr < header.memory_size { return true }
+  }
+  false
+}
+
 ## Parses one shared library. name is only used in messages. Nothing in data is trusted.
 export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Library, failure.LinkError] {
   let machine = machine_of(name, data)?
@@ -229,6 +265,14 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
   let table = slice_of(name, data, table_offset, count * SECTION_HEADER_SIZE, "the section header table")?
   let headers = [header_at(name, table, index * SECTION_HEADER_SIZE)? for index in range(count)]
   if headers[0].kind != SHT_NULL { return Err(failure.malformed(name, "section 0 is not the null section")) }
+  let phdrs = program_headers(name, data)?
+
+  var properties: List[gnu_note.Entry] = []
+  for index, header in headers {
+    if index == 0 or header.kind != SHT_NOTE { continue }
+    let note = contents(name, data, headers, index, "a note section")?
+    properties += gnu_note.entries(note)
+  }
 
   var needed: List[Str] = []
   var soname: Str? = null
@@ -246,7 +290,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
   }
 
   let dynsym = find_kind(name, headers, SHT_DYNSYM, "dynamic symbol table")?
-  if dynsym == null { return Ok(Library(name: name, soname: soname, needed: needed, audit: audit, machine: machine, symbols: [])) }
+  if dynsym == null { return Ok(Library(name: name, soname: soname, needed: needed, audit: audit, machine: machine, symbols: [], properties: properties)) }
   let symtab = headers[dynsym]
   if symtab.size % SYMBOL_SIZE != 0 { return Err(failure.malformed(name, "dynamic symbol table size is not a multiple of 24")) }
   let total = symtab.size / SYMBOL_SIZE
@@ -280,11 +324,13 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
     let undefined = shndx == SHN_UNDEF
     var align = 1
     var writable = false
+    var readonly = false
     if !undefined and shndx != SHN_ABS {
       if shndx >= SHN_LORESERVE or shndx >= count { return Err(failure.malformed(name, f"dynamic symbol {index} names section {shndx}")) }
       let home = headers[shndx]
       align = if home.align == 0 { 1 } else { home.align }
       writable = home.flags.word_and(SHF_WRITE) != 0
+      readonly = in_readonly(phdrs, fields.u64(name, symbol_data, at + 8)?)
     }
     let raw = if versym.is_empty() { VER_NDX_GLOBAL } else { fields.u16(name, versym, index * 2)? }
     if is_compatibility_alias(raw, undefined) { continue }
@@ -312,7 +358,8 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
       undefined: undefined,
       align: align,
       writable: writable,
+      readonly: readonly,
     )]
   }
-  Ok(Library(name: name, soname: soname, needed: needed, audit: audit, machine: machine, symbols: symbols))
+  Ok(Library(name: name, soname: soname, needed: needed, audit: audit, machine: machine, symbols: symbols, properties: properties))
 }

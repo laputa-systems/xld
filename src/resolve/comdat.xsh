@@ -49,7 +49,7 @@ pure drop(unit: object.Object, dropped: List[Bool]) -> object.Object {
   var gone: List[Bool] = []
   var sections: List[object.Section] = []
   for index, section in unit.sections {
-    let follows = (section.kind == abi.SHT_RELA or section.kind == abi.SHT_CREL) and section.info < dropped.len() and dropped[section.info]
+    let follows = section.kind == abi.SHT_RELA and section.info < dropped.len() and dropped[section.info]
     gone += [dropped[index] or follows or section.kind == abi.SHT_GROUP]
     sections += [if gone[index] { discarded_section(section) } else { section }]
   }
