@@ -262,21 +262,19 @@ pure load_segments(chunks: List[plan.Chunk], headers: Int, base: Int, policy: se
       memory_size: first.size, align: load_segment_align(first, policy),
     )
     let delta = first.address - start_offset
-    var previous_nobits = first.kind == abi.SHT_NOBITS
     while at < items.len() {
       let next = items[at]
       if next.flags != first.flags { break }
       if next.kind == abi.SHT_NOBITS {
         let align = if next.align < 1 { 1 } else { next.align }
         if delta % align != 0 { break }
-      } else if previous_nobits or next.address - next.offset != delta {
+      } else if next.address - next.offset != delta {
         break
       }
       let span = next.address + next.size - segment.address
       if span > segment.memory_size { segment.memory_size = span }
       if next.kind != abi.SHT_NOBITS { segment.file_size = span }
       if next.align > segment.align { segment.align = next.align }
-      previous_nobits = next.kind == abi.SHT_NOBITS
       at += 1
     }
     found += [segment]

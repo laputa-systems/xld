@@ -453,6 +453,18 @@ test relro_zero_filled_sections_extend_the_segment_without_file_bytes {
   assert relro.file_size < relro.memory_size
 }
 
+test a_writable_section_after_zero_filled_relro_shares_the_same_load {
+  let sections = [section(".rodata", abi.SHT_PROGBITS, READONLY, 1, 16), section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".copyrel.rel.ro", abi.SHT_NOBITS, DATA, 16, 128), section(".data", abi.SHT_PROGBITS, DATA, 8, 24), section(".bss", abi.SHT_NOBITS, DATA, 8, 64)]
+  let layout = laid_out(sections, request.Amd64, segments.Options(), request.Exec)
+  let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+  let data = chunk(layout, ".data")
+  let bss = chunk(layout, ".bss")
+  let carried = [segment for segment in loads(layout) if segment.address <= relro.address and relro.address + relro.memory_size <= segment.address + segment.memory_size]
+  assert carried.len() == 1
+  assert data.address >= carried[0].address and data.address + data.size <= carried[0].address + carried[0].memory_size
+  assert bss.address >= carried[0].address and bss.address + bss.size <= carried[0].address + carried[0].memory_size
+}
+
 test file_sections_after_a_zero_filled_relro_section_keep_their_address_mapping {
   let sections = [section(".rodata", abi.SHT_PROGBITS, READONLY, 1, 16), section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".copyrel.rel.ro", abi.SHT_NOBITS, DATA, 16, 128), section(".data", abi.SHT_PROGBITS, DATA, 8, 24), section(".bss", abi.SHT_NOBITS, DATA, 8, 64)]
   for kind in [request.StaticPie, request.Exec] {
