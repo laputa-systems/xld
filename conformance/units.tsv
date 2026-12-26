@@ -58,8 +58,8 @@ pack-thunks	strong	thunks-plan,dynamic-pie,thunks	pending	+src/,+tests/	sh dev/c
 pack-amd64-dynamic-reloc	strong	pack-dynamic	pending	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 pack-amd64-dynamic-layout	strong	pack-dynamic	pending	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 pack-amd64-tls-large	strong	pack-tls	pending	+src/,+tests/	sh dev/cases.sh @pack-tls
-pack-amd64-exception	cheap	pack-gc	landed	+src/,+tests/	sh dev/cases.sh @pack-gc
-pack-gc	cheap	gc,dynamic-pie	landed	+src/,+tests/	sh dev/cases.sh @pack-gc
+pack-amd64-exception	cheap	pack-gc	accepted	+src/,+tests/	sh dev/cases.sh @pack-gc
+pack-gc	cheap	gc,dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-debug-sections	strong	debug,dynamic-pie,compressed-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-debug-sections
 pack-separate-debug	cheap	debug,dynamic-pie,separate-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-separate-debug
 pack-icf	strong	gc,eh-frame,dynamic-pie,icf	accepted	+src/,+tests/	sh dev/cases.sh @pack-icf
@@ -73,8 +73,8 @@ pack-hardening	strong	shared-library,segment-options,gnu-property	accepted	+src/
 pack-scripts	strong	script-parser,shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-scripts
 pack-exports	strong	shared-library,version-script-parser,version-assign	accepted	+src/,+tests/	sh dev/cases.sh @pack-exports
 pack-files	cheap	dynamic-pie,response-files,map	accepted	+src/,+tests/	sh dev/cases.sh @pack-files
-pack-tls	strong	shared-library,script-inputs	landed	+src/,+tests/	sh dev/cases.sh @pack-tls
-pack-tls-amd64	strong	pack-tls	landed	+src/,+tests/	sh dev/cases.sh @pack-tls
+pack-tls	strong	shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-tls
+pack-tls-amd64	strong	pack-tls	accepted	+src/,+tests/	sh dev/cases.sh @pack-tls
 pack-needed	cheap	shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-needed
 pack-amd64-pie-copyrel	strong	pack-weak,pack-archives-dynamic,pack-exports	accepted	+src/,+tests/	sh dev/cases.sh @pack-weak @pack-archives-dynamic @pack-exports
 pack-amd64-misc	strong	pack-icf,pack-hardening,pack-emit-relocs	accepted	+src/,+tests/	sh dev/cases.sh @pack-icf @pack-hardening @pack-emit-relocs

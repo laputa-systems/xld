@@ -34,6 +34,7 @@ donor/arch-x86_64-icf-personality	x86_64	native
 donor/arch-x86_64-init-array	x86_64	native
 donor/arch-x86_64-init-array-readonly	x86_64	native
 donor/arch-x86_64-isa-level	x86_64	native
+donor/arch-x86_64-large-bss	x86_64	native
 donor/arch-x86_64-mergeable-records	x86_64	native
 donor/arch-x86_64-mergeable-strings	x86_64	native
 donor/arch-x86_64-note-property	x86_64	native
@@ -44,7 +45,10 @@ donor/arch-x86_64-plt	x86_64	native
 donor/arch-x86_64-reloc-overflow	x86_64	native
 donor/arch-x86_64-section-alignment	x86_64	native
 donor/arch-x86_64-section-name	x86_64	native
+donor/arch-x86_64-tls-gd-mcmodel-large	x86_64	native
+donor/arch-x86_64-tls-gd-to-ie	x86_64	native
 donor/arch-x86_64-tls-large-tbss	x86_64	native
+donor/arch-x86_64-tls-ld-mcmodel-large	x86_64	native
 donor/arch-x86_64-tls-module-base	x86_64	native
 donor/arch-x86_64-tlsdesc	x86_64	native
 donor/arch-x86_64-unique	x86_64	native
@@ -234,6 +238,7 @@ donor/entry	x86_64	native
 donor/error-execstack	aarch64	native
 donor/error-execstack	x86_64	native
 donor/exception	aarch64	native
+donor/exception	x86_64	native
 donor/exception-multiple-ehframe	aarch64	native
 donor/exception-multiple-ehframe	x86_64	native
 donor/exclude-libs	aarch64	native
