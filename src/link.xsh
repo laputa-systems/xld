@@ -26,6 +26,7 @@ use src.io.report
 use src.io.repro
 use src.io.rooting
 use src.io.scripts
+use src.io.timing
 use src.io.version_files
 use src.layout.arrange
 use src.layout.placement
@@ -164,8 +165,9 @@ proc read_retained(path: Str) -> Result[Retained, failure.LinkError] {
   }
 }
 
-proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -> Result[Built, failure.LinkError] {
+proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], clock: timing.Clock? = null) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
+  let observed = if clock != null { clock } else { timing.start() }
   let sort_debug = match env.get("MOLD_DEBUG") {
     Ok(value) => !value.is_empty(),
     Err(_) => false,
@@ -180,6 +182,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   let loaded = inputs.load_all(wanted)?
   repro_files += loaded.captures
   let version_sources = version_files.read(wanted, loaded.versions)?
+  timing.mark(observed, "load")
   let sources = loaded.sources
   if sources.is_empty() and loaded.libraries.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
@@ -211,6 +214,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   } else {
     machine_for(effective, objects)?
   }
+  timing.mark(observed, "select")
   var trace_lines: List[Str] = []
   if effective.trace { trace_lines += report_trace.file_lines(sources, loaded.libraries)? }
   if !effective.trace_symbols.is_empty() {
@@ -248,7 +252,9 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     }
     let prepared = placement.prepare(placement.settings_of(effective))?
     let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
+    timing.mark(observed, "prepass")
     let image = relocatable.combine(with_parts, machine, effective.limits, effective.compress_debug_sections, build_id: effective.build_id, package_metadata: effective.package_metadata, random: random, merge_sections: effective.relocatable_merge_sections, prepared: prepared)?
+    timing.mark(observed, "emit")
     return Ok(Built(image: image, removed: [], groups: [], warnings: relocatable_warnings, trace_lines: trace_lines, repro_files: repro_files))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
@@ -282,6 +288,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     objects = scanned.objects
     debug_units = debug_inputs.read_units(scanned.files)?
   }
+  timing.mark(observed, "prepass")
   var removed: List[Str] = []
   var marked: Map[Bool]? = null
   if effective.gc_sections {
@@ -296,6 +303,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     removed = collected.removed
     marked = collected.marked
   }
+  timing.mark(observed, "gc")
   var groups: List[icf.Group] = []
   if effective.icf != request.IcfOff {
     var applied: versioning.Applied? = null
@@ -307,6 +315,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     objects = folded.objects
     groups = folded.groups
   }
+  timing.mark(observed, "icf")
   let merged = merge.merge(objects, merge.COMMENT_VERSION, sort_debug)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
   let properties = property.construct(framed.objects, machine, effective, [input.library for input in loaded.libraries])
@@ -324,6 +333,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   objects = initfini.convert_legacy(objects)?
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null, effective.start_stop)
+  timing.mark(observed, "merge")
   let object_sites = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?.sites
   let import_index = versioning.import_index(loaded.libraries, objects)
   let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, marked, import_index)
@@ -380,6 +390,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
       warnings += applied.warnings
     }
   }
+  timing.mark(observed, "resolve")
   let dynamic_slots = got.slots(objects, machine, dynamic_output, got.relaxes_tlsld(machine, effective.output_kind, effective.relax))
   let plt_bti = machine is request.Arm64 and property.arm64_bti(properties.entries)
   var plt_endbr: Map[Bool] = {}
@@ -391,7 +402,9 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   }
   let linker_object = assemble.linker_object(objects, object_sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt, marked, import_index)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
+  timing.mark(observed, "dynamic")
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
+  timing.mark(observed, "resolve2")
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
   if !required.errors.is_empty() { return Err(failure.LinkError.Report(lines: required.errors)) }
@@ -444,6 +457,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   }
   var layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings, sort_debug)?
   layout = {...layout, plt_bti: plt_bti, plt_pac: effective.z_pac_plt, plt_endbr: plt_endbr}
+  timing.mark(observed, "layout")
   if segs.has_rwx(layout.segments) {
     let warn_rwx = effective.warn_rwx_segments ?? true
     let message = f"{effective.output} has a LOAD segment with RWX permissions"
@@ -522,11 +536,15 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   let dependency_file_lines = if effective.dependency_file != null { report_dependencies.dependency_file(effective.output, loaded.opened) } else { [] }
   if debug_path != null {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules, gdb_index_bytes)?
+    timing.mark(observed, "emit")
+    timing.mark(observed, "stamp")
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines, repro_files: repro_files))
   }
   var built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, binary: effective.oformat_binary)?
   if effective.z_rewrite_endbr { built = endbr.rewrite(resolution, layout, machine, effective, built)? }
+  timing.mark(observed, "emit")
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
+  timing.mark(observed, "stamp")
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines, repro_files: repro_files))
 }
 
@@ -555,8 +573,9 @@ pure resolve_pre(wanted: request.Request, cwd: Path) -> request.Request {
 
 proc link_here(wanted: request.Request, command_line: List[Str], captured: List[repro.Capture]) -> Result[Unit, failure.LinkError] {
   let chroot = wanted.chroot ?? ""
+  let clock = timing.start()
   let mode = if wanted.output_kind == request.Relocatable { 0o644 } else { 0o755 }
-  let built = build_report(wanted, captured)?
+  let built = build_report(wanted, captured, clock)?
   if wanted.repro {
     repro.write_archive(wanted.output, chroot, command_line, built.repro_files)?
   }
@@ -585,6 +604,7 @@ proc link_here(wanted: request.Request, command_line: List[Str], captured: List[
     let target = wanted.map
     report.publish_text(target, built.map_lines.join("\n"), option: "--print-map")?
   }
+  timing.mark(clock, "publish")
   Ok(())
 }
 
