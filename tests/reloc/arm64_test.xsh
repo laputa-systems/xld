@@ -187,3 +187,25 @@ test relative_vtable_relocations_use_four_byte_fields {
   assert patched(314, [0, 0, 0, 0], PLACE + 100, 0) == "64000000"
   assert patched(315, [0, 0, 0, 0], PLACE + 8, -4) == "04000000"
 }
+
+
+test every_thread_local_kind_references_the_thread_pointer {
+  # Every kind in THREAD_OFFSETS takes the thread-pointer offset, including the 128-bit local-exec load after the
+  # TLSDESC range; a range fast path must not fall through to Address.
+  for kind in [544, 545, 546, 547, 548, 549, 550, 551, 553, 555, 557, 559, 571, 1030] {
+    assert arm64.reference(kind) is relocation.TpOffset, f"{kind}"
+  }
+  for kind in [541, 542] {
+    assert arm64.reference(kind) is relocation.TpSlot, f"{kind}"
+  }
+  assert arm64.reference(1029) is relocation.DtpOffset
+  for kind in [309, 311, 312, 315] {
+    assert arm64.reference(kind) is relocation.Slot, f"{kind}"
+  }
+  for kind in [562, 563, 564] {
+    assert arm64.reference(kind) is relocation.Descriptor, f"{kind}"
+  }
+  for kind in [257, 275, 277, 282, 283, 314] {
+    assert arm64.reference(kind) is relocation.Address, f"{kind}"
+  }
+}

@@ -223,7 +223,7 @@ export pure call_through_plt(kind: Int) -> Bool {
 ## What S means for a relocation: the slot, for the three that go through the global offset table; the thread-pointer
 ## slot or offset for thread-local storage.
 export pure reference(kind: Int) -> relocation.Reference {
-  if kind < R_AARCH64_GOT_LD_PREL19 or (kind > R_AARCH64_GOTPCREL32 and kind < R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21) or (kind > R_AARCH64_TLSDESC_CALL and kind != R_AARCH64_TLS_DTPREL64 and kind != R_AARCH64_TLS_TPREL64) {
+  if kind < R_AARCH64_GOT_LD_PREL19 or (kind > R_AARCH64_GOTPCREL32 and kind < R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21) {
     return relocation.Address
   }
   if kind in SLOT_TYPES { return relocation.Slot }
