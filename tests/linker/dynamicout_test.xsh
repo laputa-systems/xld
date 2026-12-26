@@ -129,6 +129,15 @@ test a_pc_relative_reference_to_an_absolute_symbol_is_refused_when_position_inde
   }
   let allowed = dynamicout.parts([defining, referring], base_object(machine), sites, machine, exec_request(), [], {})?
   assert allowed.len() > 0
+  let weak = object.Object(
+    name: "c.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
+    symbols: [object.Symbol(name: "_DYNAMIC", value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0)]],
+  )
+  let linked = dynamicout.parts([weak], base_object(machine), {}, machine, pie_request(), [], {})?
+  assert linked.len() > 0
 }
 
 test a_narrow_absolute_relocation_is_refused {
