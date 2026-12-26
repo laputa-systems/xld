@@ -425,3 +425,17 @@ x86_64 fixture, `cbfcff179` pair, two rounds:
 Output bytes (6,393,936) and SHA-256 `e710c9c1…` are identical; the wall rounds differ in host
 load and are not comparable. Cumulative against the pinned release baseline: execution bytes
 46.82 -> 10.03 GB (-78.6%), allocation count 113.9 -> 49.5 M (-56.5%).
+
+### PC bias cache (`hill/perf-substrate-adopt` at `8fa6292`)
+
+Inlining the PC bias as an `or`-chain in `rewrite()` measured worse than the helper it replaced
+(`rewrite` exclusive went 511 -> 671 MB), so `pc_bias()` is restored and looked up once per
+relocation kind in a per-call map. x86_64 fixture, `cbfcff179` pair, two rounds:
+
+| variant | execution bytes | allocation count | execution peak | merge (round 1 / 2) | wall (load) |
+| --- | --- | --- | --- | --- | --- |
+| `d27afc0` | 10.027 GB | 49.53 M | 342.06 MB | 7.26 / 7.12 s | 36.1 / 34.5 s (load 4.2-3.9) |
+| `8fa6292` | 9.869 GB (-1.6%) | 48.87 M (-1.3%) | 342.06 MB | 6.72 / 6.56 s | 34.3 / 32.7 s (load 3.0-2.9) |
+
+Output bytes and SHA-256 `e710c9c1…` are identical. Cumulative against the pinned release
+baseline: execution bytes 46.82 -> 9.87 GB (-78.9%), allocation count 113.9 -> 48.87 M (-57.1%).
