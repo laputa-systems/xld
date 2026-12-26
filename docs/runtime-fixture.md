@@ -60,6 +60,17 @@ lists every extracted object with size, SHA-256 and provenance; `dev/runtime-fix
 unpacks each `.o` member of the link closure's rlibs and native archives. `run.sh` verifies the
 prepared objects against the manifest before entering the lab.
 
+### x86_64 target
+
+`TARGET=x86_64 sh dev/runtime-fixture/prepare.sh` builds the same runtime crate closure for
+`x86_64-unknown-linux-musl` from the pinned image's precompiled x86_64 std (`+aes,+sha,+crt-static`;
+the x86_64 toolchain has `crtbegin.o`/`crtend.o` under `self-contained/`). Its manifest is
+`dev/runtime-fixture/inputs.x86_64.tsv` (1218 objects, 35,143,112 bytes), and its objects live in
+`.work/tmp/runtime-fixture/objects-x86_64`. `TARGET=x86_64 sh dev/runtime-fixture/run.sh` links
+with `-m elf_x86_64` and `/opt/sysroot/x86_64` and passes the target to `compare.xsh`. The x86_64
+closure was built and measured on the native amd64 threadripper lab host; the macOS arm64 host only
+builds and runs the aarch64 target.
+
 ## Link
 
 `sh dev/runtime-fixture/run.sh` runs in the isolated netless `xld-lab` container for the host
@@ -156,4 +167,8 @@ No XSH repository file was modified.
   includes the interpreter's memory floor, so xld's RSS includes the xsh host process.
 - A single feasibility sample is recorded, not the campaign's paired >=7 runs; host Docker
   contention can affect wall time. CPU time and RSS are less sensitive than wall time.
-- The fixture targets the host aarch64 lab; x86_64 is not yet parameterized.
+- Paired native x86_64 runs on the threadripper lab (lab research report LAB-9, 2026-12-25) gave
+  xld 415-419 MB peak RSS and 43.3-51.1 s user time against mold 40.6-41.7 MB, output 384 bytes
+  larger; the same substrate attribution is recorded there (68.2 GB allocated for 36.7 MB input on
+  aarch64; `is_dead`/`got_relaxation`/`section_address` dominate execution bytes; the XSH
+  preparation floor is 209-218 MB cold, 113.8 MB warm).
