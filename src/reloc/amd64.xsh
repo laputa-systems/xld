@@ -22,8 +22,11 @@ const R_X86_64_GOT64 = 27
 const R_X86_64_GOTPCREL64 = 28
 const R_X86_64_GOTPC64 = 29
 const R_X86_64_PLTOFF64 = 31
+const R_X86_64_SIZE32 = 32
+const R_X86_64_SIZE64 = 33
 const R_X86_64_GOTPCRELX = 41
 const R_X86_64_REX_GOTPCRELX = 42
+const R_X86_64_CODE_4_GOTPCRELX = 43
 const R_X86_64_GOTPC32_TLSDESC = 34
 const R_X86_64_TLSDESC_CALL = 35
 ## The dynamic relocation that fills a thread-local descriptor.
@@ -39,13 +42,13 @@ export const R_X86_64_DTPMOD64 = 16
 const R_X86_64_GOTTPOFF = 22
 const R_X86_64_TPOFF32 = 23
 
-const SLOT_RELATIVE = [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX, R_X86_64_GOTPCREL64]
+const SLOT_RELATIVE = [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX, R_X86_64_CODE_4_GOTPCRELX, R_X86_64_GOTPCREL64]
 
 ## The size in bytes of the field a relocation patches, or null for a relocation that is not implemented.
 export pure width(kind: Int) -> Int? {
   if kind == R_X86_64_NONE or kind == R_X86_64_TLSDESC_CALL { return 0 }
-  if kind in [R_X86_64_64, R_X86_64_PC64, R_X86_64_GOT64, R_X86_64_GOTOFF64, R_X86_64_GOTPCREL64, R_X86_64_GOTPC64, R_X86_64_PLTOFF64, R_X86_64_DTPMOD64, R_X86_64_DTPOFF64, R_X86_64_TPOFF64] { return 8 }
-  if kind in [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX, R_X86_64_GOTPC32, R_X86_64_TLSGD, R_X86_64_TLSLD, R_X86_64_DTPOFF32, R_X86_64_TPOFF32, R_X86_64_GOTTPOFF, R_X86_64_GOTPC32_TLSDESC] { return 4 }
+  if kind in [R_X86_64_64, R_X86_64_PC64, R_X86_64_GOT64, R_X86_64_GOTOFF64, R_X86_64_GOTPCREL64, R_X86_64_GOTPC64, R_X86_64_PLTOFF64, R_X86_64_SIZE64, R_X86_64_DTPMOD64, R_X86_64_DTPOFF64, R_X86_64_TPOFF64] { return 8 }
+  if kind in [R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX, R_X86_64_CODE_4_GOTPCRELX, R_X86_64_GOTPC32, R_X86_64_SIZE32, R_X86_64_TLSGD, R_X86_64_TLSLD, R_X86_64_DTPOFF32, R_X86_64_TPOFF32, R_X86_64_GOTTPOFF, R_X86_64_GOTPC32_TLSDESC] { return 4 }
   if kind == R_X86_64_16 or kind == R_X86_64_PC16 { return 2 }
   if kind == R_X86_64_8 or kind == R_X86_64_PC8 { return 1 }
   if kind == R_X86_64_PC32 or kind == R_X86_64_PLT32 or kind == R_X86_64_32 or kind == R_X86_64_32S { return 4 }
@@ -77,6 +80,9 @@ export pure name(kind: Int) -> Str {
   if kind == R_X86_64_GOTPC64 { return "R_X86_64_GOTPC64" }
   if kind == R_X86_64_GOTPCRELX { return "R_X86_64_GOTPCRELX" }
   if kind == R_X86_64_REX_GOTPCRELX { return "R_X86_64_REX_GOTPCRELX" }
+  if kind == R_X86_64_CODE_4_GOTPCRELX { return "R_X86_64_CODE_4_GOTPCRELX" }
+  if kind == R_X86_64_SIZE32 { return "R_X86_64_SIZE32" }
+  if kind == R_X86_64_SIZE64 { return "R_X86_64_SIZE64" }
   if kind == R_X86_64_GOTPC32_TLSDESC { return "R_X86_64_GOTPC32_TLSDESC" }
   if kind == R_X86_64_TLSDESC_CALL { return "R_X86_64_TLSDESC_CALL" }
   if kind == R_X86_64_TLSDESC { return "R_X86_64_TLSDESC" }
@@ -102,6 +108,7 @@ export pure reference(kind: Int) -> relocation.Reference {
   if kind == R_X86_64_GOTTPOFF { return relocation.TpSlot }
   if kind in [R_X86_64_TPOFF32, R_X86_64_TPOFF64] { return relocation.TpOffset }
   if kind in [R_X86_64_DTPOFF32, R_X86_64_DTPOFF64] { return relocation.DtpOffset }
+  if kind in [R_X86_64_SIZE32, R_X86_64_SIZE64] { return relocation.SymbolSize }
   relocation.Address
 }
 
@@ -130,7 +137,7 @@ export pure relax_got_prefix(kind: Int, context: Bytes) -> Bytes? {
     if first == 255 and second == 37 { return b"\x40\xe9" }
     return null
   }
-  if kind == R_X86_64_REX_GOTPCRELX {
+  if kind == R_X86_64_REX_GOTPCRELX or kind == R_X86_64_CODE_4_GOTPCRELX {
     let rex = context.byte_at(0) ?? -1
     if (rex == 72 or rex == 76) and first == 139 and second.word_and(199) == 5 {
       match bytes.from_ints([rex, 141, second]) {
@@ -151,7 +158,8 @@ export pure relax_got_prefix_len(kind: Int) -> Int {
 export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> Result[Bytes, relocation.EncodeError] {
   let absolute = operands.symbol + operands.addend
   if kind == R_X86_64_NONE { return Ok(before) }
-  if kind in [R_X86_64_64, R_X86_64_GOT64, R_X86_64_GOTOFF64, R_X86_64_PLTOFF64, R_X86_64_DTPMOD64, R_X86_64_TPOFF64, R_X86_64_DTPOFF64] { return signed(absolute, 8) }
+  if kind in [R_X86_64_64, R_X86_64_GOT64, R_X86_64_GOTOFF64, R_X86_64_PLTOFF64, R_X86_64_SIZE64, R_X86_64_DTPMOD64, R_X86_64_TPOFF64, R_X86_64_DTPOFF64] { return signed(absolute, 8) }
+  if kind == R_X86_64_SIZE32 { return unsigned(absolute, 4) }
   if kind == R_X86_64_TPOFF32 or kind == R_X86_64_DTPOFF32 { return signed(absolute, 4) }
   if kind == R_X86_64_32 { return unsigned(absolute, 4) }
   if kind == R_X86_64_32S { return signed(absolute, 4) }

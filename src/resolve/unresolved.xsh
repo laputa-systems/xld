@@ -182,6 +182,8 @@ export pure discarded_comdat(objects: List[object.Object], sites: Map[plan.Site]
   for unit in objects {
     for section_index, entries in unit.relocations {
       if entries.is_empty() { continue }
+      let section = unit.sections[section_index]
+      if section.flags.word_and(abi.SHF_ALLOC) == 0 and section.name.starts_with(".debug_") { continue }
       for entry in entries {
         let index = entry.symbol
         if index == 0 or index < unit.first_global or index >= unit.symbols.len() { continue }

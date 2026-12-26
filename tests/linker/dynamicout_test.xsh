@@ -14,6 +14,7 @@ const SHF_EXECINSTR = 4
 const R_X86_64_PC32 = 2
 const R_X86_64_PLT32 = 4
 const R_X86_64_32S = 11
+const R_X86_64_GOTOFF64 = 25
 const R_AARCH64_TLSDESC_CALL = 569
 
 pure section(name: Str, kind: Int, flags: Int, size: Int, data: Bytes) -> object.Section {
@@ -93,6 +94,67 @@ test a_pc_relative_reference_to_imported_data_creates_a_copy_relocation_in_a_pie
   let copies = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".copyrel"]
   assert copies.len() == 1
   assert part_holding(built, ".rela.dyn") != null
+}
+
+test a_got_off_reference_to_imported_data_creates_a_copy_relocation_in_a_pie {
+  let machine = request.Amd64
+  let object = call_object(machine, R_X86_64_GOTOFF64, "value", 1)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), libc_like(machine, "value", 1), {})?
+  let copies = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".copyrel"]
+  assert copies.len() == 1
+}
+
+test a_got_off_reference_to_imported_function_creates_a_canonical_plt_in_a_pie {
+  let machine = request.Amd64
+  let object = call_object(machine, R_X86_64_GOTOFF64, "fn", 2)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), libc_like(machine, "fn", 2), {})?
+  assert part_holding(built, ".copyrel") == null
+  let plts = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".plt"]
+  assert plts.len() == 1
+  assert "fn" in [symbol.name for symbol in plts[0].symbols]
+}
+
+test a_got_off_reference_to_a_preemptible_shared_definition_is_refused {
+  let machine = request.Amd64
+  let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
+  let data = section(".data", abi.SHT_PROGBITS, SHF_ALLOC + 1, 4, b"\0\0\0\0")
+  let unit = object.Object(
+    name: "a.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code, data],
+    symbols: [
+      object.Symbol(name: "foo", value: 0, size: 4, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.InSection(2)),
+      object.Symbol(name: "get", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1)),
+    ],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_GOTOFF64, symbol: 0, addend: 0)], []],
+  )
+  var sites: Map[plan.Site] = {}
+  sites["foo"] = plan.Site(object: 0, symbol: 0)
+  let shared = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Shared)
+  match dynamicout.parts([unit], base_object(machine), sites, machine, shared, [], {}) {
+    Err(error) => assert "preemptible symbol `foo'" in error.message, error.message
+    Ok(_) => assert false, "accepted"
+  }
+}
+
+test a_dynamic_undefined_weak_reference_that_needs_a_copy_relocation_is_refused {
+  let machine = request.Amd64
+  let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
+  let unit = object.Object(
+    name: "b.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
+    symbols: [
+      object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1)),
+      object.Symbol(name: "foo", value: 0, size: 0, bind: abi.STB_WEAK, kind: 1, visibility: 0, place: object.Undefined),
+    ],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_32S, symbol: 1, addend: 0)]],
+  )
+  let wanted = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Exec, z_dynamic_undefined_weak: true)
+  match dynamicout.parts([unit], base_object(machine), {}, machine, wanted, [], {}) {
+    Err(error) => assert "cannot create a copy relocation for foo" in error.message, error.message
+    Ok(_) => assert false, "accepted"
+  }
 }
 
 test a_pc_relative_reference_to_an_imported_function_creates_a_canonical_plt_in_a_pie {

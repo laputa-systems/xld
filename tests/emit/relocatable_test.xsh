@@ -126,6 +126,22 @@ test resolves_names_across_objects {
   assert defined.bind == abi.STB_GLOBAL
 }
 
+test an_absolute_section_symbol_keeps_its_value_and_addend {
+  let one = unit("a.o", [null_section(), section(".data", abi.SHT_PROGBITS, 3, 8, b"\0".repeat(8)?)], [
+    nothing(),
+    symbol("", abi.STB_LOCAL, abi.STT_SECTION, 34, 0, object.Absolute),
+    symbol("ptr", abi.STB_GLOBAL, 1, 0, 8, object.InSection(1)),
+  ], 2, [[], [object.Relocation(offset: 0, kind: 1, symbol: 1, addend: 8)]], [])
+  let out = combined([one])?
+  let data = find(out, ".data")
+  let relocation = out.relocations[data][0]
+  let target = out.symbols[relocation.symbol]
+  assert target.kind == abi.STT_SECTION
+  assert target.place == object.Absolute
+  assert target.value == 34
+  assert relocation.addend == 8
+}
+
 test an_absolute_symbol_above_2_63_round_trips {
   let base = first()
   let marker = symbol("max", abi.STB_GLOBAL, 0, -1, 0, object.Absolute)

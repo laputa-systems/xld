@@ -62,4 +62,25 @@ test got_load_relaxation_rewrites_the_instruction_before_the_field {
   assert amd64.relax_got_prefix(42, b"\x48\x8b\x04") == null
   assert amd64.relax_got_prefix_len(41) == 2
   assert amd64.relax_got_prefix_len(42) == 3
+  assert amd64.relax_got_prefix(43, b"\x48\x8b\x05")?.hex() == "488d05"
+  assert amd64.relax_got_prefix(43, b"\x4c\x8b\x3d")?.hex() == "4c8d3d"
+  assert amd64.relax_got_prefix(43, b"\x48\x8b\x04") == null
+  assert amd64.relax_got_prefix_len(43) == 3
+}
+
+test size_relocations_use_the_symbol_size_and_width {
+  assert amd64.width(32) == 4
+  assert amd64.width(33) == 8
+  assert amd64.width(43) == 4
+  assert amd64.reference(32) is relocation.SymbolSize
+  assert amd64.reference(33) is relocation.SymbolSize
+  assert amd64.reference(43) is relocation.Slot
+  match amd64.encode(32, b"\0\0\0\0", relocation.Operands(symbol: 26, addend: 0, place: 0)) {
+    Ok(field) => assert field.hex() == "1a000000", field.hex()
+    Err(error) => assert false, error.message
+  }
+  match amd64.encode(33, b"\0\0\0\0\0\0\0\0", relocation.Operands(symbol: 61, addend: 0, place: 0)) {
+    Ok(field) => assert field.hex() == "3d00000000000000", field.hex()
+    Err(error) => assert false, error.message
+  }
 }
