@@ -397,3 +397,10 @@ unlanded until `tools.toml` pins a release containing `cbfcff179`; the XSH capta
 widening the scalar plan to admit `match`-returning and early-return bodies, which would remove
 the same per-call frame cost inside the remaining helpers (`amd64.encode`, `arrange.address_of`,
 `arrange.admitted`).
+
+On aarch64 with the `cbfcff179` arm64-linux pair in the mac lab (xld `6c9b4a0` unmodified vs
+`64387ea`, two rounds, `XSH_PREPARED_CACHE=off`): execution bytes 14.987 -> 10.430 GB (-30.4%),
+allocation count 72.53 -> 51.78 M (-28.6%), execution peak 448.85 -> 384.65 MB (-14.3%), output
+SHA-256 `f6adabb3…` and 6,823,728 bytes unchanged. Unmodified rounds were 41.7 and 41.4 s wall;
+the branch rounds were 58.9 s (a contended round whose every phase CPU count doubled) and 36.6 s
+(relocate 12.51 / 13.41 -> 8.82 s, merge 10.42 / 9.60 -> 9.04 s, select 7.78 / 8.28 -> 8.27 s).
