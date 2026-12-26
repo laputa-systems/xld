@@ -227,7 +227,8 @@ pure amd64_changes(section: object.Section, entries: List[object.Relocation], un
         let through_table = paired_offset and (call.kind == AMD64_GOTPCREL or call.kind == AMD64_GOTPCRELX)
         let call_shape = if direct { has(section.data, entry.offset + 4, [102, 102, 72, 232]) } else { through_table and has(section.data, entry.offset + 4, [102, 72, 255, 21]) }
         let standard_start = entry.offset - 4
-        if (direct or through_table) and call_shape and has(section.data, standard_start, [102, 72, 141, 61]) {
+        let standard_fits = standard_start >= 0 and standard_start + 16 <= section.data.len()
+        if standard_fits and (direct or through_table) and call_shape and has(section.data, standard_start, [102, 72, 141, 61]) {
           let contents = if mode == MODE_LOCAL { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192, 0, 0, 0, 0]) } else { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5, 0, 0, 0, 0]) }
           updated[first] = {...entry, kind: AMD64_NONE}
           if mode == MODE_LOCAL {
@@ -240,8 +241,9 @@ pure amd64_changes(section: object.Section, entries: List[object.Relocation], un
           continue
         }
         let large_start = entry.offset - 3
+        let large_fits = large_start >= 0 and large_start + 22 <= section.data.len()
         let large_paired = call.offset == entry.offset + 6 and call.kind == AMD64_PLTOFF64
-        if large_paired and has(section.data, large_start, [72, 141, 61]) and has(section.data, entry.offset + 4, [72, 184]) {
+        if large_fits and large_paired and has(section.data, large_start, [72, 141, 61]) and has(section.data, entry.offset + 4, [72, 184]) {
           let contents = if mode == MODE_LOCAL { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192, 0, 0, 0, 0, 102, 15, 31, 68, 0, 0]) } else { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5, 0, 0, 0, 0, 102, 15, 31, 68, 0, 0]) }
           updated[first] = {...entry, kind: AMD64_NONE}
           if mode == MODE_LOCAL {
