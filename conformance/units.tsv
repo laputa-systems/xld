@@ -55,10 +55,10 @@ pack-map	cheap	dynamic-pie,map	accepted	+src/,+tests/	sh dev/cases.sh @pack-map
 pack-relr	strong	shared-library,relr	accepted	+src/,+tests/	sh dev/cases.sh @pack-relr
 pack-emit-relocs	strong	dynamic-pie,relocatable,emit-relocs	accepted	+src/,+tests/	sh dev/cases.sh @pack-emit-relocs
 pack-thunks	strong	thunks-plan,dynamic-pie,thunks	accepted	+src/,+tests/	sh dev/cases.sh @pack-thunks
-pack-amd64-dynamic-reloc	strong	pack-dynamic	landed	+src/,+tests/	sh dev/cases.sh @pack-dynamic
-pack-amd64-dynamic-layout	strong	pack-dynamic	landed	+src/,+tests/	sh dev/cases.sh @pack-dynamic
+pack-amd64-dynamic-reloc	strong	pack-dynamic	accepted	+src/,+tests/	sh dev/cases.sh @pack-dynamic
+pack-amd64-dynamic-layout	strong	pack-dynamic	accepted	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 pack-amd64-tls-large	strong	pack-tls	accepted	+src/,+tests/	sh dev/cases.sh @pack-tls
-pack-amd64-apx-relax	strong	pack-amd64-dynamic-reloc	landed	+src/,+tests/	sh dev/cases.sh @pack-dynamic
+pack-amd64-apx-relax	strong	pack-amd64-dynamic-reloc	accepted	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 pack-amd64-exception	cheap	pack-gc	accepted	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-gc	cheap	gc,dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-debug-sections	strong	debug,dynamic-pie,compressed-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-debug-sections
@@ -82,7 +82,7 @@ pack-amd64-misc	strong	pack-icf,pack-hardening,pack-emit-relocs	accepted	+src/,+
 pack-relocatable	strong	relocatable,dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh @pack-relocatable
 pack-diagnostics	cheap	demangle,shared-library,symbol-options	accepted	+src/,+tests/	sh dev/cases.sh @pack-diagnostics
 pack-version-scripts	strong	version-script-parser,shared-library,version-assign	accepted	+src/,+tests/	sh dev/cases.sh @pack-version-scripts
-pack-dynamic	strong	shared-library	landed	+src/,+tests/	sh dev/cases.sh @pack-dynamic
+pack-dynamic	strong	shared-library	accepted	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 static-gate	coordinator	pack-static,pack-archives,merge-strings,eh-frame,build-id,response-files,defsym	pending	+src/,+tests/,+docs/	sh dev/cases.sh @pack-static
 dynamic-gate	coordinator	static-gate,pack-archives-dynamic,shared-library,pack-map,pack-relr,pack-emit-relocs,pack-thunks,pack-gc,pack-debug-sections,pack-separate-debug,pack-icf,pack-weak,pack-gdb-index,pack-strip,pack-copyrel-plt,pack-symbol-versions,pack-section-order,pack-hardening,pack-scripts,pack-exports,pack-files,pack-tls,pack-needed,pack-relocatable,pack-diagnostics,pack-version-scripts,pack-dynamic	pending	+src/,+tests/,+docs/	make score
 performance	coordinator	static-gate	pending	+src/,+tests/,+docs/	make score
