@@ -715,6 +715,10 @@ Every counted case passes natively on both processors.
 
 Measure against mold and lld on the workloads of `docs/qualification.md`, fix what profiling shows, and repeat the gates after each change.
 
+## perf-emit-phases
+
+Split `XLD_TIMING`'s `emit` mark into `relocate`, `pack` and `emit`: `relocate` after every chunk's piece bytes (including `--emit-relocs` preparation) are computed, `pack` after chunk contents, compression, gaps and program headers are packed into runs at their offsets, and `emit` after the symbol table, section header table, file header and trailing bytes are serialized. `image.image` composes the three with identical bytes. `dev/perf-report.xsh` lists the new marks.
+
 ## crabc-static
 
 Qualify the crabc static sysroot the owner names. Blocked: no artifact is pinned.
