@@ -7,6 +7,7 @@ use src.contracts.request
 use src.debug.dwarf
 use src.debug.index as debug_index
 use src.debug.inputs as debug_inputs
+use src.dynamic.versions as vtable
 use src.emit.digest
 use src.emit.image
 use src.emit.relocatable
@@ -356,7 +357,26 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   let entry = if absent_entry { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
-  let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
+  var import_names: Map[Str] = {}
+  if dynamic_output {
+    for unit in objects {
+      for index in range(unit.first_global, unit.symbols.len()) {
+        let symbol = unit.symbols[index]
+        if !(symbol.place is contract.Undefined) { continue }
+        let key = version_names.symbol_key(symbol)
+        if key not in imports or key in import_names { continue }
+        let target = versioning.resolve_import(version_names.raw(symbol), kept_libraries, objects)
+        if target.library != null {
+          let shown = match target.binding {
+            vtable.Needed(_, version, _) => f"{target.name}@{version}"
+            else => target.name
+          }
+          import_names[key] = shown
+        }
+      }
+    }
+  }
+  let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader, import_names: import_names)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll or effective.oformat_binary, rules, effective.oformat_binary)? } else { [] }
   let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }

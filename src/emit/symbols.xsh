@@ -22,9 +22,10 @@ export type Rules = {
   discard_locals: Bool = true,
   retained: List[Str]? = null,
   headers: Bool = true,
+  import_names: Map[Str] = {},
 }
 
-type Entry = {name: Str, info: Int, shndx: Int, value: Int, size: Int}
+type Entry = {name: Str, info: Int, shndx: Int, value: Int, size: Int, other: Int = 0}
 
 type Placement = {shndx: Int, value: Int}
 
@@ -82,13 +83,17 @@ pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[Lis
   }
 }
 
-pure entry(symbol: object.Symbol, bind: Int, at: Placement) -> Entry {
-  Entry(name: symnames.base(symbol.name), info: bind * 16 + symbol.kind, shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { symbol.size })
+pure entry(symbol: object.Symbol, bind: Int, at: Placement, other: Int = 0) -> Entry {
+  Entry(name: symnames.base(symbol.name), info: bind * 16 + symbol.kind, shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { symbol.size }, other: other)
+}
+
+pure undefined_entry(symbol: object.Symbol, name: Str, bind: Int) -> Entry {
+  Entry(name: name, info: bind * 16 + symbol.kind, shndx: abi.SHN_UNDEF, value: 0, size: 0)
 }
 
 pure encode(item: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
   Ok(bytes.concat([
-    pack.field(strtab.offset(strings, item.name), 4)?, pack.field(item.info, 1)?, pack.field(0, 1)?, pack.field(item.shndx, 2)?,
+    pack.field(strtab.offset(strings, item.name), 4)?, pack.field(item.info, 1)?, pack.field(item.other, 1)?, pack.field(item.shndx, 2)?,
     pack.word(item.value), pack.field(item.size, 8)?,
   ]))
 }
@@ -147,6 +152,37 @@ pure mergeable(resolution: plan.Resolution, unit: object.Object, symbol: object.
   }
 }
 
+const LINKER = "<linker>"
+
+# Whether the symbol is the global stand-in for a PLT entry in the linker's own object. Those resolve calls in the
+# objects, but the donor writes the imported symbol as undefined in .symtab.
+pure plt_stub(resolution: plan.Resolution, owner: Int, symbol: object.Symbol) -> Bool {
+  let unit = resolution.objects[owner]
+  if unit.name != LINKER or symbol.kind != abi.STT_FUNC or symbol.visibility != 0 { return false }
+  match symbol.place {
+    object.InSection(section) => section < unit.sections.len() and unit.sections[section].name == ".plt"
+    else => false
+  }
+}
+
+pure stub_site(resolution: plan.Resolution, site: plan.Site) -> Bool {
+  if site.object < 0 or site.object >= resolution.objects.len() { return false }
+  let unit = resolution.objects[site.object]
+  if site.symbol < 0 or site.symbol >= unit.symbols.len() { return false }
+  plt_stub(resolution, site.object, unit.symbols[site.symbol])
+}
+
+# The st_other byte of a defined symbol's entry: input symbols keep their visibility, as the donor copies it, while
+# linker-synthesized symbols are written with default visibility.
+pure symbol_other(resolution: plan.Resolution, owner: Int, symbol: object.Symbol) -> Int {
+  if resolution.objects[owner].name == LINKER { return 0 }
+  match symbol.place {
+    object.InSection(_) => symbol.visibility
+    object.InObject(_, _) => symbol.visibility
+    else => 0
+  }
+}
+
 # Collects the local and global symbol entries of every object under the rules. Section and discarded-symbol locals are
 # left out; a .L name is kept only when rules.discard_locals is false and it is in an ordinary section. An undefined
 # symbol that nothing defines is written once with its binding, and a weak one gets its index for --emit-relocs.
@@ -176,17 +212,34 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         let at = placement(resolution, layout, shndx, plan.Site(object: owner, symbol: index), in_file)?
         if at != null {
           local_position[owner][index] = locals.len()
-          locals += [entry(symbol, abi.STB_LOCAL, at)]
+          locals += [entry(symbol, abi.STB_LOCAL, at, symbol_other(resolution, owner, symbol))]
+        }
+        continue
+      }
+      if plt_stub(resolution, owner, symbol) {
+        let name = symnames.symbol_key(symbol)
+        if filter and symbol.name not in kept { continue }
+        if name not in undefined_seen {
+          undefined_seen[name] = true
+          if symbol.bind == abi.STB_WEAK { weak_position[name] = globals.len() }
+          let shown = rules.import_names.get(name) ?? symnames.base(symbol.name)
+          globals += [undefined_entry(symbol, shown, symbol.bind)]
         }
         continue
       }
       if symbol.place is object.Undefined {
         let name = symnames.symbol_key(symbol)
         if filter and symbol.name not in kept { continue }
-        if name not in resolution.sites and name not in undefined_seen {
+        var defined = false
+        match resolution.sites.get(name) {
+          Ok(site) => { if !stub_site(resolution, site) { defined = true } }
+          Err(_) => ()
+        }
+        if !defined and name not in undefined_seen {
           undefined_seen[name] = true
           if symbol.bind == abi.STB_WEAK { weak_position[name] = globals.len() }
-          globals += [entry(symbol, symbol.bind, Placement(shndx: abi.SHN_UNDEF, value: 0))]
+          let shown = rules.import_names.get(name) ?? symnames.base(symbol.name)
+          globals += [undefined_entry(symbol, shown, symbol.bind)]
         }
         continue
       }
@@ -198,10 +251,10 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       if at == null { continue }
       if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL or symbol.name in resolution.localized {
         local_position[owner][index] = locals.len()
-        locals += [entry(symbol, abi.STB_LOCAL, at)]
+        locals += [entry(symbol, abi.STB_LOCAL, at, symbol_other(resolution, owner, symbol))]
       } else {
         global_position[owner][index] = globals.len()
-        globals += [entry(symbol, symbol.bind, at)]
+        globals += [entry(symbol, symbol.bind, at, symbol_other(resolution, owner, symbol))]
       }
     }
   }
