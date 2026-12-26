@@ -13,6 +13,7 @@ const GOTPC32 = 26
 const GOTPCREL64 = 28
 const GOTPCRELX = 41
 const REX_GOTPCRELX = 42
+const CODE_4_GOTPCRELX = 43
 const PC32 = 2
 
 pure section(name: Str) -> object.Section {
@@ -66,6 +67,11 @@ test local_symbol_and_global_of_the_same_name_do_not_share_a_slot {
   assert part.symbols[1].bind == abi.STB_WEAK
   assert part.symbols[1].place is object.Undefined
   assert part.symbols[2].place is object.InObject(_, _)
+}
+
+test code_4_got_load_still_reserves_a_slot {
+  let unit = unit("a.o", [null_symbol(), symbol("g", abi.STB_GLOBAL, object.Undefined)], 1, [reloc(0, CODE_4_GOTPCRELX, 1)])
+  assert (got.slots([unit], request.Amd64).get("g:g") ?? -1) == 0
 }
 
 test no_slot_reference_means_no_table {
@@ -131,6 +137,7 @@ test processors_say_what_s_stands_for {
   assert amd64.reference(GOTPCREL) is relocation.Slot
   assert amd64.reference(GOTPCRELX) is relocation.Slot
   assert amd64.reference(REX_GOTPCRELX) is relocation.Slot
+  assert amd64.reference(CODE_4_GOTPCRELX) is relocation.Slot
   assert amd64.reference(GOTPCREL64) is relocation.Slot
   assert amd64.reference(GOTPC32) is relocation.GotBase
   assert amd64.reference(GOTOFF64) is relocation.GotOffset
