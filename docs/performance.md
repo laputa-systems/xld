@@ -404,3 +404,24 @@ allocation count 72.53 -> 51.78 M (-28.6%), execution peak 448.85 -> 384.65 MB (
 SHA-256 `f6adabb3…` and 6,823,728 bytes unchanged. Unmodified rounds were 41.7 and 41.4 s wall;
 the branch rounds were 58.9 s (a contended round whose every phase CPU count doubled) and 36.6 s
 (relocate 12.51 / 13.41 -> 8.82 s, merge 10.42 / 9.60 -> 9.04 s, select 7.78 / 8.28 -> 8.27 s).
+
+### Decode tables and PC bias (`hill/perf-substrate-adopt` at `d27afc0`)
+
+The next profile of `64387ea` ranked `inflate.build` (two sites, 820 MB exclusive: it filled a
+`List[Int]` by index, and each write copies the list) and `merge.pc_bias` (67,848 calls, 129 MB,
+a frame per call). `build()` now concatenates one comprehension per code length (nonzero-length
+symbols in canonical order, which is the same table `decode` reads), and `rewrite()` computes the
+PC bias inline with the machine test hoisted out of the relocation loop; `pc_bias` is gone. A
+2,000-build micro on the `cbfcff179` pair drops `build` from 482 KB to 30 KB per table (16x) and
+from 809 to 599 ms.
+
+x86_64 fixture, `cbfcff179` pair, two rounds:
+
+| variant | execution bytes | allocation count | execution peak | wall (load) |
+| --- | --- | --- | --- | --- |
+| `64387ea` | 10.810 GB | 53.83 M | 342.06 MB | 32.6 / 32.7 s (load 2.3-2.8) |
+| `d27afc0` | 10.027 GB (-7.2%) | 49.53 M (-8.0%) | 342.06 MB | 36.1 / 34.5 s (load 4.2-3.9) |
+
+Output bytes (6,393,936) and SHA-256 `e710c9c1…` are identical; the wall rounds differ in host
+load and are not comparable. Cumulative against the pinned release baseline: execution bytes
+46.82 -> 10.03 GB (-78.6%), allocation count 113.9 -> 49.5 M (-56.5%).
