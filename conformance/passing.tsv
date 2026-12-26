@@ -116,6 +116,7 @@ donor/dynamic-linker	aarch64	native
 donor/dynamic-linker	x86_64	native
 donor/dynamic-list	aarch64	native
 donor/dynamic-list	x86_64	native
+donor/dynamic-list-data	aarch64	native
 donor/dynamic-list2	aarch64	native
 donor/dynamic-list2	x86_64	native
 donor/dynamic-list3	aarch64	native
@@ -158,6 +159,7 @@ donor/execute-only	aarch64	native
 donor/execute-only	x86_64	native
 donor/export-dynamic	aarch64	native
 donor/export-dynamic	x86_64	native
+donor/export-dynamic-static	aarch64	native
 donor/export-from-exe	aarch64	native
 donor/export-from-exe	x86_64	native
 donor/filter	aarch64	native
@@ -303,6 +305,7 @@ donor/oformat-binary	aarch64	native
 donor/oformat-binary	x86_64	native
 donor/omagic	aarch64	native
 donor/omagic	x86_64	native
+donor/option-without-argument	aarch64	native
 donor/pack-dyn-relocs-android	aarch64	native
 donor/pack-dyn-relocs-android	x86_64	native
 donor/physical-image-base	aarch64	native
@@ -326,6 +329,7 @@ donor/program-header-align	aarch64	native
 donor/program-header-align	x86_64	native
 donor/protected	aarch64	native
 donor/protected	x86_64	native
+donor/protected-dynsym	aarch64	native
 donor/push-pop-state	aarch64	native
 donor/range-extension-thunk	aarch64	native
 donor/range-extension-thunk	x86_64	native
@@ -413,6 +417,9 @@ donor/spare-program-headers	aarch64	native
 donor/spare-program-headers	x86_64	native
 donor/start-lib	aarch64	native
 donor/start-lib	x86_64	native
+donor/start-stop	aarch64	native
+donor/start-stop-headers	aarch64	native
+donor/start-stop-name-bytes	aarch64	native
 donor/start-stop-symbol	aarch64	native
 donor/static-archive	aarch64	native
 donor/static-archive	x86_64	native
@@ -629,6 +636,7 @@ donor/z-sectionheader	aarch64	native
 donor/z-sectionheader	x86_64	native
 donor/z-stack-size	aarch64	native
 donor/z-stack-size	x86_64	native
+donor/z-start-stop-visibility	aarch64	native
 donor/zero-to-bss	aarch64	native
 donor/zero-to-bss	x86_64	native
 ladder/01-exit	aarch64	native

@@ -112,7 +112,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
@@ -270,7 +269,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   placement.validate_sections(objects, machine, effective.discard_sections)?
-  objects = boundaries.overridden(objects, effective.physical_image_base != null)
+  objects = boundaries.overridden(objects, effective.physical_image_base != null, effective.start_stop)
   let object_sites = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?.sites
   let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries)
   var imports: Map[Bool] = {}
@@ -311,6 +310,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
+  objects = symbols.merge_visibility(objects)
   var no_objects: List[contract.Object] = []
   var foreign: Map[Bool] = {}
   if dynamic_output { foreign = dynamicout.external_names(no_objects, kept_libraries, effective.output_kind) }

@@ -181,6 +181,51 @@ export pure type_mismatches(objects: List[object.Object], foreign: List[ForeignF
   lines
 }
 
+const VISIBILITY_INTERNAL = 1
+const VISIBILITY_HIDDEN = 2
+const VISIBILITY_PROTECTED = 3
+
+pure visibility_rank(vis: Int) -> Int {
+  if vis == VISIBILITY_HIDDEN { 1 } else if vis == VISIBILITY_PROTECTED { 2 } else { 3 }
+}
+
+pure canonical_visibility(vis: Int) -> Int {
+  if vis == VISIBILITY_INTERNAL { VISIBILITY_HIDDEN } else { vis }
+}
+
+## Merges the visibility of each global name across the objects: the most restrictive one wins, and internal counts as
+## hidden, as the donor's Symbol::merge_visibility does. Sites keep their indices; only visibility may change.
+export pure merge_visibility(objects: List[object.Object]) -> List[object.Object] {
+  var ranks: Map[Int] = {}
+  var merged: Map[Int] = {}
+  for unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      let vis = canonical_visibility(symbol.visibility)
+      let rank = visibility_rank(vis)
+      if rank < (ranks.get(symbol.name) ?? 4) {
+        ranks[symbol.name] = rank
+        merged[symbol.name] = vis
+      }
+    }
+  }
+  var result: List[object.Object] = []
+  for unit in objects {
+    var symbols = unit.symbols
+    var changed = false
+    for index in range(unit.first_global, symbols.len()) {
+      let symbol = symbols[index]
+      let vis = merged.get(symbol.name) ?? canonical_visibility(symbol.visibility)
+      if vis != symbol.visibility {
+        symbols[index] = {...symbol, visibility: vis}
+        changed = true
+      }
+    }
+    result += [if changed { {...unit, symbols: symbols} } else { unit }]
+  }
+  result
+}
+
 ## The definition that symbol index of an object refers to, or null for a weak or allowed reference nothing defines,
 ## or a name a shared library supplies.
 export pure definition(resolution: plan.Resolution, object_index: Int, index: Int, demangle_enabled: Bool = true) -> Result[plan.Site?, failure.LinkError] {

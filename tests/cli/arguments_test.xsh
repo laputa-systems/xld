@@ -371,7 +371,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-soname", "x"],
     ["--relocatable-merge-sections"],
-    ["--dynamic-list-data"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
     ["--exclude-libs=ALL"],
