@@ -540,7 +540,11 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
     timing.mark(observed, "stamp")
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines, repro_files: repro_files))
   }
-  var built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, binary: effective.oformat_binary)?
+  let relocated = image.relocate(resolution, layout, effective.strip == request.StripAll, rules, effective.emit_relocs)?
+  timing.mark(observed, "relocate")
+  let packed = image.pack_image(resolution, relocated, false, effective.compress_debug_sections, effective.oformat_binary)?
+  timing.mark(observed, "pack")
+  var built = image.serialize(resolution, packed, machine, entry, effective.strip == request.StripAll, pie, false, rules, gdb_index_bytes)?
   if effective.z_rewrite_endbr { built = endbr.rewrite(resolution, layout, machine, effective, built)? }
   timing.mark(observed, "emit")
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?

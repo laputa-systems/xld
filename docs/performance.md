@@ -44,13 +44,16 @@ timing as measurement overhead and pair runs.
 | `dynamic` | GOT slot assignment, dynamic CIE imports, `assemble.linker_object` and the second `symbols.resolve` |
 | `resolve2` | `tlscheck.validate`, before undefined-policy resolution |
 | `layout` | `arrange.arrange` and the PLT flags |
-| `emit` | `image.image` and the endbr rewrite; for `-r`, `relocatable.combine`; for `--separate-debug-file`, the split |
+| `relocate` | `image.relocate`: every chunk's piece bytes (late contents, NOBITS zeroes or `apply.relocated`), and the `--emit-relocs` preparation; for `-r`, `relocatable.combine` starts here |
+| `pack` | `image.pack_image`: chunk bytes with compression, inter-piece gaps, chunk offsets and program headers as runs at their file offsets |
+| `emit` | `image.serialize`: symbol table, section header table, file header and the final bytes, then the endbr rewrite; for `-r`, `relocatable.combine` ends here; for `--separate-debug-file`, the split reports `emit` after its main and debug images |
 | `stamp` | `digest.stamp` (or the split's equivalent) |
 | `publish` | `files.publish`/`publish_pair` and report files in `link_here` |
 
-`emit` includes relocation application and section serialization because relocation happens inside
-`image.image`; the phase names match the instrumented LAB-10 boundaries except that `relocate` is
-not a separate mark yet.
+The phase names match the instrumented LAB-10 boundaries. Records in `conformance/perf.tsv` and the
+phase table below were taken before `emit` split into `relocate`, `pack` and `emit`; their `emit`
+covers all three marks and their `select` and `merge` are unchanged. The next recorded baseline
+lists the split marks.
 
 Not covered: XSH parses, checks and prepares xld before `enter`, so the `enter` line's `monotonic_ns`
 and `cpu_ticks` are the preparation cost, and its `hwm_kb` includes the interpreter's own peak.
