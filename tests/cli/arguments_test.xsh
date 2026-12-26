@@ -358,6 +358,9 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
   assert refused_option(["-r", "-Bsymbolic", "a.o"]) == ""
+  assert refused_option(["--dynamic-list-data", "a.o"]) == ""
+  assert refused_option(["--start-stop", "a.o"]) == ""
+  assert refused_option(["-z", "start-stop-visibility=protected", "a.o"]) == ""
   assert refused_option(["-pie", "--pack-dyn-relocs=relr", "a.o"]) == ""
   assert refused_option(["-pie", "-z", "pack-relative-relocs", "a.o"]) == ""
   assert refused_option(["-pie", "--use-android-relr-tags", "a.o"]) == ""
@@ -368,31 +371,17 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-soname", "x"],
     ["--relocatable-merge-sections"],
-    ["--allow-shlib-undefined"],
-    ["--dynamic-list-data"],
+    ["--no-allow-shlib-undefined"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
     ["--exclude-libs=ALL"],
-    ["-shared", "--filter=x"],
-    ["-F", "x", "-shared"],
-    ["--audit=x"],
-    ["--depaudit=x"],
     ["--no-apply-dynamic-relocs"],
     ["--package-metadata=x"],
     ["--compact-debug"],
     ["--repro"],
-    ["--start-stop"],
     ["-C", "d"],
     ["--chroot=d"],
-    ["-z", "origin"],
-    ["-z", "nodefaultlib"],
-    ["-z", "global"],
-    ["-z", "initfirst"],
-    ["-z", "interpose"],
     ["-z", "nodelete"],
-    ["-z", "nodump"],
-    ["-z", "start-stop-visibility=protected"],
-    ["-z", "rodynamic"],
     ["-z", "rewrite-endbr"],
     ["-z", "dynamic-undefined-weak"],
     ["-z", "gcs-report-dynamic=warning"],
@@ -403,6 +392,9 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     assert !option.starts_with("unsupported"), option
   }
   assert refused_option(["-pie"]) == ""
+  assert refused_option(["-shared", "--filter=x", "-F", "x", "--audit=x", "--depaudit=x", "--auxiliary=x", "-z", "origin", "-z", "nodefaultlib", "-z", "global", "-z", "initfirst", "-z", "interpose", "-z", "nodump", "-z", "nocopyreloc", "-z", "rodynamic", "a.o"]) == ""
+  assert refused_option(["--allow-shlib-undefined", "-l", "c", "a.o"]) == ""
+  assert refused_option(["-I", "/lib/ld.so", "a.o"]) == ""
   assert refused_option(["-s"]) == ""
   assert refused_option(["--init=x", "--fini=y", "--undefined-glob=z", "--require-defined=r", "--wrap=w", "--allow-multiple-definition", "--unresolved-symbols=ignore-all", "--warn-unresolved-symbols", "--noinhibit-exec", "a.o"]) == ""
   assert refused_option(["-S"]) == ""

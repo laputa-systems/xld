@@ -64,7 +64,7 @@ pure order(kind: Int, flags: Int) -> Int {
 
 const SHT_HASH = 5
 const SHT_DYNSYM = 11
-const SHT_GNU_HASH = 1879047926
+const SHT_GNU_HASH = 1879048182
 const SHT_RELR = 19
 const SHT_ANDROID_RELA = 1610612738
 const SHT_ANDROID_RELR = 1879047936

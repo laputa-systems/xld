@@ -60,10 +60,21 @@ const DT_VERNEED = 1879048190
 const DT_VERNEEDNUM = 1879048191
 const DT_FLAGS_1 = 1879048187
 const DT_GNU_HASH = 1879047925
+const DT_DEPAUDIT = 1879047931
+const DT_AUDIT = 1879047932
+const DT_AUXILIARY = 2147483645
+const DT_FILTER = 2147483647
+const DF_ORIGIN = 1
 const DF_BIND_NOW = 8
 const DF_STATIC_TLS = 16
 const DF_1_NOW = 1
+const DF_1_GLOBAL = 2
+const DF_1_INITFIRST = 32
 const DF_1_NOOPEN = 64
+const DF_1_ORIGIN = 128
+const DF_1_INTERPOSE = 1024
+const DF_1_NODEFLIB = 2048
+const DF_1_NODUMP = 4096
 const DF_1_PIE = 134217728
 const RELA_SIZE = 24
 
@@ -129,6 +140,10 @@ export type LinkFacts = {
   soname: Int?,
   runpath_tag: Int?,
   runpath: Int?,
+  auxiliary: List[Int],
+  filter: List[Int],
+  audit: Int?,
+  depaudit: Int?,
   rela_count: Int,
   relative_count: Int,
   plt_count: Int,
@@ -137,7 +152,15 @@ export type LinkFacts = {
   got_plt: Bool,
   init: Bool,
   fini: Bool,
+  init_name: Str,
+  fini_name: Str,
   now: Bool,
+  origin: Bool,
+  global: Bool,
+  initfirst: Bool,
+  interpose: Bool,
+  nodefaultlib: Bool,
+  nodump: Bool,
   pie: Bool,
   debug: Bool,
   spare: Int,
@@ -165,6 +188,10 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
     entries += [Entry(tag: facts.runpath_tag ?? DT_RUNPATH, value: Constant(facts.runpath ?? 0))]
   }
   entries += offset_entry(DT_SONAME, facts.soname)
+  for offset in facts.auxiliary { entries += [Entry(tag: DT_AUXILIARY, value: Constant(offset))] }
+  entries += offset_entry(DT_AUDIT, facts.audit)
+  entries += offset_entry(DT_DEPAUDIT, facts.depaudit)
+  for offset in facts.filter { entries += [Entry(tag: DT_FILTER, value: Constant(offset))] }
   if facts.android_relocs {
     entries += [
       Entry(tag: DT_ANDROID_RELA, value: Address(".rela.dyn")),
@@ -223,13 +250,17 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
   entries += array_entries(facts.arrays, ".init_array", DT_INIT_ARRAY, DT_INIT_ARRAYSZ)
   entries += array_entries(facts.arrays, ".preinit_array", DT_PREINIT_ARRAY, DT_PREINIT_ARRAYSZ)
   entries += array_entries(facts.arrays, ".fini_array", DT_FINI_ARRAY, DT_FINI_ARRAYSZ)
-  if facts.init { entries += [Entry(tag: DT_INIT, value: Defined("_init"))] }
-  if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined("_fini"))] }
+  if facts.init { entries += [Entry(tag: DT_INIT, value: Defined(facts.init_name))] }
+  if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined(facts.fini_name))] }
   if facts.hash { entries += [Entry(tag: DT_HASH, value: Address(".hash"))] }
   if facts.gnu_hash { entries += [Entry(tag: DT_GNU_HASH, value: Address(".gnu.hash"))] }
   let flags = (if facts.now { DF_BIND_NOW } else { 0 }) + (if facts.static_tls { DF_STATIC_TLS } else { 0 })
+    + (if facts.origin { DF_ORIGIN } else { 0 })
   if flags != 0 { entries += [Entry(tag: DT_FLAGS, value: Constant(flags))] }
   let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 }) + (if facts.no_open { DF_1_NOOPEN } else { 0 })
+    + (if facts.origin { DF_1_ORIGIN } else { 0 }) + (if facts.global { DF_1_GLOBAL } else { 0 })
+    + (if facts.initfirst { DF_1_INITFIRST } else { 0 }) + (if facts.interpose { DF_1_INTERPOSE } else { 0 })
+    + (if facts.nodefaultlib { DF_1_NODEFLIB } else { 0 }) + (if facts.nodump { DF_1_NODUMP } else { 0 })
   if flags1 != 0 { entries += [Entry(tag: DT_FLAGS_1, value: Constant(flags1))] }
   if facts.debug { entries += [Entry(tag: DT_DEBUG, value: Constant(0))] }
   for _ in range(1 + facts.spare) { entries += [Entry(tag: DT_NULL, value: Constant(0))] }
@@ -264,7 +295,7 @@ pure constant(value: Value) -> Int {
 }
 
 ## The section .dynamic, and _DYNAMIC at its start unless an input defines that name.
-export pure part(entries: List[Entry], machine: request.Machine, defined_by_input: Bool) -> Result[linker.Part, failure.LinkError] {
+export pure part(entries: List[Entry], machine: request.Machine, defined_by_input: Bool, writable: Bool = true) -> Result[linker.Part, failure.LinkError] {
   var contents: List[Bytes] = []
   var symbols: List[object.Symbol] = []
   var known: Map[Int] = {}
@@ -280,7 +311,8 @@ export pure part(entries: List[Entry], machine: request.Machine, defined_by_inpu
     fills += [object.Relocation(offset: index * ENTRY_SIZE + WORD_SIZE, kind: pie.absolute_64(machine), symbol: known.get(name) ?? 0, addend: 0)]
   }
   let size = entries.len() * ENTRY_SIZE
-  let section = object.Section(name: SECTION, kind: abi.SHT_DYNAMIC, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: WORD_SIZE, entry_size: ENTRY_SIZE, size: size, link: 0, info: 0, data: bytes.concat(contents))
+  let section_flags = if writable { abi.SHF_ALLOC + abi.SHF_WRITE } else { abi.SHF_ALLOC }
+  let section = object.Section(name: SECTION, kind: abi.SHT_DYNAMIC, flags: section_flags, align: WORD_SIZE, entry_size: ENTRY_SIZE, size: size, link: 0, info: 0, data: bytes.concat(contents))
   if !defined_by_input {
     symbols += [object.Symbol(name: TABLE_SYMBOL, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: object.InSection(0))]
   }
