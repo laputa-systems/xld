@@ -197,9 +197,9 @@ pure place_sections(objects: List[object.Object], found: Survey, machine: reques
   Ok(Placed(outs: outs, pieces: pieces, spots: spots, starts: starts))
 }
 
-pure shifted(unit: object.Object, symbol: object.Symbol, offset: Int) -> Result[Int, failure.LinkError] {
-  if symbol.value < 0 or symbol.value > LARGEST - offset { return Err(failure.malformed(unit.name, f"symbol {symbol.name} has value {symbol.value}")) }
-  Ok(symbol.value + offset)
+pure shifted(unit: object.Object, name: Str, value: Int, offset: Int) -> Result[Int, failure.LinkError] {
+  if value < 0 or value > LARGEST - offset { return Err(failure.malformed(unit.name, f"symbol {name} has value {value}")) }
+  Ok(value + offset)
 }
 
 # The local symbols. Output symbol 0 is null and 1..N are the section symbols, so the first local symbol is N + 1.
@@ -214,15 +214,22 @@ pure local_symbols(objects: List[object.Object], placed: Placed, lead: Int) -> R
   for owner, unit in objects {
     let row_start = index.len()
     starts += [row_start]
-    index += [-1 for _ in unit.symbols]
-    shift += [0 for _ in unit.symbols]
-    if !unit.symbols.is_empty() { index[row_start] = 0 }
-    let limit = if unit.first_global < unit.symbols.len() { unit.first_global } else { unit.symbols.len() }
+    let table = unit.symbols
+    let symbol_count = object.symbol_count(table)
+    index += [-1 for _ in range(symbol_count)]
+    shift += [0 for _ in range(symbol_count)]
+    if symbol_count > 0 { index[row_start] = 0 }
+    let limit = if unit.first_global < symbol_count { unit.first_global } else { symbol_count }
     let stop = if limit < 1 { 1 } else { limit }
     for number in range(1, stop) {
-      let symbol = unit.symbols[number]
-      if symbol.kind == abi.STT_SECTION {
-        match symbol.place {
+      let name = table.names[number]
+      let kind = object.symbol_kind(table, number)
+      let visibility = object.symbol_visibility(table, number)
+      let value = table.values[number]
+      let size = table.sizes[number]
+      let place = object.symbol_place(table, number)
+      if kind == abi.STT_SECTION {
+        match place {
           object.InSection(section) => {
             let spot = spots[spot_starts[owner] + section]
             if spot.out >= 0 {
@@ -240,35 +247,35 @@ pure local_symbols(objects: List[object.Object], placed: Placed, lead: Int) -> R
           object.Absolute => {
             let info = abi.STB_LOCAL * 16 + abi.STT_SECTION
             index[row_start + number] = base + entries.len()
-            entries += [Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size, section: false)]
+            entries += [Entry(name: name, info: info, other: visibility, shndx: abi.SHN_ABS, value: value, size: size, section: false)]
           }
           else => {}
         }
         continue
       }
-      let info = abi.STB_LOCAL * 16 + symbol.kind
+      let info = abi.STB_LOCAL * 16 + kind
       var entry: Entry? = null
-      match symbol.place {
+      match place {
         object.InSection(section) => {
           if unit.sections[section].kind == abi.SHT_GROUP {
-            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size, section: false)
+            entry = Entry(name: name, info: info, other: visibility, shndx: abi.SHN_ABS, value: value, size: size, section: false)
           } else {
             let spot = spots[spot_starts[owner] + section]
             if spot.out >= 0 {
-              entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
+              entry = Entry(name: name, info: info, other: visibility, shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true)
             }
           }
         }
         object.InObject(other, section) => {
           let spot = spots[spot_starts[other] + section]
           if spot.out >= 0 {
-            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
+            entry = Entry(name: name, info: info, other: visibility, shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true)
           }
         }
-        object.Absolute => { entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size, section: false) }
-        object.Undefined => { entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false) }
-        object.Common => { return Err(failure.malformed(unit.name, f"local common symbol {symbol.name}")) }
-        else => { return Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} placed by a pass")) }
+        object.Absolute => { entry = Entry(name: name, info: info, other: visibility, shndx: abi.SHN_ABS, value: value, size: size, section: false) }
+        object.Undefined => { entry = Entry(name: name, info: info, other: visibility, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false) }
+        object.Common => { return Err(failure.malformed(unit.name, f"local common symbol {name}")) }
+        else => { return Err(failure.unsupported(f"{unit.name}: symbol {name} placed by a pass")) }
       }
       if let found = entry {
         index[row_start + number] = base + entries.len()
@@ -279,8 +286,8 @@ pure local_symbols(objects: List[object.Object], placed: Placed, lead: Int) -> R
   Ok(Locals(entries: entries, index: index, shift: shift, starts: starts))
 }
 
-pure definition_state(symbol: object.Symbol) -> Int {
-  if symbol.bind == abi.STB_WEAK { WEAK_DEFINITION } else { STRONG_DEFINITION }
+pure definition_state(bind_code: Int) -> Int {
+  if bind_code == abi.STB_WEAK { WEAK_DEFINITION } else { STRONG_DEFINITION }
 }
 
 pure kind_name(kind: Int) -> Str {
@@ -295,26 +302,27 @@ pure kind_name(kind: Int) -> Str {
 pure check_tls(objects: List[object.Object]) -> Result[Unit, failure.LinkError] {
   var defined: Map[Bool] = {}
   for unit in objects {
-    for number in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[number]
-      if !(symbol.place is object.Undefined) { defined[symnames.symbol_key(symbol)] = true }
+    let table = unit.symbols
+    for number in range(unit.first_global, object.symbol_count(table)) {
+      if !object.symbol_undefined(table, number) { defined[symnames.symbol_key_at(table, number)] = true }
     }
   }
   var seen: Map[Bool] = {}
   var first_unit: Map[Str] = {}
   for unit in objects {
-    for number in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[number]
-      if !(symbol.place is object.Undefined) { continue }
-      let key = symnames.symbol_key(symbol)
+    let table = unit.symbols
+    for number in range(unit.first_global, object.symbol_count(table)) {
+      if !object.symbol_undefined(table, number) { continue }
+      let key = symnames.symbol_key_at(table, number)
       if key in defined { continue }
-      let tls = symbol.kind == abi.STT_TLS
+      let kind = object.symbol_kind(table, number)
+      let tls = kind == abi.STT_TLS
       match seen.get(key) {
         Ok(previous) => {
           if previous != tls {
             let name = symnames.base(key)
             let first = first_unit.get(key) ?? ""
-            let message = f"TLS attribute mismatch: {name}\n>>> referenced in {first} as {if previous { "STT_TLS" } else { "STT_NOTYPE" }}\n>>> referenced in {unit.name} as {kind_name(symbol.kind)}"
+            let message = f"TLS attribute mismatch: {name}\n>>> referenced in {first} as {if previous { "STT_TLS" } else { "STT_NOTYPE" }}\n>>> referenced in {unit.name} as {kind_name(kind)}"
             return Err(failure.LinkError.Report(lines: [message]))
           }
         }
@@ -357,28 +365,34 @@ pure global_symbols(objects: List[object.Object], placed: Placed, first: Int, le
   let starts = placed.starts
   for owner, unit in objects {
     let base = starts[owner]
-    for number in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[number]
-      let key = symnames.symbol_key(symbol)
-      let empty = Global(name: key, display: symnames.raw(symbol), bind: symbol.bind, kind: symbol.kind, visibility: symbol.visibility, state: UNDEFINED, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false, all_weak: symbol.bind == abi.STB_WEAK, owner: unit.name)
+    let table = unit.symbols
+    for number in range(unit.first_global, object.symbol_count(table)) {
+      let key = symnames.symbol_key_at(table, number)
+      let name = table.names[number]
+      let value = table.values[number]
+      let size = table.sizes[number]
+      let bind_code = object.symbol_bind(table, number)
+      let kind = object.symbol_kind(table, number)
+      let visibility = object.symbol_visibility(table, number)
+      let empty = Global(name: key, display: symnames.raw_at(table, number), bind: bind_code, kind: kind, visibility: visibility, state: UNDEFINED, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false, all_weak: bind_code == abi.STB_WEAK, owner: unit.name)
       var wanted: Global = empty
-      match symbol.place {
+      match object.symbol_place(table, number) {
         object.Undefined => {}
-        object.Common => { wanted = {...empty, state: COMMON, shndx: abi.SHN_COMMON, value: symbol.value, size: symbol.size} }
-        object.Absolute => { wanted = {...empty, state: definition_state(symbol), shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size} }
+        object.Common => { wanted = {...empty, state: COMMON, shndx: abi.SHN_COMMON, value: value, size: size} }
+        object.Absolute => { wanted = {...empty, state: definition_state(bind_code), shndx: abi.SHN_ABS, value: value, size: size} }
         object.InSection(section) => {
           let spot = spots[base + section]
           if spot.out >= 0 {
-            wanted = {...empty, state: definition_state(symbol), shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true}
+            wanted = {...empty, state: definition_state(bind_code), shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true}
           }
         }
         object.InObject(other, section) => {
           let spot = spots[starts[other] + section]
           if spot.out >= 0 {
-            wanted = {...empty, state: definition_state(symbol), shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true}
+            wanted = {...empty, state: definition_state(bind_code), shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true}
           }
         }
-        else => { return Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} placed by a pass")) }
+        else => { return Err(failure.unsupported(f"{unit.name}: symbol {name} placed by a pass")) }
       }
       let at = index.get(key) ?? -1
       if at < 0 {
@@ -427,15 +441,16 @@ pure symbol_words(entry: Entry, strings: strtab.Table) -> Result[List[Bytes], fa
 # The output symbol that input symbol number of object owner becomes, and what a relocation against it adds to its addend.
 pure symbol_of(objects: List[object.Object], locals: Locals, globals: Globals, owner: Int, number: Int) -> Result[Spot, failure.LinkError] {
   let unit = objects[owner]
+  let name = unit.symbols.names[number]
   if number >= unit.first_global {
-    let at = globals.index.get(symnames.symbol_key(unit.symbols[number])) ?? -1
-    if at < 0 { return Err(failure.unsupported(f"{unit.name}: a relocation against {unit.symbols[number].name}")) }
+    let at = globals.index.get(symnames.symbol_key_at(unit.symbols, number)) ?? -1
+    if at < 0 { return Err(failure.unsupported(f"{unit.name}: a relocation against {name}")) }
     return Ok(Spot(out: globals.first + at, offset: 0))
   }
   let row = locals.starts[owner] + number
   let mapped = locals.index[row]
   if mapped < 0 {
-    return Err(failure.unsupported(f"{unit.name}: a relocation against {unit.symbols[number].name} in a section the output drops (for example a duplicate COMDAT group)"))
+    return Err(failure.unsupported(f"{unit.name}: a relocation against {name} in a section the output drops (for example a duplicate COMDAT group)"))
   }
   Ok(Spot(out: mapped, offset: locals.shift[row]))
 }
@@ -450,31 +465,40 @@ pure relocation_data(objects: List[object.Object], pieces: List[Piece], locals: 
   let global_first = globals.first
   for piece in pieces {
     let unit = objects[piece.object]
-    let entries = unit.relocations[piece.section]
-    for entry in entries {
+    let table = unit.relocations[piece.section]
+    let entry_offsets = table.offsets
+    let entry_kinds = table.kinds
+    let entry_symbols = table.symbols
+    let entry_addends = table.addends
+    let symbol_table = unit.symbols
+    for entry_index in range(object.relocation_count(table)) {
+      let offset = entry_offsets[entry_index]
+      let kind = entry_kinds[entry_index]
+      let symbol_index = entry_symbols[entry_index]
+      let addend = entry_addends[entry_index]
       var target_out = 0
       var target_offset = 0
-      if entry.symbol >= unit.first_global {
-        let at = global_index.get(symnames.symbol_key(unit.symbols[entry.symbol])) ?? -1
-        if at < 0 { return Err(failure.unsupported(f"{unit.name}: a relocation against {unit.symbols[entry.symbol].name}")) }
+      if symbol_index >= unit.first_global {
+        let at = global_index.get(symnames.symbol_key_at(symbol_table, symbol_index)) ?? -1
+        if at < 0 { return Err(failure.unsupported(f"{unit.name}: a relocation against {symbol_table.names[symbol_index]}")) }
         target_out = global_first + at
       } else {
-        let row = local_starts[piece.object] + entry.symbol
+        let row = local_starts[piece.object] + symbol_index
         let mapped = local_index[row]
         if mapped < 0 {
-          return Err(failure.unsupported(f"{unit.name}: a relocation against {unit.symbols[entry.symbol].name} in a section the output drops (for example a duplicate COMDAT group)"))
+          return Err(failure.unsupported(f"{unit.name}: a relocation against {symbol_table.names[symbol_index]} in a section the output drops (for example a duplicate COMDAT group)"))
         }
         target_out = mapped
         target_offset = local_shift[row]
       }
-      if entry.offset > LARGEST - piece.offset or entry.addend > LARGEST - target_offset {
-        return Err(failure.LinkError.Overflow(input: unit.name, section: unit.sections[piece.section].name, offset: entry.offset, message: f"{unit.name}: relocation offset or addend overflows"))
+      if offset > LARGEST - piece.offset or addend > LARGEST - target_offset {
+        return Err(failure.LinkError.Overflow(input: unit.name, section: unit.sections[piece.section].name, offset: offset, message: f"{unit.name}: relocation offset or addend overflows"))
       }
-      let addend = match bytes.pack_signed(entry.addend + target_offset, width: 8, endian: "little") {
+      let packed_addend = match bytes.pack_signed(addend + target_offset, width: 8, endian: "little") {
         Ok(packed) => packed
         Err(_) => { return Err(failure.LinkError.Limit(limit: "field", message: "a relocation addend does not fit in 8 bytes")) }
       }
-      parts += [pack.field(entry.offset + piece.offset, 8)?, pack.field(entry.kind, 4)?, pack.field(target_out, 4)?, addend]
+      parts += [pack.field(offset + piece.offset, 8)?, pack.field(kind, 4)?, pack.field(target_out, 4)?, packed_addend]
     }
   }
   if parts.is_empty() { return Ok(null) }

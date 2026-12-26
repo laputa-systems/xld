@@ -53,17 +53,17 @@ pure reloc(offset: Int, symbol: Int, addend: Int) -> object.Relocation {
 pure unit(name: Str, frames: Bytes, relocations: List[object.Relocation]) -> object.Object {
   let text = section(".text", abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, b"\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\xc3")
   object.Object(
-    name: name,
-    machine: request.Amd64,
-    sections: [null_section(), text, section(".eh_frame", abi.SHF_ALLOC, 8, frames)],
-    symbols: [
+    name: name, 
+    machine: request.Amd64, 
+    sections: [null_section(), text, section(".eh_frame", abi.SHF_ALLOC, 8, frames)], 
+    symbols: object.columns_of_symbols([
       symbol("", abi.STB_LOCAL, 0, object.Absolute),
       symbol("", abi.STB_LOCAL, abi.STT_SECTION, object.InSection(TEXT)),
       symbol("helper", abi.STB_LOCAL, 2, object.InSection(TEXT)),
       symbol("handler", abi.STB_GLOBAL, 0, object.Undefined),
-    ],
-    first_global: 3,
-    relocations: [[], [], relocations],
+    ]), 
+    first_global: 3, 
+    relocations: object.columns_of_relocation_sections([[], [], relocations]), 
   )
 }
 
@@ -105,7 +105,7 @@ test records_move_into_the_part_and_the_input_is_discarded {
   assert built.objects[0].sections[FRAMES].kind == abi.SHT_NULL
   assert built.objects[0].sections[FRAMES].size == 0
   assert built.objects[0].sections[FRAMES].data == b""
-  assert built.objects[0].relocations[FRAMES].is_empty()
+  assert object.relocation_count(built.objects[0].relocations[FRAMES]) == 0
   assert built.objects[0].sections[TEXT].kind == abi.SHT_PROGBITS
 }
 
@@ -196,27 +196,27 @@ test symbols_in_the_consumed_eh_frame_name_its_edges {
   ]
   let with_symbols = {
     ...base,
-    symbols: [base.symbols[0], base.symbols[1], base.symbols[2]] + locals + [base.symbols[3], symbol("__EH_FRAME_BEGIN__", abi.STB_GLOBAL, 0, object.InSection(FRAMES))],
+    symbols: object.columns_of_symbols([object.symbol_at(base.symbols, 0), object.symbol_at(base.symbols, 1), object.symbol_at(base.symbols, 2)] + locals + [object.symbol_at(base.symbols, 3), symbol("__EH_FRAME_BEGIN__", abi.STB_GLOBAL, 0, object.InSection(FRAMES))]),
     first_global: 3 + locals.len() + 1,
   }
   let built = ehframe.construct([with_symbols], request.Amd64, false)?
   let mapped = built.objects[0].symbols
-  assert mapped[3].place == object.ChunkStart(".eh_frame")
-  assert mapped[4].place == object.ChunkEnd(".eh_frame")
-  assert mapped[5].place == object.ChunkStart(".eh_frame")
-  assert mapped[7].place == object.ChunkStart(".eh_frame")
-  assert mapped[7].name == "__EH_FRAME_BEGIN__"
+  assert object.symbol_place(mapped, 3) == object.ChunkStart(".eh_frame")
+  assert object.symbol_place(mapped, 4) == object.ChunkEnd(".eh_frame")
+  assert object.symbol_place(mapped, 5) == object.ChunkStart(".eh_frame")
+  assert object.symbol_place(mapped, 7) == object.ChunkStart(".eh_frame")
+  assert object.symbol_name(mapped, 7) == "__EH_FRAME_BEGIN__"
 }
 
 test an_unrelated_symbol_in_the_consumed_eh_frame_stays_in_the_discarded_section {
   let base = plain("a.o")
   let with_symbols = {
     ...base,
-    symbols: [base.symbols[0], base.symbols[1], base.symbols[2], symbol("unrelated", abi.STB_LOCAL, 0, object.InSection(FRAMES)), base.symbols[3]],
+    symbols: object.columns_of_symbols([object.symbol_at(base.symbols, 0), object.symbol_at(base.symbols, 1), object.symbol_at(base.symbols, 2), symbol("unrelated", abi.STB_LOCAL, 0, object.InSection(FRAMES)), object.symbol_at(base.symbols, 3)]),
     first_global: 4,
   }
   let built = ehframe.construct([with_symbols], request.Amd64, false)?
-  assert built.objects[0].symbols[3].place == object.InSection(FRAMES)
+  assert object.symbol_place(built.objects[0].symbols, 3) == object.InSection(FRAMES)
 }
 
 test no_input_frames_means_no_part {

@@ -24,26 +24,26 @@ test base_suffix_and_key_split_at_the_first_at {
 
 test normalize_moves_a_default_version_suffix_into_the_field_and_keeps_other_names {
   let unit = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [],
-    symbols: [sym("foo"), sym("foo@V1"), sym("foo@@V2"), sym("bar@@")],
-    first_global: 0, relocations: [],
+    name: "a.o",  machine: request.Amd64,  sections: [], 
+    symbols: object.columns_of_symbols([sym("foo"), sym("foo@V1"), sym("foo@@V2"), sym("bar@@")]), 
+    first_global: 0,  relocations: [], 
   )
   let done = names.normalize(unit)
-  assert [item.name for item in done.symbols] == ["foo", "foo@V1", "foo", "bar"]
-  assert [item.suffix for item in done.symbols] == ["", "", "@@V2", "@@"]
-  assert names.raw(done.symbols[2]) == "foo@@V2"
-  assert names.symbol_key(done.symbols[2]) == "foo"
-  assert names.symbol_base(done.symbols[2]) == "foo"
+  assert [object.symbol_name(done.symbols, index) for index in range(object.symbol_count(done.symbols))] == ["foo", "foo@V1", "foo", "bar"]
+  assert [object.symbol_suffix(done.symbols, index) for index in range(object.symbol_count(done.symbols))] == ["", "", "@@V2", "@@"]
+  assert names.raw_at(done.symbols, 2) == "foo@@V2"
+  assert names.symbol_key_at(done.symbols, 2) == "foo"
+  assert names.symbol_base_at(done.symbols, 2) == "foo"
 }
 
 test local_symbols_keep_their_names {
   let unit = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [],
-    symbols: [sym("local@@V1"), sym("global@@V2")],
-    first_global: 1, relocations: [],
+    name: "a.o",  machine: request.Amd64,  sections: [], 
+    symbols: object.columns_of_symbols([sym("local@@V1"), sym("global@@V2")]), 
+    first_global: 1,  relocations: [], 
   )
   let done = names.normalize(unit)
-  assert done.symbols[0].name == "local@@V1"
-  assert done.symbols[1].name == "global"
-  assert done.symbols[1].suffix == "@@V2"
+  assert object.symbol_name(done.symbols, 0) == "local@@V1"
+  assert object.symbol_name(done.symbols, 1) == "global"
+  assert object.symbol_suffix(done.symbols, 1) == "@@V2"
 }

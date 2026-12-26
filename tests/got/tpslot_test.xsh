@@ -18,7 +18,7 @@ pure reloc(offset: Int, kind: Int, target: Int) -> object.Relocation {
 pure unit(symbols: List[object.Symbol], first_global: Int, entries: List[object.Relocation]) -> object.Object {
   let text = object.Section(name: ".text", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_EXECINSTR, align: 4, entry_size: 0, size: 64, link: 0, info: 0, data: b"")
   let empty = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
-  object.Object(name: "a.o", machine: request.Arm64, sections: [empty, text], symbols: symbols, first_global: first_global, relocations: [[], entries])
+  object.Object(name: "a.o",  machine: request.Arm64,  sections: [empty, text],  symbols: object.columns_of_symbols(symbols),  first_global: first_global,  relocations: object.columns_of_relocation_sections([[], entries]))
 }
 
 test a_thread_pointer_slot_is_filled_with_the_offset_not_the_address {

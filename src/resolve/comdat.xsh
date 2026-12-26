@@ -37,17 +37,6 @@ pure tolerant(section: object.Section) -> Bool {
   section.flags.word_and(abi.SHF_ALLOC) == 0 or section.name == ".eh_frame"
 }
 
-pure undefined_if_dropped(unit: object.Object, dropped: List[Bool], owners: List[Int], object_index: Int, index: Int) -> object.Symbol {
-  let symbol = unit.symbols[index]
-  match symbol.place {
-    object.InSection(target) => if index >= unit.first_global and target < dropped.len() and dropped[target] {
-      let owner = if target < owners.len() and owners[target] >= 0 { owners[target] } else { object_index }
-      {...symbol, bind: abi.STB_GLOBAL, place: object.Undefined, discarded_from: owner}
-    } else { symbol }
-    else => symbol
-  }
-}
-
 pure drop(unit: object.Object, dropped: List[Bool], owners: List[Int], object_index: Int) -> object.Object {
   var gone: List[Bool] = []
   var sections: List[object.Section] = []
@@ -56,18 +45,38 @@ pure drop(unit: object.Object, dropped: List[Bool], owners: List[Int], object_in
     gone += [dropped[index] or follows or section.kind == abi.SHT_GROUP]
     sections += [if gone[index] { discarded_section(section) } else { section }]
   }
-  let symbols = [undefined_if_dropped(unit, dropped, owners, object_index, index) for index in range(unit.symbols.len())]
-  let null_symbol = unit.symbols.len() > 0 and unit.symbols[0].place is object.Undefined
-  let redirect = [match unit.symbols[index].place {
+  let symbol_table = unit.symbols
+  var edits: List[object.SymbolEdit] = []
+  for index in range(unit.first_global, object.symbol_count(symbol_table)) {
+    let target = object.symbol_in_section(symbol_table, index)
+    if target != null and (target ?? 0) < dropped.len() and dropped[target ?? 0] {
+      let owner = if (target ?? 0) < owners.len() and owners[target ?? 0] >= 0 { owners[target ?? 0] } else { object_index }
+      let entry = object.symbol_at(symbol_table, index)
+      edits += [object.SymbolEdit(index: index, entry: {...entry, bind: abi.STB_GLOBAL, place: object.Undefined, discarded_from: owner})]
+    }
+  }
+  let symbols = object.update_symbols(symbol_table, edits)
+  let null_symbol = object.symbol_count(symbol_table) > 0 and object.symbol_undefined(symbol_table, 0)
+  let redirect = [match object.symbol_place(symbol_table, index) {
     object.InSection(target) => target < dropped.len() and dropped[target]
     else => false
   } for index in range(unit.first_global)]
-  var relocations: List[List[object.Relocation]] = []
+  var relocations: List[object.RelocationColumns] = []
   for index, entries in unit.relocations {
     if gone[index] {
-      relocations += [[]]
+      relocations += [object.empty_relocations()]
     } else if null_symbol and tolerant(unit.sections[index]) {
-      relocations += [[if entry.symbol < redirect.len() and redirect[entry.symbol] { {...entry, symbol: 0} } else { entry } for entry in entries]]
+      let entry_symbols = entries.symbols
+      var moved_symbols = entry_symbols
+      var changed = false
+      for entry_index in range(object.relocation_count(entries)) {
+        let symbol_index = entry_symbols[entry_index]
+        if symbol_index < redirect.len() and redirect[symbol_index] {
+          moved_symbols[entry_index] = 0
+          changed = true
+        }
+      }
+      relocations += [if changed { {...entries, symbols: moved_symbols} } else { entries }]
     } else {
       relocations += [entries]
     }
@@ -92,20 +101,18 @@ pure without_ignored(unit: object.Object) -> object.Object {
   for index, section in unit.sections {
     sections += [if gone[index] { discarded_section(section) } else { section }]
   }
-  var symbols: List[object.Symbol] = []
-  for index, symbol in unit.symbols {
-    var updated = symbol
-    if index >= unit.first_global {
-      match symbol.place {
-        object.InSection(target) => if target < gone.len() and gone[target] { updated = {...symbol, place: object.Undefined} }
-        else => ()
-      }
+  let symbol_table = unit.symbols
+  var edits: List[object.SymbolEdit] = []
+  for index in range(unit.first_global, object.symbol_count(symbol_table)) {
+    let target = object.symbol_in_section(symbol_table, index)
+    if target != null and (target ?? 0) < gone.len() and gone[target ?? 0] {
+      edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: object.Undefined})]
     }
-    symbols += [updated]
   }
-  var relocations: List[List[object.Relocation]] = []
+  let symbols = object.update_symbols(symbol_table, edits)
+  var relocations: List[object.RelocationColumns] = []
   for index, entries in unit.relocations {
-    if index < gone.len() and gone[index] { relocations += [[]] } else { relocations += [entries] }
+    if index < gone.len() and gone[index] { relocations += [object.empty_relocations()] } else { relocations += [entries] }
   }
   {...unit, sections: sections, symbols: symbols, relocations: relocations}
 }

@@ -41,20 +41,21 @@ pure is_archive(data: Bytes) -> Bool {
 }
 
 # How strongly a symbol of a file claims its name; lower is stronger. Null when it defines nothing.
-pure rank_of(symbol: contract.Symbol, live: Bool) -> Int? {
-  if symbol.place is contract.Undefined { return null }
-  if symbol.place is contract.Common { return if live { LIVE_COMMON } else { MEMBER_COMMON } }
-  if symbol.bind == abi.STB_WEAK { return if live { LIVE_WEAK } else { MEMBER_WEAK } }
+pure rank_of(unit: contract.Object, index: Int, live: Bool) -> Int? {
+  let table = unit.symbols
+  if contract.symbol_undefined(table, index) { return null }
+  if contract.symbol_common(table, index) { return if live { LIVE_COMMON } else { MEMBER_COMMON } }
+  if contract.symbol_bind(table, index) == abi.STB_WEAK { return if live { LIVE_WEAK } else { MEMBER_WEAK } }
   if live { LIVE_STRONG } else { MEMBER_STRONG }
 }
 
 # The best rank at which a member defines the name, or NONE.
 pure member_rank(unit: contract.Object, name: Str) -> Int {
   var best = NONE
-  for index in range(unit.first_global, unit.symbols.len()) {
-    let symbol = unit.symbols[index]
-    if symbol.name != name { continue }
-    let rank = rank_of(symbol, false)
+  let table = unit.symbols
+  for index in range(unit.first_global, contract.symbol_count(table)) {
+    if table.names[index] != name { continue }
+    let rank = rank_of(unit, index, false)
     if rank != null and rank < best { best = rank }
   }
   best
@@ -73,14 +74,18 @@ pure wrapped(name: Str, wrap: List[Str]) -> Str {
 
 pure wrap_object(unit: contract.Object, wrap: List[Str]) -> contract.Object {
   if wrap.is_empty() { return unit }
-  var symbols = unit.symbols
-  for index in range(unit.first_global, symbols.len()) {
-    let symbol = symbols[index]
-    if !(symbol.place is contract.Undefined) { continue }
-    let renamed = wrapped(symbol.name, wrap)
-    if renamed != symbol.name { symbols[index] = {...symbol, name: renamed} }
+  let table = unit.symbols
+  var names = table.names
+  var changed = false
+  for index in range(unit.first_global, contract.symbol_count(table)) {
+    if !contract.symbol_undefined(table, index) { continue }
+    let renamed = wrapped(names[index], wrap)
+    if renamed != names[index] {
+      names[index] = renamed
+      changed = true
+    }
   }
-  {...unit, symbols: symbols}
+  if !changed { unit } else { {...unit, symbols: {...table, names: names}} }
 }
 
 pure object_of(units: List[Candidate], parsed: Map[contract.Object], at: Int, limits: request.Limits, wrap: List[Str]) -> Result[contract.Object, failure.LinkError] {
@@ -90,7 +95,8 @@ pure object_of(units: List[Candidate], parsed: Map[contract.Object], at: Int, li
 
 # The global names a file defines.
 pure defined_names(unit: contract.Object) -> List[Str] {
-  [symbol.name for symbol in unit.symbols[unit.first_global..] if rank_of(symbol, false) != null]
+  let table = unit.symbols
+  [table.names[index] for index in range(unit.first_global, contract.symbol_count(table)) if rank_of(unit, index, false) != null]
 }
 
 pure contract_parse(unit: Candidate, limits: request.Limits) -> Result[contract.Object, failure.LinkError] {
@@ -106,7 +112,7 @@ pure parse_candidate(unit: Candidate, limits: request.Limits, wrap: List[Str]) -
 pure command_line(referenced: List[Str], defined: List[Str]) -> contract.Object {
   var symbols = [contract.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: contract.Undefined) for name in referenced]
   symbols += [contract.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: contract.Absolute) for name in defined]
-  contract.Object(name: "<command line>", machine: request.Amd64, sections: [], symbols: symbols, first_global: 0, relocations: [])
+  contract.Object(name: "<command line>", machine: request.Amd64, sections: [], symbols: contract.columns_of_symbols(symbols), first_global: 0, relocations: [])
 }
 
 ## The objects the link uses, in command-line order, each archive member named `archive(member)`, and whether each
@@ -228,10 +234,11 @@ export pure select_with_roots(sources: List[Source], referenced: List[Str], defi
     parsed[f"{at}"] = found
     selected[f"{at}"] = true
     queue += [at]
-    for index in range(found.first_global, found.symbols.len()) {
-      let symbol = found.symbols[index]
-      let rank = rank_of(symbol, true)
-      if rank != null and rank < (claims.get(symbol.name) ?? NONE) { claims[symbol.name] = rank }
+    let table = found.symbols
+    for index in range(found.first_global, contract.symbol_count(table)) {
+      let name = table.names[index]
+      let rank = rank_of(found, index, true)
+      if rank != null and rank < (claims.get(name) ?? NONE) { claims[name] = rank }
     }
   }
 
@@ -239,19 +246,20 @@ export pure select_with_roots(sources: List[Source], referenced: List[Str], defi
   while head < queue.len() {
     let found = object_of(units, parsed, queue[head], limits, wrap)?
     head += 1
-    for index in range(found.first_global, found.symbols.len()) {
-      let symbol = found.symbols[index]
-      let common = symbol.place is contract.Common
+    let table = found.symbols
+    for index in range(found.first_global, contract.symbol_count(table)) {
+      let name = table.names[index]
+      let common = contract.symbol_common(table, index)
       # A weak reference pulls nothing. A common one pulls a member that defines the name outright.
-      if !common and (!(symbol.place is contract.Undefined) or symbol.bind == abi.STB_WEAK) { continue }
-      let held = claims.get(symbol.name) ?? NONE
+      if !common and (!contract.symbol_undefined(table, index) or contract.symbol_bind(table, index) == abi.STB_WEAK) { continue }
+      let held = claims.get(name) ?? NONE
       if held <= LIVE_WEAK { continue }
       var best = NONE
       var winner = -1
-      for at in (providers.get(symbol.name) ?? []) |> sort() {
+      for at in (providers.get(name) ?? []) |> sort() {
         let candidate = object_of(units, parsed, at, limits, wrap)?
         parsed[f"{at}"] = candidate
-        let rank = member_rank(candidate, symbol.name)
+        let rank = member_rank(candidate, name)
         if rank < best {
           best = rank
           winner = at
@@ -259,7 +267,7 @@ export pure select_with_roots(sources: List[Source], referenced: List[Str], defi
       }
       if winner >= 0 and best < held and f"{winner}" not in selected {
         var beaten = false
-        if let Ok(library) = library_claims.get(symbol.name) {
+        if let Ok(library) = library_claims.get(name) {
           beaten = library.rank < best or (library.rank == best and library.order < units[winner].order)
         }
         if !beaten {

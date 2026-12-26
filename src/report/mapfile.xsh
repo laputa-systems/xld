@@ -52,9 +52,9 @@ pure field(value: Int, width: Int) -> Str {
 # One symbol defined in an input section.
 type Mark = {index: Int, value: Int, name: Str}
 
-pure winner(resolution: plan.Resolution, owner: Int, index: Int, symbol: object.Symbol) -> Bool {
+pure winner(resolution: plan.Resolution, owner: Int, index: Int, name: Str) -> Bool {
   if index < resolution.objects[owner].first_global { return true }
-  match resolution.sites.get(symbol.name) {
+  match resolution.sites.get(name) {
     Ok(site) => site.object == owner and site.symbol == index
     Err(_) => false
   }
@@ -65,15 +65,15 @@ pure marks(resolution: plan.Resolution, owner: Int, section: Int) -> List[Mark] 
   let unit = resolution.objects[owner]
   var found: List[Mark] = []
   if unit.name == LINKER { return found }
-  for index, symbol in unit.symbols {
-    if symbol.kind == abi.STT_SECTION { continue }
-    match symbol.place {
-      object.InSection(at) => {
-        if at != section or !winner(resolution, owner, index, symbol) { continue }
-        found += [Mark(index: index, value: symbol.value, name: symbol.name)]
-      }
-      else => ()
-    }
+  let table = unit.symbols
+  for index in range(object.symbol_count(table)) {
+    if object.symbol_kind(table, index) == abi.STT_SECTION { continue }
+    let at = object.symbol_in_section(table, index)
+    if at == null { continue }
+    if (at ?? 0) != section { continue }
+    let name = table.names[index]
+    if !winner(resolution, owner, index, name) { continue }
+    found += [Mark(index: index, value: table.values[index], name: name)]
   }
   found |> sort-by { |mark| mark.value }
 }

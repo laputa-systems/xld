@@ -35,7 +35,7 @@ pure fill_kind(machine: request.Machine, meaning: relocation.Reference) -> Int {
 
 ## The key of a symbol in plan.Resolution.slots. A local symbol and a global name never share one.
 export pure key(unit: object.Object, object_index: Int, symbol_index: Int) -> Str {
-  if symbol_index < unit.first_global { f"l:{object_index}:{symbol_index}" } else { f"g:{unit.symbols[symbol_index].name}" }
+  if symbol_index < unit.first_global { f"l:{object_index}:{symbol_index}" } else { f"g:{unit.symbols.names[symbol_index]}" }
 }
 
 ## The key of a symbol's thread-pointer slot, which a symbol may have besides its slot for the address.
@@ -78,10 +78,11 @@ pure placeholder() -> object.Symbol {
 # A slot's symbol in the linker's object: a global is referred to by name and may be undefined and weak,
 # a local symbol is a symbol of the linker's object that points into the section of its own object.
 pure slot_symbol(unit: object.Object, object_index: Int, symbol_index: Int) -> object.Symbol {
-  let symbol = unit.symbols[symbol_index]
+  let table = unit.symbols
   if symbol_index >= unit.first_global {
-    return object.Symbol(name: symbol.name, value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)
+    return object.Symbol(name: table.names[symbol_index], value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)
   }
+  let symbol = object.symbol_at(table, symbol_index)
   match symbol.place {
     object.InSection(section) => {...symbol, visibility: 0, place: object.InObject(object_index, section)}
     else => {...symbol, visibility: 0}
@@ -97,13 +98,18 @@ pure collect(objects: List[object.Object], machine: request.Machine, dynamic: Bo
   for object_index, unit in objects {
     for section_index, entries in unit.relocations {
       if unit.sections[section_index].flags.word_and(abi.SHF_ALLOC) == 0 { continue }
-      for entry in entries {
-        let meaning = reference(machine, entry.kind)
+      let entry_kinds = entries.kinds
+      let entry_offsets = entries.offsets
+      let entry_symbols = entries.symbols
+      for entry_index in range(object.relocation_count(entries)) {
+        let kind_code = entry_kinds[entry_index]
+        let symbol_index = entry_symbols[entry_index]
+        let meaning = reference(machine, kind_code)
         if meaning is relocation.GotBase or meaning is relocation.GotOffset { table.base_needed = true }
         if meaning is relocation.Descriptor or meaning is relocation.ModuleSlot {
           if !dynamic { continue }
           if meaning is relocation.ModuleSlot and relax_tlsld { continue }
-          let name = if meaning is relocation.Descriptor { descriptor_key(unit, object_index, entry.symbol) } else { module_key(unit, object_index, entry.symbol) }
+          let name = if meaning is relocation.Descriptor { descriptor_key(unit, object_index, symbol_index) } else { module_key(unit, object_index, symbol_index) }
           if name in table.slots { continue }
           table.slots[name] = table.symbols.len()
           table.symbols += [placeholder(), placeholder()]
@@ -112,20 +118,20 @@ pure collect(objects: List[object.Object], machine: request.Machine, dynamic: Bo
         }
         if meaning is relocation.TlsGd {
           if !dynamic { continue }
-          let name = tlsgd_key(unit, object_index, entry.symbol)
+          let name = tlsgd_key(unit, object_index, symbol_index)
           if name in table.slots { continue }
           table.slots[name] = table.symbols.len()
-          table.symbols += [placeholder(), slot_symbol(unit, object_index, entry.symbol)]
+          table.symbols += [placeholder(), slot_symbol(unit, object_index, symbol_index)]
           table.fills += [null, dtpoff_kind(machine)]
           continue
         }
         if !(meaning is relocation.Slot or meaning is relocation.SlotOffset or meaning is relocation.TpSlot) { continue }
         # A load that is rewritten to an immediate move never reads the slot. A dynamic output keeps its dynamic form.
-        if !dynamic and tls.rewrites(machine, unit.sections[section_index].data, entry) { continue }
-        let name = if meaning is relocation.TpSlot { tp_key(unit, object_index, entry.symbol) } else { key(unit, object_index, entry.symbol) }
+        if !dynamic and tls.rewrites(machine, unit.sections[section_index].data, kind_code, entry_offsets[entry_index]) { continue }
+        let name = if meaning is relocation.TpSlot { tp_key(unit, object_index, symbol_index) } else { key(unit, object_index, symbol_index) }
         if name in table.slots { continue }
         table.slots[name] = table.symbols.len()
-        table.symbols += [slot_symbol(unit, object_index, entry.symbol)]
+        table.symbols += [slot_symbol(unit, object_index, symbol_index)]
         table.fills += [fill_kind(machine, meaning)]
       }
     }
@@ -141,8 +147,9 @@ export pure slots(objects: List[object.Object], machine: request.Machine, dynami
 pure refers_to_table(objects: List[object.Object], sites: Map[plan.Site]) -> Bool {
   if TABLE_SYMBOL in sites { return false }
   for unit in objects {
-    for symbol in unit.symbols[unit.first_global..] {
-      if symbol.name == TABLE_SYMBOL and symbol.place is object.Undefined { return true }
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if table.names[index] == TABLE_SYMBOL and object.symbol_undefined(table, index) { return true }
     }
   }
   false
@@ -210,29 +217,29 @@ pure address_of(resolution: plan.Resolution, layout: plan.Layout, unit: object.O
 ## The address of the slot of symbol symbol_index of object object_index.
 export pure slot_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[object_index]
-  address_of(resolution, layout, unit, key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
+  address_of(resolution, layout, unit, key(unit, object_index, symbol_index), unit.symbols.names[symbol_index])
 }
 
 ## The address of the thread-pointer slot of symbol symbol_index of object object_index.
 export pure tp_slot_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[object_index]
-  address_of(resolution, layout, unit, tp_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
+  address_of(resolution, layout, unit, tp_key(unit, object_index, symbol_index), unit.symbols.names[symbol_index])
 }
 
 ## The address of the thread-local descriptor of symbol symbol_index of object object_index.
 export pure descriptor_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[object_index]
-  address_of(resolution, layout, unit, descriptor_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
+  address_of(resolution, layout, unit, descriptor_key(unit, object_index, symbol_index), unit.symbols.names[symbol_index])
 }
 
 ## The address of the local-dynamic module block of symbol symbol_index of object object_index.
 export pure module_slot_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[object_index]
-  address_of(resolution, layout, unit, module_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
+  address_of(resolution, layout, unit, module_key(unit, object_index, symbol_index), unit.symbols.names[symbol_index])
 }
 
 ## The address of the general-dynamic block of symbol symbol_index of object object_index.
 export pure tlsgd_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[object_index]
-  address_of(resolution, layout, unit, tlsgd_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
+  address_of(resolution, layout, unit, tlsgd_key(unit, object_index, symbol_index), unit.symbols.names[symbol_index])
 }

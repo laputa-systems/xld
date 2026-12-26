@@ -41,7 +41,7 @@ pure holder(flags_of_data: Int, entries: List[object.Relocation]) -> object.Obje
     symbol("missing", abi.STB_WEAK, object.Undefined, 0),
   ]
   let unit_section = section(".data", abi.SHT_PROGBITS, flags_of_data, 32)
-  object.Object(name: "t.o", machine: request.Amd64, sections: [null_section(), unit_section], symbols: symbols, first_global: 2, relocations: [[], entries])
+  object.Object(name: "t.o",  machine: request.Amd64,  sections: [null_section(), unit_section],  symbols: object.columns_of_symbols(symbols),  first_global: 2,  relocations: object.columns_of_relocation_sections([[], entries]))
 }
 
 pure sites_of(unit: object.Object) -> Map[plan.Site] {
@@ -49,7 +49,7 @@ pure sites_of(unit: object.Object) -> Map[plan.Site] {
 }
 
 pure no_parts() -> object.Object {
-  object.Object(name: "<linker>", machine: request.Amd64, sections: [null_section()], symbols: [], first_global: 0, relocations: [[]])
+  object.Object(name: "<linker>",  machine: request.Amd64,  sections: [null_section()],  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[]]))
 }
 
 pure writable() -> Int {
@@ -208,7 +208,7 @@ pure app() -> object.Object {
     section(".bss", abi.SHT_NOBITS, writable(), 8),
     section(".init_array", abi.SHT_INIT_ARRAY, writable(), 8),
   ]
-  object.Object(name: "app.o", machine: request.Amd64, sections: sections, symbols: [symbol("", abi.STB_LOCAL, object.Absolute, 0)], first_global: 1, relocations: [[] for _ in sections])
+  object.Object(name: "app.o",  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols([symbol("", abi.STB_LOCAL, object.Absolute, 0)]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[] for _ in sections]))
 }
 
 pure linker_sections() -> object.Object {
@@ -218,7 +218,7 @@ pure linker_sections() -> object.Object {
     {...section(".dynamic", abi.SHT_DYNAMIC, writable(), 32), entry_size: 16},
     data(".got", 16),
   ]
-  object.Object(name: "<linker>", machine: request.Amd64, sections: sections, symbols: [symbol("", abi.STB_LOCAL, object.Absolute, 0)], first_global: 1, relocations: [[] for _ in sections])
+  object.Object(name: "<linker>",  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols([symbol("", abi.STB_LOCAL, object.Absolute, 0)]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[] for _ in sections]))
 }
 
 pure chunk_named(layout: plan.Layout, name: Str) -> plan.Chunk {

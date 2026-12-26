@@ -43,8 +43,9 @@ pure hex(number: Int) -> Str {
 # The places the linker's own object defines its global names at.
 pure defined_places(base: object.Object, later: List[Str]) -> Map[object.Place] {
   var found: Map[object.Place] = {}
-  for symbol in base.symbols[base.first_global..] {
-    if !(symbol.place is object.Undefined) { found[symbol.name] = symbol.place }
+  let table = base.symbols
+  for index in range(base.first_global, object.symbol_count(table)) {
+    if !object.symbol_undefined(table, index) { found[table.names[index]] = object.symbol_place(table, index) }
   }
   for name in later { found[name] = object.ImageStart }
   found
@@ -52,7 +53,7 @@ pure defined_places(base: object.Object, later: List[Str]) -> Map[object.Place] 
 
 # The place of the definition a global name has, or null for a weak reference nothing defines.
 pure definition(scan: Scan, name: Str) -> object.Place? {
-  if let Ok(site) = scan.sites.get(name) { return scan.objects[site.object].symbols[site.symbol].place }
+  if let Ok(site) = scan.sites.get(name) { return object.symbol_place(scan.objects[site.object].symbols, site.symbol) }
   if let Ok(place) = scan.linker_names.get(name) { return place }
   null
 }
@@ -64,28 +65,31 @@ pure section_target(key: Str, value: Int, place: object.Place) -> Target {
 # The symbol of the linker's object that stands for symbol index of an input, or null when that is no address of the
 # output: an absolute value, or a weak name that nothing defines.
 pure address_target(scan: Scan, unit_index: Int, unit: object.Object, index: Int) -> Target? {
-  let symbol = unit.symbols[index]
+  let table = unit.symbols
+  let name = table.names[index]
   if index >= unit.first_global {
-    let place = definition(scan, symbol.name)
+    let place = definition(scan, name)
     if place == null or place == object.Absolute { return null }
-    return Target(key: f"g:{symbol.name}", symbol: object.Symbol(name: symbol.name, value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined))
+    return Target(key: f"g:{name}", symbol: object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined))
   }
   let key = f"l:{unit_index}:{index}"
-  match symbol.place {
-    object.InSection(section_index) => section_target(key, symbol.value, object.InObject(unit_index, section_index))
+  let value = table.values[index]
+  let place = object.symbol_place(table, index)
+  match place {
+    object.InSection(section_index) => section_target(key, value, object.InObject(unit_index, section_index))
     object.Absolute => null
     object.Undefined => null
-    else => section_target(key, symbol.value, symbol.place)
+    else => section_target(key, value, place)
   }
 }
 
-pure refusal(unit: object.Object, section: object.Section, entry: object.Relocation, reason: Str) -> failure.LinkError {
-  failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: f"{unit.name}:({section.name}): {reason}")
+pure refusal(unit: object.Object, section: object.Section, offset: Int, reason: Str) -> failure.LinkError {
+  failure.LinkError.Overflow(input: unit.name, section: section.name, offset: offset, message: f"{unit.name}:({section.name}): {reason}")
 }
 
-pure narrow_refusal(unit: object.Object, section: object.Section, entry: object.Relocation, kind: Str) -> failure.LinkError {
-  let name = unit.symbols[entry.symbol].name
-  refusal(unit, section, entry, f"{kind} relocation at offset 0x{hex(entry.offset)} against symbol `{name}' can not be used; recompile with -fPIC")
+pure narrow_refusal(unit: object.Object, section: object.Section, offset: Int, symbol_index: Int, kind: Str) -> failure.LinkError {
+  let name = unit.symbols.names[symbol_index]
+  refusal(unit, section, offset, f"{kind} relocation at offset 0x{hex(offset)} against symbol `{name}' can not be used; recompile with -fPIC")
 }
 
 ## Finds the dynamic relocations that the relocations of the inputs and of the rest of the linker's object (base) need.
@@ -99,17 +103,25 @@ export pure part(objects: List[object.Object], base: object.Object, later: List[
   for unit_index, unit in objects + [base] {
     for section_index, section in unit.sections {
       if section.kind == abi.SHT_NULL or section.size == 0 or section.flags.word_and(abi.SHF_ALLOC) == 0 or section.flags.word_and(abi.SHF_EXCLUDE) != 0 { continue }
-      for entry in unit.relocations[section_index] {
-        let narrow = pie.narrow_absolute(machine, entry.kind)
-        if entry.kind != absolute and narrow == null { continue }
-        let target = address_target(scan, unit_index, unit, entry.symbol)
+      let relocations = unit.relocations[section_index]
+      let entry_kinds = relocations.kinds
+      let entry_offsets = relocations.offsets
+      let entry_symbols = relocations.symbols
+      let entry_addends = relocations.addends
+      for entry_index in range(object.relocation_count(relocations)) {
+        let kind_code = entry_kinds[entry_index]
+        let offset = entry_offsets[entry_index]
+        let symbol_index = entry_symbols[entry_index]
+        let narrow = pie.narrow_absolute(machine, kind_code)
+        if kind_code != absolute and narrow == null { continue }
+        let target = address_target(scan, unit_index, unit, symbol_index)
         if target == null { continue }
-        if narrow != null { return Err(narrow_refusal(unit, section, entry, narrow)) }
+        if narrow != null { return Err(narrow_refusal(unit, section, offset, symbol_index, narrow)) }
         if section.flags.word_and(abi.SHF_WRITE) == 0 {
-          if text_refused { return Err(narrow_refusal(unit, section, entry, "absolute address in a read-only section")) }
+          if text_refused { return Err(narrow_refusal(unit, section, offset, symbol_index, "absolute address in a read-only section")) }
           return Err(failure.unsupported(f"{unit.name}:({section.name}): text relocation"))
         }
-        entries += [Entry(place: section_target(f"p:{unit_index}:{section_index}", 0, object.InObject(unit_index, section_index)), offset: entry.offset, target: target, addend: entry.addend)]
+        entries += [Entry(place: section_target(f"p:{unit_index}:{section_index}", 0, object.InObject(unit_index, section_index)), offset: offset, target: target, addend: entry_addends[entry_index])]
       }
     }
   }

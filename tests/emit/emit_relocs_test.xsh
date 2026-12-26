@@ -181,16 +181,16 @@ pure shifted(index: Int) -> object.Place {
 # a defining global, and a symbol of the discarded section.
 pure basic_unit() -> object.Object {
   object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       null_section(),
       section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(20)?),
       section(".data", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 8, bytes.zero(16)?),
       section(".text.dead", SHT_NULL, 0, 1, b""),
       section(".debug_info", SHT_PROGBITS, 0, 1, bytes.zero(8)?),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
@@ -198,15 +198,15 @@ pure basic_unit() -> object.Object {
       symbol("dead", abi.STB_LOCAL, 0, 0, 0, shifted(3)),
       symbol("main", abi.STB_GLOBAL, 0, 0, 8, shifted(1)),
       symbol("value", abi.STB_GLOBAL, 0, 0, 4, shifted(2)),
-    ],
-    first_global: 5,
-    relocations: [
+    ]), 
+    first_global: 5, 
+    relocations: object.columns_of_relocation_sections([
       [],
       [rel(0, R_PC32, 1, -4), rel(4, R_PLT32, 3, -4), rel(8, R_PC32, 5, -4)],
       [rel(0, R_64, 2, 8), rel(8, R_64, 6, 0)],
       [],
       [rel(0, R_64, 4, 0)],
-    ],
+    ]), 
   )
 }
 
@@ -296,12 +296,12 @@ test without_emit_relocs_the_output_is_unchanged {
 
 test emits_nothing_for_an_output_section_without_relocations {
   let object = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
-    sections: [null_section(), section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(4)?)],
-    symbols: [nothing(), symbol("main", abi.STB_GLOBAL, 0, 0, 4, shifted(1))],
-    first_global: 1,
-    relocations: [[], []],
+    name: "a.o", 
+    machine: request.Amd64, 
+    sections: [null_section(), section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(4)?)], 
+    symbols: object.columns_of_symbols([nothing(), symbol("main", abi.STB_GLOBAL, 0, 0, 4, shifted(1))]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let image = link_fixture([object], request.Amd64, false, true)?
   let rows = sections_of(image)
@@ -313,21 +313,21 @@ test emits_nothing_for_an_output_section_without_relocations {
 test a_merged_string_reference_becomes_the_merged_section_and_entry_offset {
   let strings = section(".rodata.str1.1", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_MERGE + abi.SHF_STRINGS, 1, b"hi\0bye\0")
   let object = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       null_section(),
       section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(8)?),
       strings,
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
       symbol("main", abi.STB_GLOBAL, 0, 0, 8, shifted(1)),
-    ],
-    first_global: 3,
-    relocations: [[], [rel(0, R_PC32, 2, -1)], []],
+    ]), 
+    first_global: 3, 
+    relocations: object.columns_of_relocation_sections([[], [rel(0, R_PC32, 2, -1)], []]), 
   )
   let image = link_fixture([object], request.Amd64, false, true)?
   let rows = sections_of(image)
@@ -360,20 +360,20 @@ pure fde(distance: Int, range: Int) -> Bytes {
 
 test eh_frame_relocations_are_merged_and_rebased {
   let object = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       null_section(),
       section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(16)?),
       section(".eh_frame", SHT_PROGBITS, abi.SHF_ALLOC, 8, bytes.concat([CIE, fde(28, 16)])),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("main", abi.STB_GLOBAL, 0, 0, 16, shifted(1)),
-    ],
-    first_global: 2,
-    relocations: [[], [], [rel(32, R_PC32, 1, 0)]],
+    ]), 
+    first_global: 2, 
+    relocations: object.columns_of_relocation_sections([[], [], [rel(32, R_PC32, 1, 0)]]), 
   )
   let image = link_fixture([object], request.Amd64, false, true)?
   let rows = sections_of(image)
@@ -395,22 +395,22 @@ test eh_frame_relocations_are_merged_and_rebased {
 test an_amd64_tls_sequence_keeps_the_marker_relocations {
   let code = bytes.from_ints([102, 72, 141, 61, 0, 0, 0, 0, 102, 102, 72, 232, 0, 0, 0, 0]) ?? b""
   let object = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       null_section(),
       section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, code),
       section(".tdata", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, 4, bytes.zero(4)?),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
       symbol("gd", abi.STB_LOCAL, STT_TLS, 0, 4, shifted(2)),
       symbol("__tls_get_addr", abi.STB_GLOBAL, 0, 0, 0, object.Undefined),
-    ],
-    first_global: 4,
-    relocations: [[], [rel(4, R_TLSGD, 3, -4), rel(12, R_PLT32, 4, -4)], []],
+    ]), 
+    first_global: 4, 
+    relocations: object.columns_of_relocation_sections([[], [rel(4, R_TLSGD, 3, -4), rel(12, R_PLT32, 4, -4)], []]), 
   )
   let image = link_fixture([object], request.Amd64, false, true)?
   let rows = sections_of(image)
@@ -429,22 +429,22 @@ test an_amd64_tls_sequence_keeps_the_marker_relocations {
 test an_executable_tls_sequence_keeps_the_marker_and_is_relaxed {
   let code = bytes.from_ints([102, 72, 141, 61, 0, 0, 0, 0, 102, 102, 72, 232, 0, 0, 0, 0]) ?? b""
   let object = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       null_section(),
       section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, code),
       section(".tdata", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, 4, bytes.zero(4)?),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
       symbol("gd", abi.STB_LOCAL, STT_TLS, 0, 4, shifted(2)),
       symbol("__tls_get_addr", abi.STB_GLOBAL, 0, 0, 0, object.Undefined),
-    ],
-    first_global: 4,
-    relocations: [[], [rel(4, R_TLSGD, 3, -4), rel(12, R_PLT32, 4, -4)], []],
+    ]), 
+    first_global: 4, 
+    relocations: object.columns_of_relocation_sections([[], [rel(4, R_TLSGD, 3, -4), rel(12, R_PLT32, 4, -4)], []]), 
   )
   let image = link_fixture([object], request.Amd64, false, true, output_kind: request.Exec)?
   let rows = sections_of(image)
@@ -467,22 +467,22 @@ test an_executable_tls_sequence_keeps_the_marker_and_is_relaxed {
 test an_executable_tls_sequence_relaxed_before_layout_keeps_the_marker_relocations {
   let code = bytes.from_ints([102, 72, 141, 61, 0, 0, 0, 0, 102, 102, 72, 232, 0, 0, 0, 0]) ?? b""
   let object = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       null_section(),
       section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, code),
       section(".tdata", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, 4, bytes.zero(4)?),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
       symbol("gd", abi.STB_LOCAL, STT_TLS, 0, 4, shifted(2)),
       symbol("__tls_get_addr", abi.STB_GLOBAL, 0, 0, 0, object.Undefined),
-    ],
-    first_global: 4,
-    relocations: [[], [rel(4, R_TLSGD, 3, -4), rel(12, R_PLT32, 4, -4)], []],
+    ]), 
+    first_global: 4, 
+    relocations: object.columns_of_relocation_sections([[], [rel(4, R_TLSGD, 3, -4), rel(12, R_PLT32, 4, -4)], []]), 
   )
   let image = link_fixture([object], request.Amd64, false, true, output_kind: request.Exec, relax_tls: true)?
   let rows = sections_of(image)
@@ -509,21 +509,21 @@ test an_aarch64_tls_sequence_rewrites_the_relocation_types {
     (bytes.pack_le(2483027968, 4) ?? b""),
   ])
   let object = object.Object(
-    name: "a.o",
-    machine: request.Arm64,
+    name: "a.o", 
+    machine: request.Arm64, 
     sections: [
       null_section(),
       section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, code),
       section(".tdata", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, 4, bytes.zero(4)?),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
       symbol("gd", abi.STB_LOCAL, STT_TLS, 0, 4, shifted(2)),
-    ],
-    first_global: 4,
-    relocations: [[], [rel(0, R_AARCH64_TLSGD_ADR_PAGE21, 3, 0), rel(4, R_AARCH64_TLSGD_ADD_LO12_NC, 3, 0), rel(8, R_AARCH64_CALL26, 3, 0)], []],
+    ]), 
+    first_global: 4, 
+    relocations: object.columns_of_relocation_sections([[], [rel(0, R_AARCH64_TLSGD_ADR_PAGE21, 3, 0), rel(4, R_AARCH64_TLSGD_ADD_LO12_NC, 3, 0), rel(8, R_AARCH64_CALL26, 3, 0)], []]), 
   )
   let image = link_fixture([object], request.Arm64, false, true)?
   let rows = sections_of(image)
@@ -550,20 +550,20 @@ pure adr_word(register: Int, distance: Int) -> Int {
 test an_aarch64_address_pair_relaxes_to_nop_and_adr {
   let code = bytes.concat([le(2415919104 + 8), le(2432696320 + 256 + 8)])
   let object = object.Object(
-    name: "a.o",
-    machine: request.Arm64,
+    name: "a.o", 
+    machine: request.Arm64, 
     sections: [
       null_section(),
       section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, code),
       section(".data", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 4, bytes.zero(4)?),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
-    ],
-    first_global: 3,
-    relocations: [[], [rel(0, R_AARCH64_ADR_PREL_PG_HI21, 2, 0), rel(4, R_AARCH64_ADD_ABS_LO12_NC, 2, 0)], []],
+    ]), 
+    first_global: 3, 
+    relocations: object.columns_of_relocation_sections([[], [rel(0, R_AARCH64_ADR_PREL_PG_HI21, 2, 0), rel(4, R_AARCH64_ADD_ABS_LO12_NC, 2, 0)], []]), 
   )
   let image = link_fixture([object], request.Arm64, false, true)?
   let rows = sections_of(image)
@@ -602,17 +602,17 @@ test the_request_with_emit_relocs_is_accepted {
 
 test emit_relocs_keeps_local_dot_l_symbols_unless_discard_locals {
   let object = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
-    sections: [null_section(), section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(8)?)],
-    symbols: [
+    name: "a.o", 
+    machine: request.Amd64, 
+    sections: [null_section(), section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(8)?)], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol(".Ltmp", abi.STB_LOCAL, 0, 0, 0, shifted(1)),
       symbol("main", abi.STB_GLOBAL, 0, 0, 8, shifted(1)),
-    ],
-    first_global: 3,
-    relocations: [[], [rel(0, R_PC32, 2, -4)]],
+    ]), 
+    first_global: 3, 
+    relocations: object.columns_of_relocation_sections([[], [rel(0, R_PC32, 2, -4)]]), 
   )
   let kept = link_fixture([object], request.Amd64, false, true, discard_locals: false)?
   let kept_rows = sections_of(kept)
@@ -632,32 +632,32 @@ test emit_relocs_keeps_local_dot_l_symbols_unless_discard_locals {
 
 test a_global_reference_uses_its_definition_s_symbol_index {
   let caller = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
-    sections: [null_section(), section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(8)?)],
-    symbols: [
+    name: "a.o", 
+    machine: request.Amd64, 
+    sections: [null_section(), section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(8)?)], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("main", abi.STB_GLOBAL, 0, 0, 8, shifted(1)),
       symbol("shared", abi.STB_GLOBAL, 0, 0, 0, object.Undefined),
-    ],
-    first_global: 2,
-    relocations: [[], [rel(0, R_PC32, 3, -4)]],
+    ]), 
+    first_global: 2, 
+    relocations: object.columns_of_relocation_sections([[], [rel(0, R_PC32, 3, -4)]]), 
   )
   let holder = object.Object(
-    name: "b.o",
-    machine: request.Amd64,
+    name: "b.o", 
+    machine: request.Amd64, 
     sections: [
       null_section(),
       section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, bytes.zero(4)?),
       section(".data", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 8, bytes.zero(8)?),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("shared", abi.STB_GLOBAL, 0, 4, 4, shifted(2)),
-    ],
-    first_global: 1,
-    relocations: [[], [], []],
+    ]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
   let image = link_fixture([caller, holder], request.Amd64, false, true)?
   let rows = sections_of(image)
@@ -672,38 +672,38 @@ test a_global_reference_uses_its_definition_s_symbol_index {
 
 test folded_section_symbols_refer_to_the_leader {
   let first = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       null_section(),
       section(".text.f1", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, bytes.from_ints([1, 2, 3, 4]) ?? b""),
       section(".gcc_except_table.f1", SHT_PROGBITS, abi.SHF_ALLOC, 4, b"\x07\x08\x09\x0a"),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
       symbol("f1", abi.STB_GLOBAL, 0, 0, 4, shifted(1)),
-    ],
-    first_global: 3,
-    relocations: [[], [rel(0, R_PC32, 2, -4)], []],
+    ]), 
+    first_global: 3, 
+    relocations: object.columns_of_relocation_sections([[], [rel(0, R_PC32, 2, -4)], []]), 
   )
   let second = object.Object(
-    name: "b.o",
-    machine: request.Amd64,
+    name: "b.o", 
+    machine: request.Amd64, 
     sections: [
       null_section(),
       section(".text.f2", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, bytes.from_ints([5, 6, 7, 8]) ?? b""),
       section(".gcc_except_table.f2", SHT_PROGBITS, abi.SHF_ALLOC, 4, b"\x07\x08\x09\x0a"),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
       symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
       symbol("f2", abi.STB_GLOBAL, 0, 0, 4, shifted(1)),
-    ],
-    first_global: 3,
-    relocations: [[], [rel(0, R_PC32, 2, -4)], []],
+    ]), 
+    first_global: 3, 
+    relocations: object.columns_of_relocation_sections([[], [rel(0, R_PC32, 2, -4)], []]), 
   )
   let image = link_fixture([first, second], request.Amd64, false, true, icf_mode: request.IcfAll)?
   let rows = sections_of(image)

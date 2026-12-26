@@ -42,7 +42,7 @@ pure reloc(offset: Int, symbol: Int) -> object.Relocation {
 
 pure unit(name: Str, sections: List[object.Section], globals: List[object.Symbol], relocations: List[List[object.Relocation]]) -> object.Object {
   let locals = section_symbols(sections.len())
-  object.Object(name: name, machine: request.Amd64, sections: sections, symbols: locals + globals, first_global: locals.len(), relocations: relocations)
+  object.Object(name: name,  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols(locals + globals),  first_global: locals.len(),  relocations: object.columns_of_relocation_sections(relocations))
 }
 
 pure asked(entry: Str) -> request.Request {
@@ -64,7 +64,7 @@ test unreachable_sections_are_discarded_and_what_they_refer_to_with_them {
   let result = collect([unit], "_start")?
   assert kinds(result, 0) == [0, 1, 1, 0, 0, 0]
   assert result.removed == ["a.o:(.text.dead)", "a.o:(.data.only_dead)", "a.o:(.bss)"]
-  assert result.objects[0].relocations[3] == []
+  assert object.relocation_count(result.objects[0].relocations[3]) == 0
   assert result.objects[0].sections[3].size == 0
   assert result.objects[0].sections[3].data == b""
   assert result.objects[0].relocations[1] == unit.relocations[1]

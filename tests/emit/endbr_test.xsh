@@ -15,7 +15,7 @@ pure object_with(landing: Bytes, relocations: List[object.Relocation]) -> object
   let symbols = [
     object.Symbol(name: "main", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: abi.STT_FUNC, visibility: 0, place: object.InSection(1)),
   ]
-  object.Object(name: "a.o", machine: request.Amd64, sections: [empty_section, section(".text", abi.SHF_ALLOC + abi.SHF_EXECINSTR, text), section(".data", abi.SHF_ALLOC + abi.SHF_WRITE, data)], symbols: symbols, first_global: 0, relocations: [[], relocations, []])
+  object.Object(name: "a.o",  machine: request.Amd64,  sections: [empty_section, section(".text", abi.SHF_ALLOC + abi.SHF_EXECINSTR, text), section(".data", abi.SHF_ALLOC + abi.SHF_WRITE, data)],  symbols: object.columns_of_symbols(symbols),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], relocations, []]))
 }
 
 pure layout_of(unit: object.Object) -> plan.Layout {

@@ -36,17 +36,17 @@ pure local_symbol(name: Str, index: Int, value: Int) -> object.Symbol {
 # Sections: 1 caller, 2 filler (NOBITS), 3 target. Symbol 0 is far in section 3.
 pure fixture(filler: Int, relocations: List[object.Relocation]) -> object.Object {
   object.Object(
-    name: "t.o",
-    machine: request.Arm64,
+    name: "t.o", 
+    machine: request.Arm64, 
     sections: [
       null_section(),
       section(".text.caller", abi.SHT_PROGBITS, 4, 4),
       section(".text.big", abi.SHT_NOBITS, 1, filler),
       section(".text.target", abi.SHT_PROGBITS, 4, 8),
-    ],
-    symbols: [local_symbol("far", 3, 0)],
-    first_global: 1,
-    relocations: [[], relocations, [], []],
+    ], 
+    symbols: object.columns_of_symbols([local_symbol("far", 3, 0)]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], relocations, [], []]), 
   )
 }
 
@@ -214,7 +214,7 @@ test thunk_symbol_is_a_local_function_in_the_text_section {
 test the_image_writes_thunk_stub_bytes_into_the_gap_between_pieces {
   let first = section(".text.a", abi.SHT_PROGBITS, 4, 4)
   let second = section(".text.b", abi.SHT_PROGBITS, 4, 4)
-  let unit = object.Object(name: "t.o", machine: request.Arm64, sections: [null_section(), first, second], symbols: [], first_global: 0, relocations: [[], [], []])
+  let unit = object.Object(name: "t.o",  machine: request.Arm64,  sections: [null_section(), first, second],  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], [], []]))
   let resolution = symbols.resolve([unit])?
   let stub = bytes.from_ints([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) ?? b""
   let thunk = plan.Thunk(name: "far$thunk0", chunk: 0, offset: 4, address: 128 + 4, target: 128 + 16, bytes: stub)

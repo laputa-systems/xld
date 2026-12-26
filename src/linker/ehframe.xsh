@@ -140,24 +140,26 @@ pure width_of(machine: request.Machine, kind: Int) -> Int? {
 
 # What two relocations must share to be the same: the symbol, within its object only when it is local.
 pure symbol_key(unit_index: Int, unit: object.Object, index: Int) -> Str {
-  if index >= unit.first_global { f"g {unit.symbols[index].name}" } else { f"l {unit_index} {index}" }
+  if index >= unit.first_global { f"g {unit.symbols.names[index]}" } else { f"l {unit_index} {index}" }
 }
 
 # Whether the function an FDE describes is still in the link.
 pure is_live(unit: object.Object, index: Int) -> Bool {
   if index == 0 { return false }
-  if let object.InSection(section) = unit.symbols[index].place { return unit.sections[section].kind != abi.SHT_NULL }
+  let section = object.symbol_in_section(unit.symbols, index)
+  if section != null { return unit.sections[section ?? 0].kind != abi.SHT_NULL }
   true
 }
 
 # The part's symbol for an input symbol: a symbol of the input's section, or a reference to a global by name.
 pure reference(unit_index: Int, unit: object.Object, index: Int) -> object.Symbol {
-  let symbol = unit.symbols[index]
+  let table = unit.symbols
   if index >= unit.first_global {
-    return object.Symbol(name: symbol.name, value: 0, size: 0, bind: symbol.bind, kind: 0, visibility: 0, place: object.Undefined)
+    return object.Symbol(name: table.names[index], value: 0, size: 0, bind: object.symbol_bind(table, index), kind: 0, visibility: 0, place: object.Undefined)
   }
-  let place = if let object.InSection(section) = symbol.place { object.InObject(unit_index, section) } else { symbol.place }
-  object.Symbol(name: "", value: symbol.value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: place)
+  let section = object.symbol_in_section(table, index)
+  let place = if section != null { object.InObject(unit_index, section ?? 0) } else { object.symbol_place(table, index) }
+  object.Symbol(name: "", value: table.values[index], size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: place)
 }
 
 pure discarded(section: object.Section) -> object.Section {
@@ -192,22 +194,33 @@ pure scan(objects: List[object.Object], machine: request.Machine) -> Result[Foun
       if section.kind != abi.SHT_PROGBITS and section.kind != SHT_X86_64_UNWIND { return Err(failure.unsupported(f"{unit.name}: .eh_frame of type {section.kind}")) }
       if section.data.len() != section.size { return Err(failure.malformed(unit.name, "the contents of .eh_frame are not as long as the section")) }
       let list = frames(unit.name, section.data)?
-      let entries = unit.relocations[section_index] |> sort-by .offset
+      let relocations = unit.relocations[section_index]
+      let entry_offsets = relocations.offsets
+      let entry_kinds = relocations.kinds
+      let entry_symbols = relocations.symbols
+      let entry_addends = relocations.addends
+      let entry_count = object.relocation_count(relocations)
+      let order = [index for index in range(entry_count)] |> sort-by { |index| entry_offsets[index] }
+      let symbol_count = object.symbol_count(unit.symbols)
       var next = 0
       var own_classes: Map[Int] = {}
       for frame in list {
         let end = frame.offset + frame.size
         var pending: List[Pending] = []
         var keys: List[Str] = []
-        while next < entries.len() and entries[next].offset < end {
-          let entry = entries[next]
+        while next < order.len() and entry_offsets[order[next]] < end {
+          let entry_index = order[next]
+          let offset = entry_offsets[entry_index]
+          let kind_code = entry_kinds[entry_index]
+          let symbol_index = entry_symbols[entry_index]
+          let addend = entry_addends[entry_index]
           next += 1
-          let width = width_of(machine, entry.kind)
-          if width == null { return Err(failure.unsupported(f"{unit.name}: relocation type {entry.kind} in .eh_frame")) }
-          if entry.offset < frame.offset or entry.offset + width > end { return Err(failure.malformed(unit.name, f"a relocation in .eh_frame at {entry.offset} crosses a record")) }
-          if entry.symbol < 0 or entry.symbol >= unit.symbols.len() { return Err(failure.malformed(unit.name, "a relocation in .eh_frame names no symbol")) }
-          pending += [Pending(offset: entry.offset - frame.offset, kind: entry.kind, symbol: entry.symbol, addend: entry.addend)]
-          keys += [f"{entry.offset - frame.offset} {entry.kind} {entry.addend} {symbol_key(unit_index, unit, entry.symbol)}"]
+          let width = width_of(machine, kind_code)
+          if width == null { return Err(failure.unsupported(f"{unit.name}: relocation type {kind_code} in .eh_frame")) }
+          if offset < frame.offset or offset + width > end { return Err(failure.malformed(unit.name, f"a relocation in .eh_frame at {offset} crosses a record")) }
+          if symbol_index < 0 or symbol_index >= symbol_count { return Err(failure.malformed(unit.name, "a relocation in .eh_frame names no symbol")) }
+          pending += [Pending(offset: offset - frame.offset, kind: kind_code, symbol: symbol_index, addend: addend)]
+          keys += [f"{offset - frame.offset} {kind_code} {addend} {symbol_key(unit_index, unit, symbol_index)}"]
         }
         let data = section.data.slice(frame.offset, length: frame.size)
         if frame.is_cie {
@@ -230,21 +243,23 @@ pure scan(objects: List[object.Object], machine: request.Machine) -> Result[Foun
           fdes += [Item(data: data, unit: unit_index, relocations: pending, cie: class)]
         }
       }
-      if next < entries.len() { return Err(failure.malformed(unit.name, f"a relocation in .eh_frame at {entries[next].offset} lies after its last record")) }
+      if next < order.len() { return Err(failure.malformed(unit.name, f"a relocation in .eh_frame at {entry_offsets[order[next]]} lies after its last record")) }
       var sections = rewritten[unit_index].sections
       sections[section_index] = discarded(section)
-      var symbols = rewritten[unit_index].symbols
-      for symbol_index, symbol in unit.symbols {
-        if let object.InSection(target) = symbol.place {
-          if target == section_index {
-            let mapped = frame_symbol(symbol)
-            if mapped != null { symbols[symbol_index] = mapped ?? symbol }
-          }
+      let symbol_table = rewritten[unit_index].symbols
+      var symbol_edits: List[object.SymbolEdit] = []
+      for symbol_index in range(object.symbol_count(symbol_table)) {
+        let target = object.symbol_in_section(symbol_table, symbol_index)
+        if target != null and (target ?? 0) == section_index {
+          let symbol = object.symbol_at(symbol_table, symbol_index)
+          let mapped = frame_symbol(symbol)
+          if mapped != null { symbol_edits += [object.SymbolEdit(index: symbol_index, entry: mapped ?? symbol)] }
         }
       }
-      var relocations = rewritten[unit_index].relocations
-      relocations[section_index] = []
-      rewritten[unit_index] = {...rewritten[unit_index], sections: sections, symbols: symbols, relocations: relocations}
+      let symbols = object.update_symbols(symbol_table, symbol_edits)
+      var updated_relocations = rewritten[unit_index].relocations
+      updated_relocations[section_index] = object.empty_relocations()
+      rewritten[unit_index] = {...rewritten[unit_index], sections: sections, symbols: symbols, relocations: updated_relocations}
     }
   }
   Ok(Found(cies: cies, fdes: fdes, objects: rewritten))

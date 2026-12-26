@@ -37,7 +37,7 @@ pure note_section(name: Str) -> object.Section {
 
 test an_input_build_id_is_dropped_but_other_notes_get_a_segment {
   let null_section = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
-  let unit = object.Object(name: "x.o", machine: request.Amd64, sections: [null_section, note_section(".note.gnu.build-id"), note_section(".note.other")], symbols: [], first_global: 0, relocations: [[], [], []])
+  let unit = object.Object(name: "x.o",  machine: request.Amd64,  sections: [null_section, note_section(".note.gnu.build-id"), note_section(".note.other")],  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], [], []]))
   let limits = request.Limits()
   let laid = arrange.arrange(plan.Resolution(objects: [unit], sites: {}), request.Amd64, limits)?
   assert [chunk.name for chunk in laid.chunks] == [".note.other"]

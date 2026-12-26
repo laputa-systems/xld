@@ -50,14 +50,15 @@ pure emitted_section(resolution: plan.Resolution, piece: plan.Piece) -> Bool {
 pure count_relocations(resolution: plan.Resolution, chunk: plan.Chunk) -> Int {
   var count = 0
   for piece in chunk.pieces {
-    if emitted_section(resolution, piece) { count += resolution.objects[piece.object].relocations[piece.section].len() }
+    if emitted_section(resolution, piece) { count += object.relocation_count(resolution.objects[piece.object].relocations[piece.section]) }
   }
   count
 }
 
-pure place_spot(resolution: plan.Resolution, spots: List[List[Spot]], object_index: Int, symbol: object.Symbol) -> Spot {
-  match symbol.place {
-    object.InSection(section) => spots[object_index][section]
+pure place_spot(resolution: plan.Resolution, spots: List[List[Spot]], object_index: Int, table: object.SymbolColumns, index: Int) -> Spot {
+  let section = object.symbol_in_section(table, index)
+  if section != null { return spots[object_index][section ?? 0] }
+  match object.symbol_place(table, index) {
     object.InObject(owner, section) => if owner < spots.len() and section < spots[owner].len() { spots[owner][section] } else { Spot(shndx: 0, offset: 0) }
     else => Spot(shndx: 0, offset: 0)
   }
@@ -70,26 +71,29 @@ pure section_target(spot: Spot, addend: Int, value: Int) -> Target {
 
 pure symbol_ref(resolution: plan.Resolution, spots: List[List[Spot]], emitted: symbols.Emitted, object_index: Int, symbol_index: Int, addend: Int) -> Target {
   let unit = resolution.objects[object_index]
-  if symbol_index < 0 or symbol_index >= unit.symbols.len() { return Target(index: 0, addend: addend) }
+  let table = unit.symbols
+  if symbol_index < 0 or symbol_index >= object.symbol_count(table) { return Target(index: 0, addend: addend) }
   # An input object's symbol 0 is the null symbol; the linker's object numbers its part symbols from 0.
   if symbol_index == 0 and unit.name != LINKER { return Target(index: 0, addend: addend) }
-  let symbol = unit.symbols[symbol_index]
-  if symbol.kind == abi.STT_SECTION {
-    let spot = place_spot(resolution, spots, object_index, symbol)
+  let kind_code = object.symbol_kind(table, symbol_index)
+  let value = table.values[symbol_index]
+  let name = table.names[symbol_index]
+  if kind_code == abi.STT_SECTION {
+    let spot = place_spot(resolution, spots, object_index, table, symbol_index)
     if spot.shndx == 0 {
-      if symbol.place is object.Absolute { return Target(index: 0, addend: addend + symbol.value) }
+      if object.symbol_absolute(table, symbol_index) { return Target(index: 0, addend: addend + value) }
       return Target(index: 0, addend: 0)
     }
-    return section_target(spot, addend, symbol.value)
+    return section_target(spot, addend, value)
   }
   var index = 0
   if symbol_index < unit.first_global {
     index = emitted.index[object_index][symbol_index]
   } else {
-    match resolution.sites.get(symbol.name) {
+    match resolution.sites.get(name) {
       Ok(site) => { index = emitted.index[site.object][site.symbol] }
       Err(_) => {
-        match emitted.undefined.get(symbol.name) {
+        match emitted.undefined.get(name) {
           Ok(found) => { index = found }
           Err(_) => ()
         }
@@ -100,16 +104,9 @@ pure symbol_ref(resolution: plan.Resolution, spots: List[List[Spot]], emitted: s
   Target(index: 0, addend: 0)
 }
 
-pure emitted_source(entry: object.Relocation) -> object.SourceRelocation {
-  var origin = object.SourceRelocation(offset: entry.offset, kind: entry.kind, symbol: entry.symbol, addend: entry.addend)
-  if let found = entry.source { origin = found }
-  origin
-}
-
-pure encode_relocation(resolution: plan.Resolution, spots: List[List[Spot]], emitted: symbols.Emitted, chunk: plan.Chunk, piece: plan.Piece, entry: object.Relocation, kind: Int) -> Result[Bytes, failure.LinkError] {
-  let origin = emitted_source(entry)
-  let target = symbol_ref(resolution, spots, emitted, piece.object, origin.symbol, origin.addend)
-  let offset = chunk.address + piece.offset + origin.offset
+pure encode_relocation(resolution: plan.Resolution, spots: List[List[Spot]], emitted: symbols.Emitted, chunk: plan.Chunk, piece: plan.Piece, origin_offset: Int, origin_symbol: Int, origin_addend: Int, kind: Int) -> Result[Bytes, failure.LinkError] {
+  let target = symbol_ref(resolution, spots, emitted, piece.object, origin_symbol, origin_addend)
+  let offset = chunk.address + piece.offset + origin_offset
   Ok(bytes.concat([
     pack.word(offset), pack.field(kind, 4)?, pack.field(target.index, 4)?, pack.word(target.addend),
   ]))
@@ -121,8 +118,19 @@ pure encode_chunk(resolution: plan.Resolution, layout: plan.Layout, spots: List[
     if !emitted_section(resolution, piece) { continue }
     let entries = resolution.objects[piece.object].relocations[piece.section]
     let kinds = apply.emitted_kinds(resolution, layout, piece.object, piece.section)?
-    for index, entry in entries {
-      parts += [encode_relocation(resolution, spots, emitted, chunk, piece, entry, kinds[index])?]
+    let entry_offsets = entries.offsets
+    let entry_symbols = entries.symbols
+    let entry_addends = entries.addends
+    for index in range(object.relocation_count(entries)) {
+      var origin_offset = entry_offsets[index]
+      var origin_symbol = entry_symbols[index]
+      var origin_addend = entry_addends[index]
+      if let origin = object.relocation_source(entries, index) {
+        origin_offset = origin.offset
+        origin_symbol = origin.symbol
+        origin_addend = origin.addend
+      }
+      parts += [encode_relocation(resolution, spots, emitted, chunk, piece, origin_offset, origin_symbol, origin_addend, kinds[index])?]
     }
   }
   Ok(bytes.concat(parts))

@@ -65,23 +65,24 @@ export pure require_defined(sites: Map[plan.Site], wanted: request.Request) -> F
 
 # The source file the compiler recorded as an STT_FILE local symbol, if any.
 pure source_name(unit: object.Object) -> Str? {
-  let limit = if unit.first_global < unit.symbols.len() { unit.first_global } else { unit.symbols.len() }
+  let table = unit.symbols
+  let count = object.symbol_count(table)
+  let limit = if unit.first_global < count { unit.first_global } else { count }
   for index in range(limit) {
-    let symbol = unit.symbols[index]
-    if symbol.kind == STT_FILE { return symbol.name }
+    if object.symbol_kind(table, index) == STT_FILE { return table.names[index] }
   }
   null
 }
 
 # The function symbol of the object whose range covers offset of section, as the donor finds it for `:({func})`.
 pure function_at(unit: object.Object, section: Int, offset: Int) -> Str? {
-  for symbol in unit.symbols {
-    if symbol.kind != STT_FUNC { continue }
-    match symbol.place {
-      object.InSection(at) => {
-        if at == section and symbol.value <= offset and offset < symbol.value + symbol.size { return symbol.name }
-      }
-      else => ()
+  let table = unit.symbols
+  for index in range(object.symbol_count(table)) {
+    if object.symbol_kind(table, index) != STT_FUNC { continue }
+    let at = object.symbol_in_section(table, index)
+    if at != null and (at ?? 0) == section {
+      let value = table.values[index]
+      if value <= offset and offset < value + table.sizes[index] { return table.names[index] }
     }
   }
   null
@@ -149,10 +150,11 @@ export pure shlib_undefined(objects: List[object.Object], sites: Map[plan.Site],
   }
   var hidden: Map[Bool] = {}
   for unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL {
-        hidden[symnames.symbol_key(symbol)] = true
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      let visibility = object.symbol_visibility(table, index)
+      if visibility == STV_HIDDEN or visibility == STV_INTERNAL {
+        hidden[symnames.symbol_key_at(table, index)] = true
       }
     }
   }
@@ -163,8 +165,8 @@ export pure shlib_undefined(objects: List[object.Object], sites: Map[plan.Site],
       let key = if symbol.version == "" { symbol.name } else { symbol.name + "@" + symbol.version }
       var defined = false
       if let Ok(site) = sites.get(key) {
-        let owner = objects[site.object].symbols[site.symbol]
-        let owner_hidden = owner.visibility == STV_HIDDEN or owner.visibility == STV_INTERNAL
+        let owner_visibility = object.symbol_visibility(objects[site.object].symbols, site.symbol)
+        let owner_hidden = owner_visibility == STV_HIDDEN or owner_visibility == STV_INTERNAL
         if !owner_hidden and key not in hidden { defined = true }
       }
       if defined or shlib_defines(libraries, symbol.name, symbol.version) { continue }
@@ -180,23 +182,27 @@ export pure shlib_undefined(objects: List[object.Object], sites: Map[plan.Site],
 export pure discarded_comdat(objects: List[object.Object], sites: Map[plan.Site], foreign: Map[Bool], wanted: request.Request) -> List[Str] {
   var messages: List[Str] = []
   for unit in objects {
+    let table = unit.symbols
+    let symbol_count = object.symbol_count(table)
     for section_index, entries in unit.relocations {
-      if entries.is_empty() { continue }
+      let count = object.relocation_count(entries)
+      if count == 0 { continue }
       let section = unit.sections[section_index]
       if section.flags.word_and(abi.SHF_ALLOC) == 0 and section.name.starts_with(".debug_") { continue }
-      for entry in entries {
-        let index = entry.symbol
-        if index == 0 or index < unit.first_global or index >= unit.symbols.len() { continue }
-        let symbol = unit.symbols[index]
-        let owner = symbol.discarded_from
+      let entry_symbols = entries.symbols
+      for entry_index in range(count) {
+        let index = entry_symbols[entry_index]
+        if index == 0 or index < unit.first_global or index >= symbol_count { continue }
+        let owner = object.symbol_discarded_from(table, index)
         if owner == null { continue }
-        let key = symnames.symbol_key(symbol)
+        let key = symnames.symbol_key_at(table, index)
         if let Ok(site) = sites.get(key) {
           if resolves(site, objects) { continue }
         }
-        let is_hidden = symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL
+        let visibility = object.symbol_visibility(table, index)
+        let is_hidden = visibility == STV_HIDDEN or visibility == STV_INTERNAL
         if key in foreign and !is_hidden { continue }
-        let shown = spelled.shown(symbol.name, wanted.demangle, unit.is_rust)
+        let shown = spelled.shown(table.names[index], wanted.demangle, unit.is_rust)
         var message = f"{unit.name}: {shown} refers to a discarded COMDAT section probably due to an ODR violation"
         let claiming = owner ?? 0
         if claiming >= 0 and claiming < objects.len() {
@@ -214,11 +220,9 @@ export pure discarded_comdat(objects: List[object.Object], sites: Map[plan.Site]
 pure resolves(site: plan.Site, objects: List[object.Object]) -> Bool {
   let unit = objects[site.object]
   if unit.name != "<linker>" { return true }
-  let symbol = unit.symbols[site.symbol]
-  match symbol.place {
-    object.InSection(section) => !(section < unit.sections.len() and unit.sections[section].name == ".plt")
-    else => true
-  }
+  let section = object.symbol_in_section(unit.symbols, site.symbol)
+  if section != null { return !(section < unit.sections.len() and unit.sections[section ?? 0].name == ".plt") }
+  true
 }
 
 ## Every unresolved reference the request reports, grouped by symbol in first-reference order. References come from the
@@ -233,18 +237,23 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
   var hidden: Map[Bool] = {}
   var rust: Map[Bool] = {}
   for object_index, unit in resolution.objects {
+    let table = unit.symbols
+    let symbol_count = object.symbol_count(table)
     for section_index, entries in unit.relocations {
-      if entries.is_empty() { continue }
+      let count = object.relocation_count(entries)
+      if count == 0 { continue }
       let section = unit.sections[section_index]
-      for entry in entries {
-        let index = entry.symbol
-        if index == 0 or index < unit.first_global or index >= unit.symbols.len() { continue }
-        let symbol = unit.symbols[index]
-        let key = symnames.symbol_key(symbol)
-        let is_hidden = symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL
-        if symbol.discarded_from != null { continue }
-        if !(symbol.place is object.Undefined) { continue }
-        if symbol.bind == abi.STB_WEAK { continue }
+      let entry_symbols = entries.symbols
+      let entry_offsets = entries.offsets
+      for entry_index in range(count) {
+        let index = entry_symbols[entry_index]
+        if index == 0 or index < unit.first_global or index >= symbol_count { continue }
+        let key = symnames.symbol_key_at(table, index)
+        let visibility = object.symbol_visibility(table, index)
+        let is_hidden = visibility == STV_HIDDEN or visibility == STV_INTERNAL
+        if object.symbol_discarded_from(table, index) != null { continue }
+        if !object.symbol_undefined(table, index) { continue }
+        if object.symbol_bind(table, index) == abi.STB_WEAK { continue }
         if let Ok(site) = resolution.sites.get(key) {
           if resolves(site, resolution.objects) { continue }
         }
@@ -258,7 +267,7 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
         } else if is_hidden {
           hidden[key] = true
         }
-        messages[key] = (messages.get(key) ?? []) + [reference_block(unit, section_index, section, entry.offset)]
+        messages[key] = (messages.get(key) ?? []) + [reference_block(unit, section_index, section, entry_offsets[entry_index])]
       }
     }
   }

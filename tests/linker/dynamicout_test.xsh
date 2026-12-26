@@ -23,9 +23,9 @@ pure section(name: Str, kind: Int, flags: Int, size: Int, data: Bytes) -> object
 
 pure base_object(machine: request.Machine) -> object.Object {
   object.Object(
-    name: "<linker>", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b"")],
-    symbols: [], first_global: 0, relocations: [[]],
+    name: "<linker>",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b"")], 
+    symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[]]), 
   )
 }
 
@@ -36,10 +36,10 @@ pure call_object(machine: request.Machine, kind: Int, symbol_name: Str = "puts",
     object.Symbol(name: symbol_name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: symbol_kind, visibility: 0, place: object.Undefined),
   ]
   object.Object(
-    name: "a.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
-    symbols: symbols, first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: kind, symbol: 1, addend: 0)]],
+    name: "a.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code], 
+    symbols: object.columns_of_symbols(symbols),  first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: kind, symbol: 1, addend: 0)]]), 
   )
 }
 
@@ -119,14 +119,14 @@ test a_got_off_reference_to_a_preemptible_shared_definition_is_refused {
   let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
   let data = section(".data", abi.SHT_PROGBITS, SHF_ALLOC + 1, 4, b"\0\0\0\0")
   let unit = object.Object(
-    name: "a.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), code, data],
-    symbols: [
+    name: "a.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code, data], 
+    symbols: object.columns_of_symbols([
       object.Symbol(name: "foo", value: 0, size: 4, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.InSection(2)),
       object.Symbol(name: "get", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1)),
-    ],
-    first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_GOTOFF64, symbol: 0, addend: 0)], []],
+    ]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: R_X86_64_GOTOFF64, symbol: 0, addend: 0)], []]), 
   )
   var sites: Map[plan.Site] = {}
   sites["foo"] = plan.Site(object: 0, symbol: 0)
@@ -141,14 +141,14 @@ test a_dynamic_undefined_weak_reference_that_needs_a_copy_relocation_is_refused 
   let machine = request.Amd64
   let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
   let unit = object.Object(
-    name: "b.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
-    symbols: [
+    name: "b.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code], 
+    symbols: object.columns_of_symbols([
       object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1)),
       object.Symbol(name: "foo", value: 0, size: 0, bind: abi.STB_WEAK, kind: 1, visibility: 0, place: object.Undefined),
-    ],
-    first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_32S, symbol: 1, addend: 0)]],
+    ]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: R_X86_64_32S, symbol: 1, addend: 0)]]), 
   )
   let wanted = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Exec, z_dynamic_undefined_weak: true)
   match dynamicout.parts([unit], base_object(machine), {}, machine, wanted, [], {}) {
@@ -170,18 +170,18 @@ test a_pc_relative_reference_to_an_imported_function_creates_a_canonical_plt_in_
 test a_pc_relative_reference_to_an_absolute_symbol_is_refused_when_position_independent {
   let machine = request.Amd64
   let defining = object.Object(
-    name: "a.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b"")],
-    symbols: [object.Symbol(name: "foo", value: 3, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Absolute)],
-    first_global: 0, relocations: [[]],
+    name: "a.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b"")], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "foo", value: 3, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Absolute)]), 
+    first_global: 0,  relocations: object.columns_of_relocation_sections([[]]), 
   )
   let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
   let referring = object.Object(
-    name: "b.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
-    symbols: [object.Symbol(name: "foo", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)],
-    first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0)]],
+    name: "b.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "foo", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0)]]), 
   )
   var sites: Map[plan.Site] = {}
   sites["foo"] = plan.Site(object: 0, symbol: 0)
@@ -201,11 +201,11 @@ test a_pc_relative_reference_to_an_absolute_symbol_is_refused_when_position_inde
   let allowed = dynamicout.parts([defining, referring], base_object(machine), sites, machine, exec_request(), [], {})?
   assert allowed.len() > 0
   let weak = object.Object(
-    name: "c.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
-    symbols: [object.Symbol(name: "_DYNAMIC", value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)],
-    first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0)]],
+    name: "c.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "_DYNAMIC", value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0)]]), 
   )
   let linked = dynamicout.parts([weak], base_object(machine), {}, machine, pie_request(), [], {})?
   assert linked.len() > 0
@@ -248,10 +248,10 @@ test a_marker_only_relocation_against_an_imported_tls_symbol_is_accepted {
 pure absolute_object(machine: request.Machine, symbol: object.Symbol) -> object.Object {
   let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 8, b"\0\0\0\0\0\0\0\0")
   object.Object(
-    name: "t.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
-    symbols: [symbol], first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: 1, symbol: 0, addend: 0)]],
+    name: "t.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code], 
+    symbols: object.columns_of_symbols([symbol]),  first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: 1, symbol: 0, addend: 0)]]), 
   )
 }
 
@@ -293,10 +293,10 @@ pure weak_call_object(machine: request.Machine, kind: Int, symbol_name: Str) -> 
     object.Symbol(name: symbol_name, value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined),
   ]
   object.Object(
-    name: "a.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
-    symbols: symbols, first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: kind, symbol: 1, addend: 0)]],
+    name: "a.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code], 
+    symbols: object.columns_of_symbols(symbols),  first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: kind, symbol: 1, addend: 0)]]), 
   )
 }
 
@@ -321,14 +321,14 @@ test a_hidden_weak_undefined_reference_is_not_a_dynamic_symbol {
   assert "foo" in dynamicout.external_names([visible], [], request.Shared)
   let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
   let hidden = object.Object(
-    name: "a.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
-    symbols: [
+    name: "a.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code], 
+    symbols: object.columns_of_symbols([
       object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1)),
       object.Symbol(name: "foo", value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 2, place: object.Undefined),
-    ],
-    first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PLT32, symbol: 1, addend: 0)]],
+    ]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: R_X86_64_PLT32, symbol: 1, addend: 0)]]), 
   )
   assert !("foo" in dynamicout.external_names([hidden], [], request.Shared))
   let shared = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Shared)
@@ -341,9 +341,9 @@ test dynamic_section_declares_init_and_fini_arrays {
   let machine = request.Amd64
   let array = section(".init_array", abi.SHT_INIT_ARRAY, SHF_ALLOC + 1, 8, bytes.zero(8)?)
   let object = object.Object(
-    name: "a.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), array],
-    symbols: [], first_global: 0, relocations: [[], []],
+    name: "a.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), array], 
+    symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let built = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), [], {})?
   var data = b""
@@ -419,10 +419,10 @@ test an_exec_exports_a_definition_the_version_assignment_marks {
   let machine = request.Amd64
   let data = section(".data", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 4, b"\0\0\0\0")
   let object = object.Object(
-    name: "a.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), data],
-    symbols: [object.Symbol(name: "published", value: 0, size: 4, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.InSection(1))],
-    first_global: 0, relocations: [[], []],
+    name: "a.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), data], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "published", value: 0, size: 4, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.InSection(1))]), 
+    first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   var sites: Map[plan.Site] = {}
   sites["published"] = plan.Site(object: 0, symbol: 0)
@@ -463,14 +463,14 @@ test an_exec_plain_and_versioned_references_share_one_copyrel {
   )
   let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 16, bytes.zero(16)?)
   let object = object.Object(
-    name: "a.o", machine: machine,
-    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
-    symbols: [
+    name: "a.o",  machine: machine, 
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code], 
+    symbols: object.columns_of_symbols([
       object.Symbol(name: "value", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.Undefined),
       object.Symbol(name: "value@V1", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.Undefined),
-    ],
-    first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0), object.Relocation(offset: 8, kind: R_X86_64_PC32, symbol: 1, addend: 0)]],
+    ]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0), object.Relocation(offset: 8, kind: R_X86_64_PC32, symbol: 1, addend: 0)]]), 
   )
   let built = dynamicout.parts([object], base_object(machine), {}, machine, exec_request(), library_of(machine, [versioned]), {})?
   let copies = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".copyrel"]
@@ -490,7 +490,7 @@ pure pointer_object(machine: request.Machine, kind: Int, offsets: List[Int], ali
   let local = object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InSection(1))
   let start = object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1))
   let entries = [object.Relocation(offset: offset, kind: kind, symbol: 0, addend: 0) for offset in offsets]
-  object.Object(name: "ptr.o", machine: machine, sections: [null_section, data], symbols: [local, start], first_global: 1, relocations: [[], entries])
+  object.Object(name: "ptr.o",  machine: machine,  sections: [null_section, data],  symbols: object.columns_of_symbols([local, start]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[], entries]))
 }
 
 pure packed_request(pack: request.PackRelocs) -> request.Request {
@@ -564,7 +564,7 @@ test android_with_relr_splits_relative_relocations_into_relr {
 pure executable_object(machine: request.Machine) -> object.Object {
   let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
   let symbols = [object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1))]
-  object.Object(name: "a.o", machine: machine, sections: [section("", abi.SHT_NULL, 0, 0, b""), code], symbols: symbols, first_global: 0, relocations: [[], []])
+  object.Object(name: "a.o",  machine: machine,  sections: [section("", abi.SHT_NULL, 0, 0, b""), code],  symbols: object.columns_of_symbols(symbols),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]))
 }
 
 const CIE = b"\x14\0\0\0\0\0\0\0\x01zR\0\x01\x78\x10\x01\x1b\x0c\x07\x08\x90\x01\0\0"
@@ -572,7 +572,7 @@ const CIE = b"\x14\0\0\0\0\0\0\0\x01zR\0\x01\x78\x10\x01\x1b\x0c\x07\x08\x90\x01
 pure eh_frame_base(machine: request.Machine) -> object.Object {
   let frame = section(".eh_frame", abi.SHT_PROGBITS, SHF_ALLOC, CIE.len(), CIE)
   let symbols = [object.Symbol(name: "__gxx_personality_v0", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.Undefined)]
-  object.Object(name: "<linker>", machine: machine, sections: [section("", abi.SHT_NULL, 0, 0, b""), frame], symbols: symbols, first_global: 0, relocations: [[], [object.Relocation(offset: 13, kind: 10, symbol: 0, addend: 0)]])
+  object.Object(name: "<linker>",  machine: machine,  sections: [section("", abi.SHT_NULL, 0, 0, b""), frame],  symbols: object.columns_of_symbols(symbols),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 13, kind: 10, symbol: 0, addend: 0)]]))
 }
 
 test a_cie_personality_function_gets_a_canonical_plt_in_a_position_dependent_executable {

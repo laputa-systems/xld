@@ -5,10 +5,9 @@
 ##! symbols-random-records, symbols-random-columns, symbols-materialize-columns,
 ##! relocations-build-records, relocations-build-columns, relocations-sum-records,
 ##! relocations-sum-columns, relocations-random-records, relocations-random-columns,
-##! relocations-materialize-columns.
+##! relocations-materialize-object.
 
 use src.contracts.object
-use src.elf.columns
 
 proc argument(index: Int, fallback: Str) -> Str {
   if args.len() > index { args[index] } else { fallback }
@@ -45,7 +44,7 @@ proc build_symbol_records(n: Int) -> List[object.Symbol] {
   entries
 }
 
-proc build_symbol_columns(n: Int) -> columns.Symbols {
+proc build_symbol_columns(n: Int) -> object.SymbolColumns {
   var names: List[Str] = []
   var values: List[Int] = []
   var sizes: List[Int] = []
@@ -87,7 +86,7 @@ proc build_symbol_columns(n: Int) -> columns.Symbols {
     suffixes += [if index % 97 == 0 { f"@@V{index % 3}" } else { "" }]
     discarded += [if index % 449 == 0 { index % 5 } else { -1 }]
   }
-  columns.Symbols(
+  object.SymbolColumns(
     names: names,
     values: values,
     sizes: sizes,
@@ -108,18 +107,18 @@ proc sum_symbol_records(entries: List[object.Symbol]) -> Int {
   total
 }
 
-proc sum_symbol_columns(table: columns.Symbols) -> Int {
+proc sum_symbol_columns(table: object.SymbolColumns) -> Int {
   var total = 0
-  let count = columns.symbol_count(table)
+  let count = object.symbol_count(table)
   for index in range(count) {
-    total += table.values[index] + table.sizes[index] + columns.symbol_bind(table, index) + columns.symbol_kind(table, index) + table.names[index].byte_len()
+    total += table.values[index] + table.sizes[index] + object.symbol_bind(table, index) + object.symbol_kind(table, index) + table.names[index].byte_len()
   }
   total
 }
 
-proc sum_symbol_columns_direct(table: columns.Symbols) -> Int {
+proc sum_symbol_columns_direct(table: object.SymbolColumns) -> Int {
   var total = 0
-  let count = columns.symbol_count(table)
+  let count = object.symbol_count(table)
   for index in range(count) {
     let flags = table.flags[index]
     total += table.values[index] + table.sizes[index] + flags % 16 + (flags / 16) % 16 + table.names[index].byte_len()
@@ -127,11 +126,11 @@ proc sum_symbol_columns_direct(table: columns.Symbols) -> Int {
   total
 }
 
-proc materialize_symbols(table: columns.Symbols) -> Int {
+proc materialize_symbols(table: object.SymbolColumns) -> Int {
   var total = 0
-  let count = columns.symbol_count(table)
+  let count = object.symbol_count(table)
   for index in range(count) {
-    let entry = columns.symbol_at(table, index)
+    let entry = object.symbol_at(table, index)
     total += entry.value + entry.size + entry.name.byte_len()
   }
   total
@@ -149,10 +148,10 @@ proc random_symbol_records(entries: List[object.Symbol]) -> Int {
   total
 }
 
-proc random_symbol_columns(table: columns.Symbols) -> Int {
+proc random_symbol_columns(table: object.SymbolColumns) -> Int {
   var total = 0
   var state = 12345
-  let count = columns.symbol_count(table)
+  let count = object.symbol_count(table)
   for _ in range(262144) {
     state = (state * 1103515245 + 12345) % 2147483648
     total += table.values[state % count]
@@ -178,7 +177,7 @@ proc build_relocation_records(n: Int) -> List[object.Relocation] {
   entries
 }
 
-proc build_relocation_columns(n: Int) -> columns.Relocations {
+proc build_relocation_columns(n: Int) -> object.RelocationColumns {
   var offsets: List[Int] = []
   var kinds: List[Int] = []
   var symbols: List[Int] = []
@@ -203,7 +202,7 @@ proc build_relocation_columns(n: Int) -> columns.Relocations {
       sources += [-1]
     }
   }
-  columns.Relocations(
+  object.RelocationColumns(
     offsets: offsets,
     kinds: kinds,
     symbols: symbols,
@@ -224,29 +223,29 @@ proc sum_relocation_records(entries: List[object.Relocation]) -> Int {
   total
 }
 
-proc sum_relocation_columns(table: columns.Relocations) -> Int {
+proc sum_relocation_columns(table: object.RelocationColumns) -> Int {
   var total = 0
-  let count = columns.relocation_count(table)
+  let count = object.relocation_count(table)
   for index in range(count) {
     total += table.offsets[index] + table.kinds[index] + table.symbols[index] + table.addends[index]
   }
   total
 }
 
-proc sum_relocation_columns_direct(table: columns.Relocations) -> Int {
+proc sum_relocation_columns_direct(table: object.RelocationColumns) -> Int {
   var total = 0
-  let count = columns.relocation_count(table)
+  let count = object.relocation_count(table)
   for index in range(count) {
     total += table.offsets[index] + table.kinds[index] + table.symbols[index] + table.addends[index]
   }
   total
 }
 
-proc materialize_relocations(table: columns.Relocations) -> Int {
+proc materialize_relocations(table: object.RelocationColumns) -> Int {
   var total = 0
-  let count = columns.relocation_count(table)
+  let count = object.relocation_count(table)
   for index in range(count) {
-    let entry = columns.relocation_at(table, index)
+    let entry = object.relocation_at(table, index)
     total += entry.offset + entry.kind + entry.symbol + entry.addend
   }
   total
@@ -263,10 +262,10 @@ proc random_relocation_records(entries: List[object.Relocation]) -> Int {
   total
 }
 
-proc random_relocation_columns(table: columns.Relocations) -> Int {
+proc random_relocation_columns(table: object.RelocationColumns) -> Int {
   var total = 0
   var state = 12345
-  let count = columns.relocation_count(table)
+  let count = object.relocation_count(table)
   for _ in range(262144) {
     state = (state * 1103515245 + 12345) % 2147483648
     total += table.offsets[state % count]
@@ -288,7 +287,7 @@ proc main() {
     total = entries.len()
   } else if mode == "symbols-build-columns" {
     let table = build_symbol_columns(count)
-    total = columns.symbol_count(table)
+    total = object.symbol_count(table)
   } else if mode == "symbols-sum-records" {
     let entries = build_symbol_records(count)
     let mark = now()
@@ -330,7 +329,7 @@ proc main() {
     total = entries.len()
   } else if mode == "relocations-build-columns" {
     let table = build_relocation_columns(count)
-    total = columns.relocation_count(table)
+    total = object.relocation_count(table)
   } else if mode == "relocations-sum-records" {
     let entries = build_relocation_records(count)
     let mark = now()

@@ -14,15 +14,15 @@ pure symbol(name: Str, bind: Int, kind: Int, value: Int, place: object.Place) ->
 # Sections: 0 null, 1 .text. Globals: real (function in .text at 16), data (absolute 7), shared (common), later (weak, undefined).
 pure unit(name: Str, symbols: List[object.Symbol]) -> object.Object {
   object.Object(
-    name: name,
-    machine: request.Amd64,
+    name: name, 
+    machine: request.Amd64, 
     sections: [
       object.Section(name: "", kind: 0, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""),
       object.Section(name: ".text", kind: abi.SHT_PROGBITS, flags: 6, align: 4, entry_size: 0, size: 4, link: 0, info: 0, data: b"abcd"),
-    ],
-    symbols: [symbol("", 0, 0, 0, object.Undefined)] + symbols,
-    first_global: 1,
-    relocations: [[], []],
+    ], 
+    symbols: object.columns_of_symbols([symbol("", 0, 0, 0, object.Undefined)] + symbols), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], []]), 
   )
 }
 
@@ -106,9 +106,9 @@ test an_alias_of_a_common_symbol_is_refused_by_name {
 
 test an_input_definition_of_a_defsym_name_becomes_a_reference {
   let objects = defsym.override(inputs(), ["real", "shared", "absent"])
-  assert objects[0].symbols[1].place == object.Undefined
-  assert objects[0].symbols[3].place == object.Undefined
-  assert objects[0].symbols[2] == inputs()[0].symbols[2]
+  assert object.symbol_place(objects[0].symbols, 1) == object.Undefined
+  assert object.symbol_place(objects[0].symbols, 3) == object.Undefined
+  assert object.symbol_at(objects[0].symbols, 2) == object.symbol_at(inputs()[0].symbols, 2)
   assert symbols.resolve(objects)?.sites.keys() == ["data", "fixed"]
 }
 

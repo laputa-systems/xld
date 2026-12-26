@@ -97,16 +97,31 @@ export pure convert_legacy(objects: List[object.Object]) -> Result[List[object.O
     var changed = false
     for index, section in unit.sections {
       if !legacy_name(section.name) { continue }
-      if relocations[index].is_empty() { continue }
+      let entries = relocations[index]
+      let entry_count = object.relocation_count(entries)
+      if entry_count == 0 { continue }
       if section.size % 8 != 0 or section.data.len() != section.size { return Err(failure.malformed(unit.name, "section corrupted")) }
-      var moved: List[object.Relocation] = []
-      for entry in relocations[index] {
-        if entry.offset < 0 or entry.offset + 8 > section.size { return Err(failure.malformed(unit.name, "section corrupted")) }
-        moved += [object.Relocation(offset: section.size - entry.offset - 8, kind: entry.kind, symbol: entry.symbol, addend: entry.addend)]
+      let entry_offsets = entries.offsets
+      let entry_kinds = entries.kinds
+      let entry_symbols = entries.symbols
+      let entry_addends = entries.addends
+      for entry_index in range(entry_count) {
+        if entry_offsets[entry_index] < 0 or entry_offsets[entry_index] + 8 > section.size { return Err(failure.malformed(unit.name, "section corrupted")) }
+      }
+      let order = [entry_index for entry_index in range(entry_count)] |> sort-by { |entry_index| section.size - entry_offsets[entry_index] - 8 }
+      var moved_offsets: List[Int] = []
+      var moved_kinds: List[Int] = []
+      var moved_symbols: List[Int] = []
+      var moved_addends: List[Int] = []
+      for entry_index in order {
+        moved_offsets += [section.size - entry_offsets[entry_index] - 8]
+        moved_kinds += [entry_kinds[entry_index]]
+        moved_symbols += [entry_symbols[entry_index]]
+        moved_addends += [entry_addends[entry_index]]
       }
       let kind = if section.name == ".dtors" or section.name.starts_with(".dtors.") { abi.SHT_FINI_ARRAY } else { abi.SHT_INIT_ARRAY }
       sections[index] = {...section, name: legacy_output(unit.name, section.name), kind: kind, data: reversed_words(section.data, 8)}
-      relocations[index] = moved |> sort-by .offset
+      relocations[index] = object.RelocationColumns(offsets: moved_offsets, kinds: moved_kinds, symbols: moved_symbols, addends: moved_addends)
       changed = true
     }
     result += [if changed { {...unit, sections: sections, relocations: relocations} } else { unit }]

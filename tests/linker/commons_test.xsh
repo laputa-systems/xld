@@ -14,7 +14,7 @@ pure common(name: Str, size: Int, align: Int, kind: Int) -> object.Symbol {
 
 pure unit(symbols: List[object.Symbol]) -> object.Object {
   let empty = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
-  object.Object(name: "a.o", machine: request.Arm64, sections: [empty], symbols: symbols, first_global: 1, relocations: [[]])
+  object.Object(name: "a.o",  machine: request.Arm64,  sections: [empty],  symbols: object.columns_of_symbols(symbols),  first_global: 1,  relocations: object.columns_of_relocation_sections([[]]))
 }
 
 test thread_local_commons_land_in_a_tls_common_section {

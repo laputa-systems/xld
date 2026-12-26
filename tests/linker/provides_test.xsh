@@ -9,15 +9,15 @@ use src.script.expr
 
 pure object_with_text() -> object.Object {
   object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""),
       object.Section(name: ".text", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_EXECINSTR, align: 4, entry_size: 0, size: 32, link: 0, info: 0, data: b""),
-    ],
-    symbols: [object.Symbol(name: "", value: 0, size: 0, bind: 0, kind: 0, visibility: 0, place: object.Undefined)],
-    first_global: 1,
-    relocations: [[], []],
+    ], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "", value: 0, size: 0, bind: 0, kind: 0, visibility: 0, place: object.Undefined)]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], []]), 
   )
 }
 
@@ -27,12 +27,12 @@ pure linker_object(names: List[Str]) -> object.Object {
     symbols += [object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Absolute)]
   }
   object.Object(
-    name: "<linker>",
-    machine: request.Amd64,
-    sections: [object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")],
-    symbols: symbols,
-    first_global: 0,
-    relocations: [[]],
+    name: "<linker>", 
+    machine: request.Amd64, 
+    sections: [object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")], 
+    symbols: object.columns_of_symbols(symbols), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[]]), 
   )
 }
 
@@ -56,16 +56,16 @@ pure ask() -> request.Request {
 
 test a_provide_is_chosen_only_when_referenced_undefined_and_first {
   let referencing = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
-    sections: [object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")],
-    symbols: [
+    name: "a.o", 
+    machine: request.Amd64, 
+    sections: [object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")], 
+    symbols: object.columns_of_symbols([
       object.Symbol(name: "defined", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Absolute),
       object.Symbol(name: "wanted", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined),
       object.Symbol(name: "defined", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined),
-    ],
-    first_global: 0,
-    relocations: [[]],
+    ]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[]]), 
   )
   let items = [
     provision("defined", expr.Num(1)),
@@ -96,12 +96,12 @@ test apply_evaluates_absolute_and_section_relative_values {
   ]
   let applied = provides.apply(objects, 1, layout(), active, false)?
   let symbols = applied.objects[1].symbols
-  assert symbols[0].place == object.Absolute
-  assert symbols[0].value == 66
-  assert symbols[1].place == object.InObject(0, 1)
-  assert symbols[1].value == 8
-  assert symbols[2].place == object.Absolute
-  assert symbols[2].value == 32
+  assert object.symbol_place(symbols, 0) == object.Absolute
+  assert object.symbol_value(symbols, 0) == 66
+  assert object.symbol_place(symbols, 1) == object.InObject(0, 1)
+  assert object.symbol_value(symbols, 1) == 8
+  assert object.symbol_place(symbols, 2) == object.Absolute
+  assert object.symbol_value(symbols, 2) == 32
 }
 
 test apply_reports_bad_expressions_as_the_donor_words_them {

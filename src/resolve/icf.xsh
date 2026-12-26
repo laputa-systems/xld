@@ -86,22 +86,23 @@ pure is_func_call(machine: request.Machine, kind: Int) -> Bool {
   }
 }
 
-pure place_ref(object_index: Int, symbol: object.Symbol) -> Ref? {
-  match symbol.place {
-    object.InSection(section) => Ref(object: object_index, section: section)
+pure place_ref(object_index: Int, table: object.SymbolColumns, index: Int) -> Ref? {
+  if let section = object.symbol_in_section(table, index) { return Ref(object: object_index, section: section) }
+  match object.symbol_place(table, index) {
     object.InObject(owner, section) => Ref(object: owner, section: section)
     else => null
   }
 }
 
-pure null_place_identity(symbol: object.Symbol) -> Str {
-  match symbol.place {
-    object.Undefined => f"undef {symbol.name}"
-    object.Common => f"common {symbol.name}"
-    object.Absolute => f"absolute {symbol.value}"
-    object.ChunkStart(name) => f"chunkstart {name}"
-    object.ChunkEnd(name) => f"chunkend {name}"
-    object.ChunkSize(name) => f"chunksize {name}"
+pure null_place_identity(table: object.SymbolColumns, index: Int) -> Str {
+  let name = table.names[index]
+  match object.symbol_place(table, index) {
+    object.Undefined => f"undef {name}"
+    object.Common => f"common {name}"
+    object.Absolute => f"absolute {table.values[index]}"
+    object.ChunkStart(chunk) => f"chunkstart {chunk}"
+    object.ChunkEnd(chunk) => f"chunkend {chunk}"
+    object.ChunkSize(chunk) => f"chunksize {chunk}"
     object.ImageStart => "imagestart"
     object.ImageEnd => "imageend"
     object.TextEnd => "textend"
@@ -109,9 +110,9 @@ pure null_place_identity(symbol: object.Symbol) -> Str {
     object.BssStart => "bssstart"
     object.InSection(section) => f"section {section}"
     object.InObject(owner, section) => f"object {owner} {section}"
-    object.OrderSymbol(name) => f"ordersymbol {name}"
-    object.PhysChunkStart(name) => f"physchunkstart {name}"
-    object.PhysChunkEnd(name) => f"physchunkend {name}"
+    object.OrderSymbol(chunk) => f"ordersymbol {chunk}"
+    object.PhysChunkStart(chunk) => f"physchunkstart {chunk}"
+    object.PhysChunkEnd(chunk) => f"physchunkend {chunk}"
     object.TlsBlockStart => "tlsblockstart"
   }
 }
@@ -120,13 +121,13 @@ pure visibility_of(objects: List[object.Object], resolution: plan.Resolution, wa
   var exported: Map[Bool] = {}
   var preemptible: Map[Bool] = {}
   for object_index, unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      let name = symnames.symbol_key(symbol)
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      let name = symnames.symbol_key_at(table, index)
       guard let site = resolution.sites.get(name) else { continue }
       if site.object != object_index or site.symbol != index { continue }
-      if dynamicout.exported_symbol(symbol, wanted.output_kind, applied, name) { exported[name] = true }
-      if wanted.output_kind is request.Shared and dynamicout.preemptible(symbol, wanted, applied, name) {
+      if dynamicout.exported_symbol_at(table, index, wanted.output_kind, applied, name) { exported[name] = true }
+      if wanted.output_kind is request.Shared and dynamicout.preemptible_at(table, index, wanted, applied, name) {
         preemptible[name] = true
       }
     }
@@ -136,25 +137,26 @@ pure visibility_of(objects: List[object.Object], resolution: plan.Resolution, wa
 
 pure target_of(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, object_index: Int, index: Int) -> Target {
   let unit = objects[object_index]
-  if index <= 0 or index >= unit.symbols.len() {
+  let table = unit.symbols
+  if index <= 0 or index >= object.symbol_count(table) {
     return Target(ref: null, imported: null, identity: f"null {index}", value: 0, section_symbol: false)
   }
-  let symbol = unit.symbols[index]
+  let value = table.values[index]
   if index < unit.first_global {
-    let found = place_ref(object_index, symbol)
-    let identity = if found == null { null_place_identity(symbol) } else { "" }
-    return Target(ref: found, imported: null, identity: identity, value: symbol.value, section_symbol: symbol.kind == abi.STT_SECTION)
+    let found = place_ref(object_index, table, index)
+    let identity = if found == null { null_place_identity(table, index) } else { "" }
+    return Target(ref: found, imported: null, identity: identity, value: value, section_symbol: object.symbol_kind(table, index) == abi.STT_SECTION)
   }
-  let name = symnames.symbol_key(symbol)
+  let name = symnames.symbol_key_at(table, index)
   match resolution.sites.get(name) {
     Ok(site) => {
-      let definition = objects[site.object].symbols[site.symbol]
-      let found = place_ref(site.object, definition)
-      let identity = if found == null { null_place_identity(definition) } else { "" }
+      let definition_table = objects[site.object].symbols
+      let found = place_ref(site.object, definition_table, site.symbol)
+      let identity = if found == null { null_place_identity(definition_table, site.symbol) } else { "" }
       let imported = if visible.preemptible.get(name) ?? false { name } else { null }
-      Target(ref: found, imported: imported, identity: identity, value: definition.value, section_symbol: definition.kind == abi.STT_SECTION)
+      Target(ref: found, imported: imported, identity: identity, value: definition_table.values[site.symbol], section_symbol: object.symbol_kind(definition_table, site.symbol) == abi.STT_SECTION)
     }
-    Err(_) => Target(ref: null, imported: name, identity: "", value: symbol.value, section_symbol: false)
+    Err(_) => Target(ref: null, imported: name, identity: "", value: value, section_symbol: false)
   }
 }
 
@@ -214,14 +216,12 @@ pure compute_taken(objects: List[object.Object], resolution: plan.Resolution, vi
   var taken: Map[Bool] = {}
   for name in [wanted.entry, wanted.init ?? "_init", wanted.fini ?? "_fini"] {
     if let Ok(site) = resolution.sites.get(name) {
-      let symbol = objects[site.object].symbols[site.symbol]
-      taken = mark(taken, place_ref(site.object, symbol))
+      taken = mark(taken, place_ref(site.object, objects[site.object].symbols, site.symbol))
     }
   }
   for {key: name, value: _} in visible.exported {
     if let Ok(site) = resolution.sites.get(name) {
-      let symbol = objects[site.object].symbols[site.symbol]
-      taken = mark(taken, place_ref(site.object, symbol))
+      taken = mark(taken, place_ref(site.object, objects[site.object].symbols, site.symbol))
     }
   }
   for object_index, unit in objects {
@@ -230,8 +230,9 @@ pure compute_taken(objects: List[object.Object], resolution: plan.Resolution, vi
       if section.kind == SHT_LLVM_ADDRSIG and section.link != 0 { signature = section }
     }
     if let sig = signature {
+      let symbol_count = object.symbol_count(unit.symbols)
       for index in uleb_indices(sig.data) {
-        if index < 0 or index >= unit.symbols.len() { continue }
+        if index < 0 or index >= symbol_count { continue }
         let target = target_of(objects, resolution, visible, object_index, index)
         taken = mark(taken, target.ref)
       }
@@ -240,11 +241,14 @@ pure compute_taken(objects: List[object.Object], resolution: plan.Resolution, vi
         if section.kind == abi.SHT_NULL or !is_loaded(section) or section.name == EH_FRAME { continue }
         let target_section = Ref(object: object_index, section: section_index)
         if !is_exec(section) { taken = mark(taken, target_section) }
-        for entry in unit.relocations[section_index] {
-          let target = target_of(objects, resolution, visible, object_index, entry.symbol)
+        let relocations = unit.relocations[section_index]
+        let entry_symbols = relocations.symbols
+        let entry_kinds = relocations.kinds
+        for entry_index in range(object.relocation_count(relocations)) {
+          let target = target_of(objects, resolution, visible, object_index, entry_symbols[entry_index])
           if let found = target.ref {
             let dst = objects[found.object].sections[found.section]
-            if !is_exec(dst) or !is_func_call(unit.machine, entry.kind) {
+            if !is_exec(dst) or !is_func_call(unit.machine, entry_kinds[entry_index]) {
               taken = mark(taken, found)
             }
           }
@@ -262,9 +266,8 @@ pure needs_unique(section: object.Section, taken: Bool, wanted: request.Request)
 }
 
 pure cie_symbol_key(object_index: Int, unit: object.Object, index: Int) -> Str {
-  if index < 0 or index >= unit.symbols.len() { return f"bad {index}" }
-  let symbol = unit.symbols[index]
-  if index >= unit.first_global { f"g {symbol.name}" } else { f"l {object_index} {index}" }
+  if index < 0 or index >= object.symbol_count(unit.symbols) { return f"bad {index}" }
+  if index >= unit.first_global { f"g {unit.symbols.names[index]}" } else { f"l {object_index} {index}" }
 }
 
 pure trimmed(data: Bytes) -> Bytes {
@@ -280,8 +283,13 @@ pure collect_fdes(objects: List[object.Object], resolution: plan.Resolution, vis
       if section.name != EH_FRAME or section.kind == abi.SHT_NULL { continue }
       let list = ehframe.frames(unit.name, section.data)?
       var entries: List[IndexedReloc] = []
-      for index, entry in unit.relocations[eh_index] {
-        entries += [IndexedReloc(index: index, offset: entry.offset, kind: entry.kind, symbol: entry.symbol, addend: entry.addend)]
+      let relocations = unit.relocations[eh_index]
+      let reloc_offsets = relocations.offsets
+      let reloc_kinds = relocations.kinds
+      let reloc_symbols = relocations.symbols
+      let reloc_addends = relocations.addends
+      for index in range(object.relocation_count(relocations)) {
+        entries += [IndexedReloc(index: index, offset: reloc_offsets[index], kind: reloc_kinds[index], symbol: reloc_symbols[index], addend: reloc_addends[index])]
       }
       entries = entries |> sort-by .offset
       var next = 0
@@ -337,12 +345,17 @@ pure key_of(objects: List[object.Object], resolution: plan.Resolution, visible: 
     }
   }
   let entries = unit.relocations[r.section]
-  fixed += f" rels {entries.len()}"
-  for entry in entries {
-    let target = target_of(objects, resolution, visible, r.object, entry.symbol)
-    let found = reference_of(objects, target, entry.addend, index, index_of, uniques)
+  let entry_count = object.relocation_count(entries)
+  fixed += f" rels {entry_count}"
+  let entry_offsets = entries.offsets
+  let entry_kinds = entries.kinds
+  let entry_symbols = entries.symbols
+  let entry_addends = entries.addends
+  for entry_index in range(entry_count) {
+    let target = target_of(objects, resolution, visible, r.object, entry_symbols[entry_index])
+    let found = reference_of(objects, target, entry_addends[entry_index], index, index_of, uniques)
     if found.edge >= 0 { edges += [found.edge] }
-    fixed += f" o {entry.offset} k {entry.kind} {found.text}"
+    fixed += f" o {entry_offsets[entry_index]} k {entry_kinds[entry_index]} {found.text}"
   }
   BuiltKey(fixed: fixed, edges: edges)
 }
@@ -503,42 +516,48 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
       }
       sections += [updated]
     }
-    var moved_symbols: List[object.Symbol] = []
-    for symbol in unit.symbols {
-      var updated = symbol
-      match symbol.place {
-        object.InSection(section) => {
-          match folded_to.get(f"{object_index} {section}") {
-            Ok(leader) => {
-              let place = if leader.object == object_index { object.InSection(leader.section) } else { object.InObject(leader.object, leader.section) }
-              updated = {...symbol, place: place}
-            }
-            Err(_) => ()
+    let symbol_table = unit.symbols
+    var symbol_edits: List[object.SymbolEdit] = []
+    for index in range(object.symbol_count(symbol_table)) {
+      let local_section = object.symbol_in_section(symbol_table, index)
+      if local_section != null {
+        match folded_to.get(f"{object_index} {local_section ?? 0}") {
+          Ok(leader) => {
+            let place = if leader.object == object_index { object.InSection(leader.section) } else { object.InObject(leader.object, leader.section) }
+            symbol_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: place})]
           }
+          Err(_) => ()
         }
+        continue
+      }
+      match object.symbol_place(symbol_table, index) {
         object.InObject(owner, section) => {
           match folded_to.get(f"{owner} {section}") {
-            Ok(leader) => { updated = {...symbol, place: object.InObject(leader.object, leader.section)} }
+            Ok(leader) => { symbol_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: object.InObject(leader.object, leader.section)})] }
             Err(_) => ()
           }
         }
         else => ()
       }
-      moved_symbols += [updated]
     }
-    var moved_relocations: List[List[object.Relocation]] = []
+    let moved_symbols = object.update_symbols(symbol_table, symbol_edits)
+    var moved_relocations: List[object.RelocationColumns] = []
     for section_index, entries in unit.relocations {
       let key = f"{object_index} {section_index}"
-      if fold_leader.is_empty() { continue }
       match folded_to.get(key) {
-        Ok(_) => moved_relocations += [[]]
+        Ok(_) => moved_relocations += [object.empty_relocations()]
         Err(_) => {
-          var rewritten: List[object.Relocation] = []
-          for entry_index, entry in entries {
+          let entry_symbols = entries.symbols
+          var rewritten_symbols = entry_symbols
+          var changed = false
+          for entry_index in range(object.relocation_count(entries)) {
             let drop_key = f"{object_index} {section_index} {entry_index}"
-            if drop_key in dropped_relocs { rewritten += [{...entry, symbol: 0}] } else { rewritten += [entry] }
+            if drop_key in dropped_relocs {
+              rewritten_symbols[entry_index] = 0
+              changed = true
+            }
           }
-          moved_relocations += [rewritten]
+          moved_relocations += [if changed { {...entries, symbols: rewritten_symbols} } else { entries }]
         }
       }
     }

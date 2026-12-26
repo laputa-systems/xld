@@ -175,16 +175,15 @@ export pure overridden(objects: List[object.Object], physical: Bool = false, sta
   let section_names = table(objects)
   var result: List[object.Object] = []
   for unit in objects {
-    var symbols = unit.symbols
-    var changed = false
-    for index in range(unit.first_global, symbols.len()) {
-      let symbol = symbols[index]
-      if symbol.place is object.Undefined { continue }
-      if !always_synthetic(symbol.name, section_names, physical, start_stop) { continue }
-      symbols[index] = {...symbol, value: 0, size: 0, bind: abi.STB_GLOBAL, place: object.Undefined}
-      changed = true
+    let table = unit.symbols
+    var edits: List[object.SymbolEdit] = []
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      let name = table.names[index]
+      if object.symbol_undefined(table, index) { continue }
+      if !always_synthetic(name, section_names, physical, start_stop) { continue }
+      edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(table, index), value: 0, size: 0, bind: abi.STB_GLOBAL, place: object.Undefined})]
     }
-    result += [if changed { {...unit, symbols: symbols} } else { unit }]
+    result += [if edits.is_empty() { unit } else { {...unit, symbols: object.update_symbols(table, edits)} }]
   }
   result
 }
@@ -274,19 +273,21 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site], physical: 
     }
   }
   for unit in objects {
-    for symbol in unit.symbols[unit.first_global..] {
-      if symbol.name in seen { continue }
-      if symbol.place is object.Undefined {
-        if symbol.name in sites { continue }
-      } else if !complete or !always_synthetic(symbol.name, section_names, physical, start_stop) {
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      let name = table.names[index]
+      if name in seen { continue }
+      if object.symbol_undefined(table, index) {
+        if name in sites { continue }
+      } else if !complete or !always_synthetic(name, section_names, physical, start_stop) {
         continue
       }
-      if symbol.name in sites and !always_synthetic(symbol.name, section_names, physical, start_stop) { continue }
-      let fixed = standard(symbol.name, arrays)
-      let place = if fixed != null { fixed } else { boundary(symbol.name, section_names) }
+      if name in sites and !always_synthetic(name, section_names, physical, start_stop) { continue }
+      let fixed = standard(name, arrays)
+      let place = if fixed != null { fixed } else { boundary(name, section_names) }
       if place != null {
-        seen[symbol.name] = true
-        symbols += [synthetic(symbol.name, place, if fixed == null { boundary_visibility } else { STV_HIDDEN })]
+        seen[name] = true
+        symbols += [synthetic(name, place, if fixed == null { boundary_visibility } else { STV_HIDDEN })]
       }
     }
   }

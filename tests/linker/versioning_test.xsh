@@ -23,7 +23,7 @@ pure object_with(symbols: List[Str], visibility: Int = 0) -> object.Object {
   let none = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
   let code = object.Section(name: ".text", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_EXECINSTR, align: 1, entry_size: 0, size: 1, link: 0, info: 0, data: b"\x90")
   let built = [object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: visibility, place: object.InSection(1)) for name in symbols]
-  object.Object(name: "a.o", machine: request.Amd64, sections: [none, code], symbols: built, first_global: 0, relocations: [[], []])
+  object.Object(name: "a.o",  machine: request.Amd64,  sections: [none, code],  symbols: object.columns_of_symbols(built),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]))
 }
 
 pure library_symbol(name: Str) -> elfshared.Symbol {
@@ -188,16 +188,16 @@ test a_strong_object_reference_makes_an_import_global_over_a_weak_library_symbol
     name: "libfoo.so", soname: "libfoo.so", needed: [], machine: request.Amd64, symbols: [weak],
   ))
   let reference = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [],
-    symbols: [object.Symbol(name: "foo", value: 0, size: 0, bind: 1, kind: 2, visibility: 0, place: object.Undefined)],
-    first_global: 0, relocations: [],
+    name: "a.o",  machine: request.Amd64,  sections: [], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "foo", value: 0, size: 0, bind: 1, kind: 2, visibility: 0, place: object.Undefined)]), 
+    first_global: 0,  relocations: [], 
   )
   let strong = versioning.resolve_import("foo", [lib], [reference])
   assert strong.bind == 1
   let weak_ref = object.Object(
-    name: "b.o", machine: request.Amd64, sections: [],
-    symbols: [object.Symbol(name: "foo", value: 0, size: 0, bind: 2, kind: 2, visibility: 0, place: object.Undefined)],
-    first_global: 0, relocations: [],
+    name: "b.o",  machine: request.Amd64,  sections: [], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "foo", value: 0, size: 0, bind: 2, kind: 2, visibility: 0, place: object.Undefined)]), 
+    first_global: 0,  relocations: [], 
   )
   assert versioning.resolve_import("foo", [lib], [weak_ref]).bind == 2
 }

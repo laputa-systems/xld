@@ -30,7 +30,7 @@ pure reloc(offset: Int, kind: Int, target: Int) -> object.Relocation {
 
 # Symbol 0 is the null symbol, then the locals, then the globals.
 pure unit(name: Str, symbols: List[object.Symbol], first_global: Int, entries: List[object.Relocation]) -> object.Object {
-  object.Object(name: name, machine: request.Amd64, sections: [section(""), section(".text")], symbols: symbols, first_global: first_global, relocations: [[], entries])
+  object.Object(name: name,  machine: request.Amd64,  sections: [section(""), section(".text")],  symbols: object.columns_of_symbols(symbols),  first_global: first_global,  relocations: object.columns_of_relocation_sections([[], entries]))
 }
 
 pure null_symbol() -> object.Symbol {
@@ -112,7 +112,7 @@ test a_dynamic_x86_64_output_places_the_table_symbol_at_the_plt_got {
   let part = got.part([offsets], {}, request.Amd64, true)
   assert part.symbols[0].name == "_GLOBAL_OFFSET_TABLE_"
   assert part.symbols[0].place is object.ChunkStart(".got.plt")
-  let arm_unit = {...offsets, machine: request.Arm64, relocations: [[], [reloc(0, 311, 1)]]}
+  let arm_unit = {...offsets, machine: request.Arm64, relocations: object.columns_of_relocation_sections([[], [reloc(0, 311, 1)]])}
   let arm = got.part([arm_unit], {}, request.Arm64, true)
   assert arm.symbols[1].place is object.ChunkStart(".got")
 }
@@ -122,7 +122,7 @@ test the_got_offset_base_and_the_slot_table_have_different_addresses_on_dynamic_
   let empty = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
   let got_section = object.Section(name: ".got", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: 8, entry_size: 8, size: 8, link: 0, info: 0, data: b"")
   let gotplt_section = object.Section(name: ".got.plt", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: 8, entry_size: 0, size: 8, link: 0, info: 0, data: b"")
-  let linker = object.Object(name: "<linker>", machine: request.Amd64, sections: [empty, got_section, gotplt_section], symbols: [], first_global: 0, relocations: [[], [], []])
+  let linker = object.Object(name: "<linker>",  machine: request.Amd64,  sections: [empty, got_section, gotplt_section],  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], [], []]))
   let layout = plan.Layout(chunks: [], segments: [], addresses: [[null, null], [null, 4096, 8192]], file_size: 0)
   let dynamic = plan.Resolution(objects: [user, linker], sites: {}, slots: {"g:g": 0}, output_kind: request.Pie)
   assert got.base(dynamic, layout)? == 8192
