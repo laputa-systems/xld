@@ -21,6 +21,9 @@ const R_AARCH64_CALL26 = 283
 const R_AARCH64_TLSGD_ADR_PAGE21 = 513
 const R_AARCH64_TLSGD_ADD_LO12_NC = 514
 const R_AARCH64_NONE = 0
+const R_AARCH64_ADR_PREL_LO21 = 274
+const R_AARCH64_ADR_PREL_PG_HI21 = 275
+const R_AARCH64_ADD_ABS_LO12_NC = 277
 const R_AARCH64_TLSLE_ADD_TPREL_HI12 = 549
 const R_AARCH64_TLSLE_ADD_TPREL_LO12_NC = 551
 const SHT_RELA = abi.SHT_RELA
@@ -67,15 +70,15 @@ pure rel(offset: Int, kind: Int, symbol: Int, addend: Int) -> object.Relocation 
   object.Relocation(offset: offset, kind: kind, symbol: symbol, addend: addend)
 }
 
-pure link_fixture(units: List[object.Object], machine: request.Machine, strip: Bool, emit: Bool, discard_locals: Bool = true, icf_mode: request.Icf = request.IcfOff) -> Result[Bytes, failure.LinkError] {
+pure link_fixture(units: List[object.Object], machine: request.Machine, strip: Bool, emit: Bool, discard_locals: Bool = true, icf_mode: request.Icf = request.IcfOff, output_kind: request.OutputKind = request.Static) -> Result[Bytes, failure.LinkError] {
   let folded = icf.fold(units, request.Request(inputs: [], limits: request.Limits(), icf: icf_mode))?
   let merged = merge.merge(folded.objects)?
   let framed = ehframe.construct(merged.objects, machine, true)?
   let inputs = framed.objects
   let linker = assemble.join([merged.part, framed.part], machine)
   let resolved = symbols.resolve(inputs + [linker])?
-  let resolution = {...resolved, slots: got.slots(inputs, machine)}
-  let layout = arrange.arrange(resolution, machine, request.Limits(), request.Static)?
+  let resolution = {...resolved, slots: got.slots(inputs, machine), output_kind: output_kind}
+  let layout = arrange.arrange(resolution, machine, request.Limits(), output_kind)?
   image.image(resolution, layout, machine, 0, strip, false, compression: request.DebugPlain, rules: emit_symbols.Rules(discard_locals: discard_locals), emit_relocs: emit)
 }
 
@@ -418,6 +421,44 @@ test an_amd64_tls_sequence_keeps_the_marker_relocations {
   assert rewritten == (bytes.from_ints([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192]) ?? b"")
 }
 
+test an_executable_tls_sequence_keeps_the_marker_and_is_relaxed {
+  let code = bytes.from_ints([102, 72, 141, 61, 0, 0, 0, 0, 102, 102, 72, 232, 0, 0, 0, 0]) ?? b""
+  let object = object.Object(
+    name: "a.o",
+    machine: request.Amd64,
+    sections: [
+      null_section(),
+      section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, code),
+      section(".tdata", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, 4, bytes.zero(4)?),
+    ],
+    symbols: [
+      nothing(),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
+      symbol("gd", abi.STB_LOCAL, STT_TLS, 0, 4, shifted(2)),
+      symbol("__tls_get_addr", abi.STB_GLOBAL, 0, 0, 0, object.Undefined),
+    ],
+    first_global: 4,
+    relocations: [[], [rel(4, R_TLSGD, 3, -4), rel(12, R_PLT32, 4, -4)], []],
+  )
+  let image = link_fixture([object], request.Amd64, false, true, output_kind: request.Exec)?
+  let rows = sections_of(image)
+  let symbols = symbols_of(image, rows)
+  let text = rows[section_index(rows, ".text")]
+  let relocs = relocs_of(image, rows[section_index(rows, ".rela.text")])
+  assert relocs.len() == 2
+  assert relocs[0].offset == text.address + 4
+  assert relocs[0].kind == R_TLSGD
+  assert relocs[0].symbol == symbol_index(symbols, "gd")
+  assert relocs[0].addend == -4
+  assert relocs[1].offset == text.address + 12
+  assert relocs[1].kind == R_PLT32
+  assert relocs[1].symbol == symbol_index(symbols, "__tls_get_addr")
+  assert relocs[1].addend == -4
+  let rewritten = image.slice(text.offset, length: 12)
+  assert rewritten == (bytes.from_ints([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192]) ?? b"")
+}
+
 test an_aarch64_tls_sequence_rewrites_the_relocation_types {
   let code = bytes.concat([
     (bytes.pack_le(2415919104, 4) ?? b""),
@@ -457,6 +498,47 @@ test an_aarch64_tls_sequence_rewrites_the_relocation_types {
     assert item.symbol == symbol_index(symbols, "gd")
     assert item.addend == 0
   }
+}
+
+pure adr_word(register: Int, distance: Int) -> Int {
+  (268435456 + register).word_or(distance.word_and(3).word_shl(29)).word_or(distance.word_sar(2).word_and(524287).word_shl(5))
+}
+
+test an_aarch64_address_pair_relaxes_to_nop_and_adr {
+  let code = bytes.concat([le(2415919104 + 8), le(2432696320 + 256 + 8)])
+  let object = object.Object(
+    name: "a.o",
+    machine: request.Arm64,
+    sections: [
+      null_section(),
+      section(".text", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, code),
+      section(".data", SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 4, bytes.zero(4)?),
+    ],
+    symbols: [
+      nothing(),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(1)),
+      symbol("", abi.STB_LOCAL, STT_SECTION, 0, 0, shifted(2)),
+    ],
+    first_global: 3,
+    relocations: [[], [rel(0, R_AARCH64_ADR_PREL_PG_HI21, 2, 0), rel(4, R_AARCH64_ADD_ABS_LO12_NC, 2, 0)], []],
+  )
+  let image = link_fixture([object], request.Arm64, false, true)?
+  let rows = sections_of(image)
+  let text = rows[section_index(rows, ".text")]
+  let data = rows[section_index(rows, ".data")]
+  let distance = data.address - (text.address + 4)
+  let rewritten = bytes.concat([le(3573751839), le(adr_word(8, distance))])
+  assert image.slice(text.offset, length: 8) == rewritten
+  let relocs = relocs_of(image, rows[section_index(rows, ".rela.text")])
+  assert relocs.len() == 2
+  assert relocs[0].offset == text.address
+  assert relocs[0].kind == R_AARCH64_NONE
+  assert relocs[0].symbol == data.index
+  assert relocs[0].addend == 0
+  assert relocs[1].offset == text.address + 4
+  assert relocs[1].kind == R_AARCH64_ADR_PREL_LO21
+  assert relocs[1].symbol == data.index
+  assert relocs[1].addend == 0
 }
 
 test strip_all_with_emit_relocs_is_refused {
@@ -582,7 +664,7 @@ test folded_section_symbols_refer_to_the_leader {
   )
   let image = link_fixture([first, second], request.Amd64, false, true, icf_mode: request.IcfAll)?
   let rows = sections_of(image)
-  let table = rows[section_index(rows, ".gcc_except_table.f1")]
+  let table = rows[section_index(rows, ".gcc_except_table")]
   let relocs = relocs_of(image, rows[section_index(rows, ".rela.text")])
   assert relocs.len() == 2
   assert relocs[0].symbol == table.index

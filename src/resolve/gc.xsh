@@ -11,6 +11,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.elf.fields
 use src.linker.boundaries
+use src.report.paths
 use src.resolve.unresolved
 use src.version.names as symnames
 
@@ -296,7 +297,7 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
       if let owner = patchable_owner(unit, section_index) {
         if live[object_index][owner] { continue }
       }
-      removed += [f"{unit.name}:({section.name})"]
+      removed += [f"{paths.label(unit.name)}:({section.name})"]
       sections[section_index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
       relocations[section_index] = []
     }

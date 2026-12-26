@@ -203,3 +203,10 @@ test exported_symbols_are_roots_for_a_shared_output_and_gc_keep_exported {
   let kept_result = gc.collect(symbols.resolve([unit])?, kept_wanted)?
   assert kinds(kept_result, 0) == [0, 1, 0]
 }
+
+test removed_lines_normalize_the_file_path {
+  let sections = [null_section(), code(".text.main"), code(".text.dead")]
+  let obj = unit("dir/../a.o", sections, [global("_start", object.InSection(1))], [[], [], []])
+  let result = collect([obj], "_start")?
+  assert result.removed == ["a.o:(.text.dead)"]
+}

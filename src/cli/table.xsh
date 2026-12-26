@@ -69,8 +69,7 @@ const IGNORED_FLAGS = [
   "nodefaultlibs", "warn-constructors", "warn-execstack", "warn-execstack-objects", "no-warn-execstack",
   "error-execstack", "no-error-execstack", "long-plt", "secure-plt", "no-keep-memory", "warn-once",
   "demangle", "no-demangle", "detach", "no-detach", "fork", "no-fork", "quick-exit", "no-quick-exit", "perf", "stats",
-  "color-diagnostics", "color-diagnostics=auto", "color-diagnostics=always", "color-diagnostics=never",
-  "no-color-diagnostics", "threads", "no-threads", "mmap-output-file", "no-mmap-output-file", "be8", "be32",
+  "threads", "no-threads", "mmap-output-file", "no-mmap-output-file", "be8", "be32",
   "fat-lto-objects", "no-fat-lto-objects", ":lto-pass2", "lto-cs-profile-generate", "lto-debug-pass-manager",
   "disable-verify", "lto-emit-asm", "no-legacy-pass-manager", "no-lto-legacy-pass-manager",
   "opt-remarks-with-hotness", "lto-pseudo-probe-for-profiling", "save-temps", "thinlto-emit-imports-files",
@@ -88,7 +87,10 @@ const IGNORED_ARGS = [
 ## Every option, long forms first and the short options that take a joined value last.
 export pure table() -> List[Spec] {
   var rows = [
-    flag("help"), flag("version"), flag_as("v", "show-version"), flag_as("V", "show-version"),
+    flag("help"), flag("version"), flag_as("v", "show-version"), flag_as("V", "show-version-details"),
+    flag_as("color-diagnostics", "color-auto"), flag_as("color-diagnostics=auto", "color-auto"),
+    flag_as("color-diagnostics=always", "color-always"), flag_as("color-diagnostics=never", "color-never"),
+    flag_as("no-color-diagnostics", "color-never"),
     flag("end-lib"), flag("start-lib"), flag("export-dynamic"), flag_as("E", "export-dynamic"),
     flag("no-export-dynamic"), flag("Bsymbolic"), flag("Bsymbolic-functions"), flag("Bsymbolic-non-weak"),
     flag("Bsymbolic-non-weak-functions"), flag("Bno-symbolic"), arg("exclude-libs"),
