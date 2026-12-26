@@ -445,3 +445,16 @@ A further attempt keyed the merge hash table's slots by a `Map[Int, Int]` instea
 x86_64 fixture it was worse: execution bytes 9.869 -> 10.011 GB (+1.4%) and count 48.87 ->
 50.45 M (+3.2%) with the same output, because map inserts copy as well; the change was
 reverted and is not on the branch.
+
+### Wrapping word arithmetic helpers (`hill/perf-substrate-adopt` at `188ec28`)
+
+The profile showed `xxh3.of` at 5.8 s inclusive on the x86_64 fixture (22,282 calls), with
+`words.sub` and `words.mul_fold` each allocating a frame per use: `sub` called `add` twice and
+`mul_fold` built a `Wide` record through `mul_wide`. `sub` now expands the nested wrapping add
+inline and `mul_fold` computes the folded product with no record. A 60k-call micro on the
+`cbfcff179` pair drops `xxh3.of` from 7,842 to 5,490 B and 65 to 33 allocations per short name
+and from 12,722 to 8,018 B and 121 to 57 per medium name; the reference vectors are unchanged.
+On the fixture (two rounds, loads 5.5-7.2) execution bytes fell from 9.869 to 9.835 GB (-0.34%)
+and allocation count from 48.87 to 48.37 M (-1.0%), with identical output; wall time was not
+comparable at the higher load. Cumulative against the pinned baseline: 46.82 -> 9.84 GB
+(-79.0%) and 113.9 -> 48.37 M (-57.5%).
