@@ -30,8 +30,9 @@ export type Applied = {
   warnings: List[Str],
 }
 
-## Where an imported reference binds: the shared library symbol's identity, its table name and its version binding.
-export type ImportBinding = {id: Str, name: Str, binding: vtable.Binding, bind: Int, kind: Int, visibility: Int}
+## Where an imported reference binds: the shared library symbol's identity, its table name, its version binding, and
+## the index of the library in the inputs when a library defines it.
+export type ImportBinding = {id: Str, name: Str, binding: vtable.Binding, bind: Int, kind: Int, visibility: Int, library: Int? = null}
 
 const STV_INTERNAL = 1
 const STV_HIDDEN = 2
@@ -128,7 +129,7 @@ export pure resolve_import(reference: Str, libraries: List[inputs.DynamicInput],
       } else {
         vtable.Plain
       }
-      return ImportBinding(id: f"i:{input_index}:{symbol_index}", name: name, binding: binding, bind: import_bind(reference, objects, symbol.bind), kind: symbol.kind, visibility: 0)
+      return ImportBinding(id: f"i:{input_index}:{symbol_index}", name: name, binding: binding, bind: import_bind(reference, objects, symbol.bind), kind: symbol.kind, visibility: 0, library: input_index)
     }
   }
   var bind = abi.STB_GLOBAL

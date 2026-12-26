@@ -371,28 +371,17 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-soname", "x"],
     ["--relocatable-merge-sections"],
-    ["--allow-shlib-undefined"],
+    ["--no-allow-shlib-undefined"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
     ["--exclude-libs=ALL"],
-    ["-shared", "--filter=x"],
-    ["-F", "x", "-shared"],
-    ["--audit=x"],
-    ["--depaudit=x"],
     ["--no-apply-dynamic-relocs"],
     ["--package-metadata=x"],
     ["--compact-debug"],
     ["--repro"],
     ["-C", "d"],
     ["--chroot=d"],
-    ["-z", "origin"],
-    ["-z", "nodefaultlib"],
-    ["-z", "global"],
-    ["-z", "initfirst"],
-    ["-z", "interpose"],
     ["-z", "nodelete"],
-    ["-z", "nodump"],
-    ["-z", "rodynamic"],
     ["-z", "rewrite-endbr"],
     ["-z", "dynamic-undefined-weak"],
     ["-z", "gcs-report-dynamic=warning"],
@@ -403,6 +392,9 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     assert !option.starts_with("unsupported"), option
   }
   assert refused_option(["-pie"]) == ""
+  assert refused_option(["-shared", "--filter=x", "-F", "x", "--audit=x", "--depaudit=x", "--auxiliary=x", "-z", "origin", "-z", "nodefaultlib", "-z", "global", "-z", "initfirst", "-z", "interpose", "-z", "nodump", "-z", "nocopyreloc", "-z", "rodynamic", "a.o"]) == ""
+  assert refused_option(["--allow-shlib-undefined", "-l", "c", "a.o"]) == ""
+  assert refused_option(["-I", "/lib/ld.so", "a.o"]) == ""
   assert refused_option(["-s"]) == ""
   assert refused_option(["--init=x", "--fini=y", "--undefined-glob=z", "--require-defined=r", "--wrap=w", "--allow-multiple-definition", "--unresolved-symbols=ignore-all", "--warn-unresolved-symbols", "--noinhibit-exec", "a.o"]) == ""
   assert refused_option(["-S"]) == ""

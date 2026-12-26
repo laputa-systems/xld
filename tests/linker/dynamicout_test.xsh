@@ -142,22 +142,6 @@ test a_weak_reference_keeps_a_library_import_weak {
   assert (dynsym.byte_at(24 + 4) ?? 0) / 16 == abi.STB_WEAK
 }
 
-test plt_sites_finds_local_plt_symbols {
-  let linker = object.Object(
-    name: "<linker>", machine: request.Amd64,
-    sections: [
-      section("", abi.SHT_NULL, 0, 0, b""),
-      section(".plt", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 48, bytes.zero(48) ?? b""),
-    ],
-    symbols: [
-      object.Symbol(name: ".Lplt.puts", value: 32, size: 0, bind: abi.STB_LOCAL, kind: 2, visibility: 0, place: object.InSection(1)),
-      object.Symbol(name: "main", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.Undefined),
-    ],
-    first_global: 1, relocations: [[], []],
-  )
-  let sites = dynamicout.plt_sites(linker, 7)
-  assert sites.get("puts") == Ok(plan.Site(object: 7, symbol: 0))
-}
 
 test dynamic_section_declares_init_and_fini_arrays {
   let machine = request.Amd64

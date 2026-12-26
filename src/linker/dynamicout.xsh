@@ -35,7 +35,7 @@ const STT_FUNC = 2
 const STT_GNU_IFUNC = 10
 const SHT_HASH = 5
 const SHT_DYNSYM = 11
-const SHT_GNU_HASH = 1879047926
+const SHT_GNU_HASH = 1879048182
 const SHT_GNU_VERDEF = 1879048189
 const SHT_GNU_VERNEED = 1879048190
 const SHT_GNU_VERSYM = 1879048191
@@ -158,7 +158,7 @@ pure field_width(machine: request.Machine, kind: Int) -> Int? {
   }
 }
 
-pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], preemptible_names: Map[Bool], machine: request.Machine) -> List[Str] {
+pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], machine: request.Machine, kind: request.OutputKind, wanted: request.Request, applied: versioning.Applied?) -> List[Str] {
   var seen: Map[Bool] = {}
   var names: List[Str] = []
   for unit in objects {
@@ -168,33 +168,21 @@ pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[o
         if !call_through_plt(machine, entry.kind) { continue }
         if entry.symbol < unit.first_global { continue }
         let name = unit.symbols[entry.symbol].name
-        let available = if name in preemptible_names { true } else if name in sites or name in extra { false } else { name in import_set }
-        if !available { continue }
+        if name in extra { continue }
+        var needed = false
+        if let Ok(site) = sites.get(name) {
+          let target = objects[site.object].symbols[site.symbol]
+          needed = kind == request.Shared and target.visibility != STV_PROTECTED and preemptible(target, wanted, applied, name)
+        } else if name in import_set {
+          needed = true
+        }
+        if !needed { continue }
         if name not in seen {
           seen[name] = true
           names += [name]
         }
       }
     }
-  }
-  names
-}
-
-# The defined names a call in a shared output reaches through the procedure linkage table: every export that the
-# loader may resolve to another library. A protected or -Bsymbolic symbol keeps its local address.
-pure preemptible_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], wanted: request.Request, applied: versioning.Applied?, exports: List[Export]) -> Map[Bool] {
-  var names: Map[Bool] = {}
-  if wanted.output_kind != request.Shared { return names }
-  for entry in exports {
-    if preemptible(entry.symbol, wanted, applied, entry.name) { names[entry.name] = true }
-  }
-  for {value: symbol} in extra {
-    if symbol.name in names or !bindable(symbol) { continue }
-    if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
-    var listed = false
-    if let settings = applied { listed = settings.listed.get(symbol.name) ?? false }
-    if is_protected(symbol, wanted) and !listed { continue }
-    names[symbol.name] = true
   }
   names
 }
@@ -849,27 +837,6 @@ pure build_relocations(machine: request.Machine, relative: List[RelativeSpec], n
   ))
 }
 
-## The name of the linker's local symbol for the procedure linkage table entry of a symbol.
-export pure plt_symbol_name(name: Str) -> Str {
-  ".Lplt." + name
-}
-
-## The procedure linkage table entry of each symbol of the joined linker object, for the relocation pass.
-export pure plt_sites(linker: object.Object, object_index: Int) -> Map[plan.Site] {
-  var found: Map[plan.Site] = {}
-  for section_index, section in linker.sections {
-    if section.name != ".plt" { continue }
-    for index, symbol in linker.symbols {
-      if index >= linker.first_global or !symbol.name.starts_with(".Lplt.") { continue }
-      match symbol.place {
-        object.InSection(at) => if at == section_index { found[symbol.name.byte_slice(6)] = plan.Site(object: object_index, symbol: index) }
-        else => ()
-      }
-    }
-  }
-  found
-}
-
 type PlacedRelative = {index: Int, chunk: Int, offset: Int, packable: Bool}
 type RelrGroup = {chunk: Int, words: List[Int]}
 type RelrPlan = {groups: List[RelrGroup], removed: Map[Bool]}
@@ -1048,17 +1015,14 @@ pure android_relocs(machine: request.Machine, relative: List[RelativeSpec], name
   Ok(out)
 }
 
-pure build_plt(names: List[Str], preempt_names: Map[Bool], machine: request.Machine) -> linker.Part {
+pure build_plt(names: List[Str], machine: request.Machine, weak: Map[Bool] = {}) -> linker.Part {
   if names.is_empty() { return linker.Part(sections: [], symbols: [], relocations: []) }
   let size = pltcode.HEADER_SIZE + names.len() * pltcode.ENTRY_SIZE
   var symbols: List[object.Symbol] = []
   for index, name in names {
+    let bind = if name in weak { abi.STB_WEAK } else { abi.STB_GLOBAL }
     symbols += [object.Symbol(name: f"{symnames.base(name)}$plt", value: pltcode.entry_offset(index), size: 0, bind: abi.STB_LOCAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
-    if name in preempt_names {
-      symbols += [object.Symbol(name: plt_symbol_name(name), value: pltcode.entry_offset(index), size: 0, bind: abi.STB_LOCAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
-    } else {
-      symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
-    }
+    symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index), size: 0, bind: bind, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
   }
   linker.Part(
     sections: [object.Section(name: ".plt", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_EXECINSTR, align: 16, entry_size: 0, size: size, link: 0, info: 0, data: bytes.concat([pack.padding(size)?]))],
@@ -1113,6 +1077,15 @@ pure boundary_name(name: Str) -> Bool {
   name.starts_with("__start_") or name.starts_with("__stop_")
 }
 
+## The .interp section that names the program interpreter at path.
+export pure interpreter(path: Str) -> linker.Part {
+  let data = bytes.concat([bytes.from_text(path), b"\0"])
+  linker.Part(
+    sections: [object.Section(name: ".interp", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC, align: 1, entry_size: 0, size: data.len(), link: 0, info: 0, data: data)],
+    symbols: [], relocations: [[]],
+  )
+}
+
 ## The parts to add after the base linker object for a dynamic PIE, shared library or exporting executable.
 ## objects.len() is the final linker object's index, and the base object's section indices stay the same in the joined
 ## object. extra holds the linker's own definitions that can become dynamic symbols: --defsym aliases, PROVIDE symbols,
@@ -1149,9 +1122,8 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     seen[symbol.name] = true
     exports += [Export(name: symbol.name, symbol: symbol)]
   }
-  let preempt_names = preemptible_names(objects, sites, extra_map, wanted, applied, exports)
   var names: List[Str] = []
-  for raw in plt_names(objects, sites, extra_map, import_set, preempt_names, machine) {
+  for raw in plt_names(objects, sites, extra_map, import_set, machine, kind, wanted, applied) {
     let name = plan.alias_of.get(raw) ?? raw
     if name not in names { names += [name] }
   }
@@ -1171,26 +1143,30 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     if name not in sites and name not in extra_map and name not in exported_names and name not in imports { imports += [name] }
   }
   let needed = sonames(libraries)
+  let audit_value = wanted.audit.join(":")
+  var depaudit_parts = wanted.depaudit
+  for input in libraries {
+    if input.library.audit != "" { depaudit_parts += [input.library.audit] }
+  }
+  let depaudit_value = depaudit_parts.join(":")
+  let runpath_string = wanted.rpaths.join(":")
+  let soname_value = wanted.soname ?? ""
   var tail_strings: List[Str] = []
   for name in needed { tail_strings += [name] }
-  let runpath_string = wanted.rpaths.join(":")
+  for value in wanted.auxiliaries { if value != "" { tail_strings += [value] } }
+  for value in wanted.filters { if value != "" { tail_strings += [value] } }
+  if audit_value != "" { tail_strings += [audit_value] }
+  if depaudit_value != "" { tail_strings += [depaudit_value] }
   if !wanted.rpaths.is_empty() { tail_strings += [runpath_string] }
-  let soname_value = wanted.soname ?? ""
   if soname_value != "" { tail_strings += [soname_value] }
   let tables = build_tables(objects, machine, wanted, libraries, sites, imports, exports, tail_strings, applied)?
   let dynindex = tables.dynindex
   let dynstr = tables.dynstr
   var extras: List[linker.Part] = []
   var next_section = base.sections.len()
-  var interp: List[linker.Part] = []
-  if wanted.dynamic_linker != null {
-    let linker_path = wanted.dynamic_linker ?? ""
-    let data = bytes.concat([bytes.from_text(linker_path), b"\0"])
-    let part = linker.Part(
-      sections: [object.Section(name: ".interp", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC, align: 1, entry_size: 0, size: data.len(), link: 0, info: 0, data: data)],
-      symbols: [], relocations: [[]],
-    )
-    extras += [part]
+  let linker_path = wanted.dynamic_linker ?? ""
+  if linker_path != "" {
+    extras += [interpreter(linker_path)]
     next_section += 1
   }
   for part in tables.parts {
@@ -1211,7 +1187,16 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
       scan.named += [NamedSpec(place_owner: objects_len, place_section: copy_section, place_offset: copy.offset, kind: relocpie.copy(machine), name: copy.name, addend: 0)]
     }
   }
-  let plt_part = build_plt(names, preempt_names, machine)
+  var self_plt: Map[Bool] = {}
+  if kind == request.Shared {
+    for name in names {
+      if let Ok(site) = sites.get(name) {
+        let target = objects[site.object].symbols[site.symbol]
+        if target.visibility != STV_PROTECTED and preemptible(target, wanted, applied, name) { self_plt[name] = true }
+      }
+    }
+  }
+  let plt_part = build_plt(names, machine, self_plt)
   var plt_aliases: List[object.Symbol] = []
   var name_at: Map[Int] = {}
   for index, name in names { name_at[name] = index }
@@ -1271,22 +1256,36 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   let soname_offset = if soname_value != "" { strtab.offset(dynstr, soname_value) } else { null }
   let runpath_tag = if wanted.rpaths.is_empty() { null } else if wanted.enable_new_dtags { 29 } else { 15 }
   let runpath_offset = if wanted.rpaths.is_empty() { null } else { strtab.offset(dynstr, runpath_string) }
+  let init_name = wanted.init ?? "_init"
+  let fini_name = wanted.fini ?? "_fini"
   let facts = dynsec.LinkFacts(
     needed: needed_offsets,
     soname: soname_offset,
     runpath_tag: runpath_tag,
     runpath: runpath_offset,
+    auxiliary: [strtab.offset(dynstr, value) for value in wanted.auxiliaries],
+    filter: [strtab.offset(dynstr, value) for value in wanted.filters],
+    audit: if audit_value == "" { null } else { strtab.offset(dynstr, audit_value) },
+    depaudit: if depaudit_value == "" { null } else { strtab.offset(dynstr, depaudit_value) },
     rela_count: rela_count,
     relative_count: kept_relative.len(),
     plt_count: names.len(),
     hash: wanted.hash_style == null or wanted.hash_style == request.HashBoth or wanted.hash_style == request.HashSysv,
     gnu_hash: wanted.hash_style == null or wanted.hash_style == request.HashBoth or wanted.hash_style == request.HashGnu,
     got_plt: !names.is_empty(),
-    init: "_init" in sites,
-    fini: "_fini" in sites,
+    init: init_name in sites,
+    fini: fini_name in sites,
+    init_name: init_name,
+    fini_name: fini_name,
     now: wanted.z_now ?? false,
+    origin: wanted.z_origin,
+    global: wanted.z_global,
+    initfirst: wanted.z_initfirst,
+    interpose: wanted.z_interpose,
+    nodefaultlib: wanted.z_nodefaultlib,
+    nodump: !wanted.z_dump,
     pie: kind == request.Pie,
-    debug: kind is request.Pie or kind is request.Exec,
+    debug: kind != request.Shared and !wanted.z_rodynamic,
     spare: wanted.spare_dynamic_tags,
     versym: tables.versym,
     verneed: tables.verneed_count,
@@ -1298,7 +1297,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     static_tls: has_tp_slot(slots),
     no_open: !wanted.z_dlopen,
   )
-  let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites)?
+  let dynamic = dynsec.part(dynsec.link_entries(facts), machine, "_DYNAMIC" in sites, writable: !wanted.z_rodynamic)?
   if !use_android {
     for part in relr_parts { extras += [part] }
     if rela_count > 0 {
