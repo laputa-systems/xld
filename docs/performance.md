@@ -458,3 +458,33 @@ On the fixture (two rounds, loads 5.5-7.2) execution bytes fell from 9.869 to 9.
 and allocation count from 48.87 to 48.37 M (-1.0%), with identical output; wall time was not
 comparable at the higher load. Cumulative against the pinned baseline: 46.82 -> 9.84 GB
 (-79.0%) and 113.9 -> 48.37 M (-57.5%).
+
+## Columnar object end-to-end (`hill/perf-columnar` at `6982a7f`)
+
+The prototype became a complete contract change on the branch: `object.Object.symbols` and
+`.relocations` are `SymbolColumns` and `RelocationColumns` in `src/contracts/object.xsh`
+(dense `values`, `sizes`, `flags`, `offsets`, `kinds`, `symbols`, `addends`, sparse nullable
+side columns for labels/suffixes/subsections/discarded/sources; per-field accessors,
+`symbol_at`/`relocation_at`, `columns_of_*`, `symbols_of`/`relocations_of`, `slice_symbols`,
+`concat_*`, `update_*`), the ELF reader builds columns directly, all 47 consumer files were
+swept and the hot loops (`apply.relocated`, `select`, `gc`, `merge`, `arrange`, `symbols`,
+`icf`, `comdat`, `emit`, `dynamicout`, `link`) read columns directly. `xsht check` is clean
+(231 files), 948 tests pass (was 946), purity passes, and the x86_64 fixture link output is
+byte-identical (SHA-256 `e710c9c1…`, 6,393,936 B; verify/behavior/compare ok).
+
+Two rounds of the x86_64 fixture link on the `cbfcff179` pair, xld `21aebd8` unmodified against
+the branch:
+
+| variant | execution bytes | allocation count | execution peak | max RSS | relocate (round 1) |
+| --- | --- | --- | --- | --- | --- |
+| unmodified | 19.651 GB | 80.42 M | 398.76 MB | 486.5 MB | 9.07 s |
+| columnar `6982a7f` | 21.289 GB (+8.3%) | 84.70 M (+5.3%) | 278.11 MB (-30.3%) | 459.9 MB | 12.53 s |
+
+The memory win is as designed, but bytes, count and relocation time regressed because the
+accessor helpers themselves hit the evaluator cost reported to the XSH lane: `xsht profile` of
+the branch attributes 1.05 GB to `object.place_of` (356,379 calls, 2,947 B/call), 744 MB + 513 MB
+to `symbol_place` (2-3.7 KB/call) and 568 MB to `unresolved_weak` (now calling
+`symbol_undefined`/`symbol_bind`/`symbol_key_at`, 2,592 B/call) — small pure helpers containing
+enum matches and branches, each paying the ~2.5-3 KB call frame the XSH enum-path work targets.
+Per the principal's steering the branch is not compensated with inlined accessors; it waits on
+the runtime fix and on the release pin before landing.
