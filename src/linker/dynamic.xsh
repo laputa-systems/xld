@@ -35,6 +35,7 @@ const DT_SONAME = 14
 const DT_RPATH = 15
 const DT_PLTREL = 20
 const DT_DEBUG = 21
+const DT_TEXTREL = 22
 const DT_JMPREL = 23
 const DT_INIT_ARRAY = 25
 const DT_FINI_ARRAY = 26
@@ -61,12 +62,15 @@ const DT_VERNEEDNUM = 1879048191
 const DT_FLAGS_1 = 1879048187
 const DT_AARCH64_VARIANT_PCS = 1879048197
 const DT_GNU_HASH = 1879047925
+const DT_AARCH64_BTI_PLT = 1879048193
+const DT_AARCH64_PAC_PLT = 1879048195
 const DT_DEPAUDIT = 1879047931
 const DT_AUDIT = 1879047932
 const DT_AUXILIARY = 2147483645
 const DT_FILTER = 2147483647
 const DF_ORIGIN = 1
 const DF_BIND_NOW = 8
+const DF_TEXTREL = 4
 const DF_STATIC_TLS = 16
 const DF_1_NOW = 1
 const DF_1_GLOBAL = 2
@@ -175,6 +179,9 @@ export type LinkFacts = {
   static_tls: Bool = false,
   no_open: Bool = false,
   variant_pcs: Bool = false,
+  bti: Bool = false,
+  pac: Bool = false,
+  textrel: Bool = false,
 }
 
 pure offset_entry(tag: Int, offset: Int?) -> List[Entry] {
@@ -256,8 +263,9 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
   if facts.fini { entries += [Entry(tag: DT_FINI, value: Defined(facts.fini_name))] }
   if facts.hash { entries += [Entry(tag: DT_HASH, value: Address(".hash"))] }
   if facts.gnu_hash { entries += [Entry(tag: DT_GNU_HASH, value: Address(".gnu.hash"))] }
+  if facts.textrel { entries += [Entry(tag: DT_TEXTREL, value: Constant(0))] }
   let flags = (if facts.now { DF_BIND_NOW } else { 0 }) + (if facts.static_tls { DF_STATIC_TLS } else { 0 })
-    + (if facts.origin { DF_ORIGIN } else { 0 })
+    + (if facts.origin { DF_ORIGIN } else { 0 }) + (if facts.textrel { DF_TEXTREL } else { 0 })
   if flags != 0 { entries += [Entry(tag: DT_FLAGS, value: Constant(flags))] }
   let flags1 = (if facts.pie { DF_1_PIE } else { 0 }) + (if facts.now { DF_1_NOW } else { 0 }) + (if facts.no_open { DF_1_NOOPEN } else { 0 })
     + (if facts.origin { DF_1_ORIGIN } else { 0 }) + (if facts.global { DF_1_GLOBAL } else { 0 })
@@ -265,6 +273,8 @@ export pure link_entries(facts: LinkFacts) -> List[Entry] {
     + (if facts.nodefaultlib { DF_1_NODEFLIB } else { 0 }) + (if facts.nodump { DF_1_NODUMP } else { 0 })
   if flags1 != 0 { entries += [Entry(tag: DT_FLAGS_1, value: Constant(flags1))] }
   if facts.variant_pcs { entries += [Entry(tag: DT_AARCH64_VARIANT_PCS, value: Constant(0))] }
+  if facts.bti { entries += [Entry(tag: DT_AARCH64_BTI_PLT, value: Constant(0))] }
+  if facts.pac { entries += [Entry(tag: DT_AARCH64_PAC_PLT, value: Constant(0))] }
   if facts.debug { entries += [Entry(tag: DT_DEBUG, value: Constant(0))] }
   for _ in range(1 + facts.spare) { entries += [Entry(tag: DT_NULL, value: Constant(0))] }
   entries

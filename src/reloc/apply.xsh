@@ -132,6 +132,8 @@ pure rewritten(resolution: plan.Resolution, layout: plan.Layout, object_index: I
 type RelaxPatch = {start: Int, contents: Bytes, absorbed: Int}
 
 const AMD64_PC32 = 2
+const ARM64_NONE = 0
+const ARM64_ADR_PREL_LO21 = 274
 const ARM64_ADR_PREL_PG_HI21 = 275
 const ARM64_ADR_GOT_PAGE = 311
 const ARM64_LD64_GOT_LO12_NC = 312
@@ -188,19 +190,27 @@ pure got_relaxation(resolution: plan.Resolution, layout: plan.Layout, object_ind
       }
     }
     request.Arm64 => {
-      if entry.kind != ARM64_ADR_GOT_PAGE or !resolution.relax { return Ok(null) }
+      if !resolution.relax { return Ok(null) }
+      if entry.kind != ARM64_ADR_GOT_PAGE and entry.kind != ARM64_ADR_PREL_PG_HI21 { return Ok(null) }
       if position + 1 >= ordered.len() { return Ok(null) }
       let next = ordered[position + 1]
-      if next.offset != entry.offset + 4 or next.kind != ARM64_LD64_GOT_LO12_NC or next.symbol != entry.symbol or next.addend != entry.addend or entry.addend != 0 { return Ok(null) }
+      let paired_kind = if entry.kind == ARM64_ADR_GOT_PAGE { ARM64_LD64_GOT_LO12_NC } else { ARM64_ADD_ABS_LO12_NC }
+      if next.offset != entry.offset + 4 or next.kind != paired_kind or next.symbol != entry.symbol or next.addend != entry.addend { return Ok(null) }
+      if entry.kind == ARM64_ADR_GOT_PAGE and entry.addend != 0 { return Ok(null) }
       if entry.offset + 8 > section.data.len() { return Ok(null) }
       guard let site = linktime_site(resolution, object_index, entry)? else { return Ok(null) }
-      let target = arrange.symbol_address(resolution, layout, site)?
-      let adrp = section.data.slice(entry.offset, length: 4)
-      let ldr = section.data.slice(entry.offset + 4, length: 4)
-      match arm64.relax_got_pair(adrp, ldr, target, base + entry.offset) {
-        Ok(patched) => {
-          if patched == null { return Ok(null) }
-          Ok(RelaxPatch(start: entry.offset, contents: patched ?? b"", absorbed: 1))
+      let target = arrange.symbol_address(resolution, layout, site)? + entry.addend
+      let high = section.data.slice(entry.offset, length: 4)
+      let low = section.data.slice(entry.offset + 4, length: 4)
+      let patched = if entry.kind == ARM64_ADR_GOT_PAGE {
+        arm64.relax_got_pair(high, low, target, base + entry.offset)
+      } else {
+        arm64.relax_address_pair(high, low, target, base + entry.offset)
+      }
+      match patched {
+        Ok(replacement) => {
+          if replacement == null { return Ok(null) }
+          Ok(RelaxPatch(start: entry.offset, contents: replacement ?? b"", absorbed: 1))
         }
         Err(_) => Ok(null)
       }
@@ -214,7 +224,6 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   let section = unit.sections[section_index]
   let entries = unit.relocations[section_index]
   if entries.is_empty() { return Ok(section.data) }
-  let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.Exec
   let loaded = layout.addresses[object_index][section_index]
   # A section that is in the file but not in memory has its offset in its output section as P.
   var base = loaded
@@ -236,7 +245,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       position += 1 + patch.absorbed
       continue
     }
-    if !dynamic and sequence.rewrites(unit.machine, section.data, entry) {
+    if relaxable_sequence(resolution, object_index, section, entry) {
       let patch = rewritten(resolution, layout, object_index, section_index, ordered, position)?
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
       if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
@@ -289,6 +298,18 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   Ok(bytes.concat(parts + [section.data.slice(cursor)]))
 }
 
+pure relaxable_sequence(resolution: plan.Resolution, object_index: Int, section: object.Section, entry: object.Relocation) -> Bool {
+  if !sequence.rewrites(resolution.objects[object_index].machine, section.data, entry) { return false }
+  if !(resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.Exec) { return true }
+  if resolution.output_kind is request.Exec {
+    match linktime_site(resolution, object_index, entry) {
+      Ok(site) => return site != null
+      Err(_) => return false
+    }
+  }
+  false
+}
+
 ## The relocation type each input relocation is emitted with under --emit-relocs: a rewritten instruction sequence is
 ## described by the types of the instructions written there, or R_*_NONE when no relocation describes one.
 export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int) -> Result[List[Int], failure.LinkError] {
@@ -303,7 +324,7 @@ export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, obje
   var position = 0
   while position < sorted.len() {
     let entry = sorted[position].entry
-    if sequence.rewrites(unit.machine, section.data, entry) {
+    if relaxable_sequence(resolution, object_index, section, entry) {
       let patch = rewritten(resolution, layout, object_index, section_index, mapped, position)?
       let replacements = sequence.emitted_kinds(unit.machine, mapped, position, patch.absorbed)
       if position + 1 + patch.absorbed > sorted.len() { return Err(failure.malformed(unit.name, f"a relocation sequence in {section.name} lies outside the section")) }
@@ -317,9 +338,12 @@ export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, obje
       if position + 1 + patch.absorbed > sorted.len() { return Err(failure.malformed(unit.name, f"a relaxation in {section.name} lies outside the section")) }
       if unit.machine == request.Amd64 {
         kinds[sorted[position].slot] = AMD64_PC32
-      } else {
+      } else if entry.kind == ARM64_ADR_GOT_PAGE {
         kinds[sorted[position].slot] = ARM64_ADR_PREL_PG_HI21
         kinds[sorted[position + 1].slot] = ARM64_ADD_ABS_LO12_NC
+      } else {
+        kinds[sorted[position].slot] = ARM64_NONE
+        kinds[sorted[position + 1].slot] = ARM64_ADR_PREL_LO21
       }
       position += 1 + patch.absorbed
       continue

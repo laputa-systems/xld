@@ -62,6 +62,24 @@ test files_expand_and_missing_ones_stay {
   }
 }
 
+test collected_expansion_keeps_the_files_read {
+  tempdir dir {
+    let inner = fp"{dir}/inner"
+    let outer = fp"{dir}/outer"
+    inner.write("b.o\n")
+    outer.write(f"a.o @{inner.display()}\n")
+    match response_files.expand_collect([f"@{outer.display()}"]) {
+      Ok(expanded) => {
+        assert expanded.args == ["a.o", "b.o"]
+        let names = expanded.captures |> map .name
+        assert names == [f"{outer.display()}", f"{inner.display()}"]
+        assert expanded.captures[0].data == bytes.from_text(f"a.o @{inner.display()}\n")
+      }
+      Err(problem) => assert false, problem.message
+    }
+  }
+}
+
 test files_that_include_themselves_are_refused {
   tempdir dir {
     let first = fp"{dir}/first"

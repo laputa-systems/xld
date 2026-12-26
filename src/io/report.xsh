@@ -3,6 +3,7 @@
 use src.contracts.failure
 use src.contracts.request
 use src.resolve.icf
+use src.report.diagnostics
 
 ## Writes what `--print-gc-sections` reports: a line for each discarded section, then the donor's summary line.
 ## The file `-` is standard output, as in the donor.
@@ -57,16 +58,20 @@ export proc icf_sections(target: request.ReportTo, groups: List[icf.Group]) -> R
 }
 
 ## Writes text as a report, followed by a line ending. The file `-` is standard output, as in the donor.
-export proc publish_text(target: request.ReportTo, text: Str) -> Result[Unit, failure.LinkError] {
+## `option` names the option in a fatal open failure, as the donor words it.
+export proc publish_text(target: request.ReportTo, text: Str, option: Str = "") -> Result[Unit, failure.LinkError] {
   match target {
     request.ToStdout => print (text)
     request.ToFile(path) => {
       if path == "-" {
         print (text)
       } else {
+        let prefix = if option.is_empty() { "" } else { f"{option}: " }
         match fp"{path}".write_atomic(text + "\n") {
           Ok(_) => ()
-          Err(error) => { return Err(failure.LinkError.Io(path: path, message: f"cannot write {path}: {error.message}")) }
+          Err(error) => {
+            return Err(failure.LinkError.Io(path: path, message: f"{prefix}cannot open {path}: {diagnostics.reason(error.message)}"))
+          }
         }
       }
     }
