@@ -248,6 +248,10 @@ pure global_reference(name: Str) -> object.Symbol {
   object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)
 }
 
+pure relative_output(kind: request.OutputKind) -> Bool {
+  kind == request.Pie or kind == request.Shared
+}
+
 pure pcrel_reference(machine: request.Machine, kind: Int) -> Bool {
   match machine {
     request.Amd64 => kind in AMD64_PCREL
@@ -339,7 +343,7 @@ pure import_key(target: versioning.ImportBinding) -> Str {
 
 pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], libraries: List[inputs.DynamicInput], machine: request.Machine, wanted: request.Request) -> Result[ImportPlan, failure.LinkError] {
   let empty = ImportPlan(symbols: [], exports: [], promoted: {}, canonical: [], copies: [], size: 0, align: 1, aliases: [], alias_of: {})
-  if wanted.output_kind != request.Exec { return Ok(empty) }
+  if wanted.output_kind != request.Exec and wanted.output_kind != request.Pie { return Ok(empty) }
   var aliases: List[Str] = []
   var alias_of: Map[Str] = {}
   var seen_alias: Map[Bool] = {}
@@ -385,7 +389,11 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
         if name in sites or name in extra or name not in import_set or name in handled { continue }
         if !(target_symbol.place is object.Undefined) { continue }
         if !(got.reference(machine, entry.kind) is relocation.Address) { continue }
-        let triggered = pcrel_reference(machine, entry.kind) or relocpie.narrow_absolute(machine, entry.kind) != null or (entry.kind == absolute and read_only)
+        let triggered = if wanted.output_kind == request.Pie {
+          pcrel_reference(machine, entry.kind)
+        } else {
+          pcrel_reference(machine, entry.kind) or relocpie.narrow_absolute(machine, entry.kind) != null or (entry.kind == absolute and read_only)
+        }
         if !triggered { continue }
         let resolved = versioning.resolve_import(name, libraries, objects)
         if resolved.id.starts_with("u:") { continue }
@@ -668,7 +676,7 @@ pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.
     let target = base.symbols[entry.symbol]
     if entry.symbol < base.first_global {
       let local = local_target(target)
-      if local != null and kind != request.Exec {
+      if local != null and relative_output(kind) {
         result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: entry.offset, target: local ?? target, addend: entry.addend)]
       }
       continue
@@ -677,7 +685,7 @@ pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.
     if kind == request.Exec and name in promoted { continue }
     match decide(name, kind, sites, objects, import_set, wanted, applied, extra) {
       Relative => {
-        if kind != request.Exec {
+        if relative_output(kind) {
           result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
         }
       }
@@ -721,11 +729,12 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
       }
       let meaning = got.reference(machine, entry.kind)
       let narrow = relocpie.narrow_absolute(machine, entry.kind)
-      if narrow != null and kind != request.Exec {
+      if narrow != null and relative_output(kind) {
         let target = unit.symbols[entry.symbol]
-        if !(target.place is object.Absolute) {
-          let label = if target.name == "" { "a local symbol" } else { target.name }
-          return Err(failure.unsupported(f"{unit.name}:({section.name}): {narrow} relocation against {label} needs a copy relocation or -fPIC"))
+        if !absolute_reference(target.name, target, sites, objects, extra) {
+          let label = if target.name == "" { section.name } else { target.name }
+          let message = f"{unit.name}:({section.name}): {narrow} relocation at offset 0x{hex(entry.offset)} against symbol `{label}' can not be used; recompile with -fPIC"
+          return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: message))
         }
       }
       if entry.kind == absolute {
@@ -736,7 +745,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
         var name = target.name
         if entry.symbol < unit.first_global {
           let local = input_local_target(object_index, target)
-          if local != null and kind != request.Exec {
+          if local != null and relative_output(kind) {
             result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: local ?? target, addend: entry.addend)]
             textrel = !writable
             if name == "" { name = section.name }
@@ -744,7 +753,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
         } else {
           match decide(name, kind, sites, objects, import_set, wanted, applied, extra) {
             Relative => {
-              if kind != request.Exec {
+              if relative_output(kind) {
                 result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
                 textrel = !writable
               }
@@ -767,11 +776,21 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
         }
         continue
       }
-      if kind != request.Exec and meaning is relocation.Address and entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
+      if relative_output(kind) and meaning is relocation.Address and entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
         let target = unit.symbols[entry.symbol]
         let width = field_width(machine, entry.kind)
         let marker_only = width != null and width == 0
-        if !marker_only and !(target.place is object.Absolute) and target.name not in sites and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) {
+        var extra_defined = false
+        if let Ok(known) = extra.get(target.name) {
+          if !(known.place is object.Undefined) { extra_defined = true }
+        }
+        let locally_defined = target.name in sites or target.name in promoted or extra_defined
+        if !marker_only and !(target.place is object.Absolute) and !locally_defined and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) and target.name in import_set {
+          if kind == request.Shared {
+            let kind_name = relocpie.pcrel_name(machine, entry.kind) ?? "PC-relative"
+            let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset 0x{hex(entry.offset)} against preemptible symbol `{target.name}' can not be used; recompile with -fPIC, or make the symbol non-preemptible with -fvisibility=hidden or -Bsymbolic"
+            return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: message))
+          }
           return Err(failure.unsupported(f"{unit.name}:({section.name}): relocation type {entry.kind} against undefined symbol {target.name} needs a copy relocation or -fPIC"))
         }
       }
@@ -1223,7 +1242,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   var exports = exports_of(objects, sites, wanted, applied, kind)
   var seen: Map[Bool] = {}
   for item in exports { seen[item.name] = true }
-  if kind == request.Exec {
+  if kind == request.Exec or kind == request.Pie {
     for entry in plan.exports {
       if entry.name in seen { continue }
       seen[entry.name] = true
@@ -1336,7 +1355,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   var plt_aliases: List[object.Symbol] = []
   var name_at: Map[Int] = {}
   for index, name in names { name_at[name] = index }
-  if kind == request.Exec {
+  if kind == request.Exec or kind == request.Pie {
     for alias in plan.aliases {
       let key = plan.alias_of.get(alias) ?? ""
       if let Ok(index) = name_at.get(key) {
