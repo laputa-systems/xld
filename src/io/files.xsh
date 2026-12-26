@@ -6,6 +6,16 @@ use src.contracts.failure
 ## and relocatable objects are 0o644.
 export proc publish(output: Str, image: Bytes, mode: Int = 0o755) -> Result[Unit, failure.LinkError] {
   let target = fp"{output}"
+  let special = match target.kind(follow_symlinks: true) {
+    Ok(kind) => if let found = kind { found != "file" } else { false }
+    Err(_) => false
+  }
+  if special {
+    match target.write(image) {
+      Ok(_) => return Ok(())
+      Err(error) => return Err(failure.LinkError.Io(path: output, message: f"cannot write {output}: {error.message}"))
+    }
+  }
   let staged = fs.temp_sibling(target)
   let written = try {
     defer { let _ = staged.remove() }
