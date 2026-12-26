@@ -66,6 +66,8 @@ donor/common-archive	aarch64	native
 donor/common-merge	aarch64	native
 donor/common-ref	aarch64	native
 donor/common-symbols	aarch64	native
+donor/compact-debug	aarch64	native
+donor/compact-debug-dwarf64	aarch64	native
 donor/compress-debug-sections	aarch64	native
 donor/compress-debug-sections	x86_64	native
 donor/compress-debug-sections-zlib-level	aarch64	native
@@ -84,6 +86,7 @@ donor/copyrel-protected	x86_64	native
 donor/copyrel-relro	aarch64	native
 donor/copyrel-relro2	aarch64	native
 donor/crel	aarch64	native
+donor/debug-macro-section	aarch64	native
 donor/default-symver	aarch64	native
 donor/default-symver	x86_64	native
 donor/default-symver-version-script	aarch64	native
@@ -194,6 +197,7 @@ donor/gdb-index-dwarf4	aarch64	native
 donor/gdb-index-dwarf4	x86_64	native
 donor/gdb-index-dwarf5	aarch64	native
 donor/gdb-index-dwarf5	x86_64	native
+donor/gdb-index-dwarf5-types	aarch64	native
 donor/gdb-index-dwarf64	aarch64	native
 donor/gdb-index-dwarf64	x86_64	native
 donor/gdb-index-empty	aarch64	native
@@ -235,10 +239,13 @@ donor/icf-defsym	x86_64	native
 donor/icf-gcc-except-table	aarch64	native
 donor/icf-lsda	aarch64	native
 donor/icf-lsda	x86_64	native
+donor/icf-preemption	aarch64	native
 donor/icf-safe	aarch64	native
 donor/icf-safe	x86_64	native
 donor/icf-safe-address-taken	aarch64	native
 donor/icf-safe-address-taken	x86_64	native
+donor/icf-safe-exported	aarch64	native
+donor/icf-string-literal	aarch64	native
 donor/icf-symtab	aarch64	native
 donor/icf-symtab	x86_64	native
 donor/image-base	aarch64	native
@@ -318,6 +325,7 @@ donor/nocopyreloc	aarch64	native
 donor/nocopyreloc	x86_64	native
 donor/noinhibit-exec	aarch64	native
 donor/noinhibit-exec	x86_64	native
+donor/noinhibit-exec-undef	aarch64	native
 donor/non-canonical-plt	aarch64	native
 donor/non-canonical-plt	x86_64	native
 donor/nostdlib	aarch64	native
@@ -370,10 +378,13 @@ donor/relax-got-load	aarch64	native
 donor/relax-got-load	x86_64	native
 donor/relocatable-archive	aarch64	native
 donor/relocatable-archive	x86_64	native
+donor/relocatable-c++	aarch64	native
 donor/relocatable-common	aarch64	native
+donor/relocatable-compressed-debug-info	aarch64	native
 donor/relocatable-crel	aarch64	native
 donor/relocatable-debug-info	aarch64	native
 donor/relocatable-debug-info	x86_64	native
+donor/relocatable-debug-macro	aarch64	native
 donor/relocatable-discard	aarch64	native
 donor/relocatable-discard	x86_64	native
 donor/relocatable-eh-frame-personality	aarch64	native
@@ -386,6 +397,7 @@ donor/relocatable-link-order	aarch64	native
 donor/relocatable-link-order	x86_64	native
 donor/relocatable-mergeable-sections	aarch64	native
 donor/relocatable-mergeable-sections	x86_64	native
+donor/relocatable-non-comdat-group	aarch64	native
 donor/relocatable-strip-debug-comdat	aarch64	native
 donor/relocatable-strip-debug-comdat	x86_64	native
 donor/relocatable-wrap-symver	aarch64	native
@@ -439,8 +451,12 @@ donor/single-dash-long-option	aarch64	native
 donor/soname	aarch64	native
 donor/soname	x86_64	native
 donor/soname-bytes	aarch64	native
+donor/sort-debug-info	aarch64	native
+donor/sort-debug-info-compressed	aarch64	native
+donor/sort-debug-info-merged	aarch64	native
 donor/sort-debug-info-merged-str	aarch64	native
 donor/sort-debug-info-merged-str	x86_64	native
+donor/sort-debug-info-zstd-prefix	aarch64	native
 donor/spare-program-headers	aarch64	native
 donor/spare-program-headers	x86_64	native
 donor/start-lib	aarch64	native
@@ -477,7 +493,9 @@ donor/symbol-version3	x86_64	native
 donor/symbol-version4	aarch64	native
 donor/symbol-version4	x86_64	native
 donor/symtab	aarch64	native
+donor/symtab-binding	aarch64	native
 donor/symtab-dso	aarch64	native
+donor/symtab-dso-version	aarch64	native
 donor/symtab-section-symbols	aarch64	native
 donor/symtab-section-symbols	x86_64	native
 donor/symver-dup	aarch64	native
