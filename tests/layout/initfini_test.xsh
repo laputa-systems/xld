@@ -55,6 +55,30 @@ test standard_names_are_defined_only_when_referenced_and_missing_arrays_are_empt
   assert boundaries.part([unit], {_end: plan.Site(object: 0, symbol: 3)}).symbols.len() == 4
 }
 
+test start_stop_sanitizes_section_names_and_protected_exports_them {
+  let plain_section = object.Section(name: ".caf\xc3\xa9", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+  let unit = holder([plain_section])
+  let boundary_names = [symbol.name for symbol in boundaries.part([unit], {}, false, true).symbols if symbol.name.starts_with("__start_") or symbol.name.starts_with("__stop_")]
+  assert boundary_names.is_empty()
+  let started = boundaries.part([unit], {}, false, true, true, false)
+  let started_names = [symbol.name for symbol in started.symbols if symbol.name.starts_with("__start_") or symbol.name.starts_with("__stop_")]
+  assert started_names == ["__start_caf__", "__stop_caf__"]
+  let first = [symbol for symbol in started.symbols if symbol.name == "__start_caf__"][0]
+  let second = [symbol for symbol in started.symbols if symbol.name == "__stop_caf__"][0]
+  assert first.visibility == 2 and second.visibility == 2
+  assert first.place == object.ChunkStart(".caf\xc3\xa9")
+  assert second.place == object.ChunkEnd(".caf\xc3\xa9")
+  let protected_part = boundaries.part([unit], {}, false, true, true, true)
+  assert [symbol.visibility for symbol in protected_part.symbols if symbol.name == "__start_caf__"] == [0]
+  let referenced = {...unit, symbols: [object.Symbol(name: "__start_caf__", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)], first_global: 0}
+  let found = [symbol for symbol in boundaries.part([referenced], {}, false, true, true, false).symbols if symbol.name == "__start_caf__"]
+  assert found.len() == 1
+  assert found[0].place == object.ChunkStart(".caf\xc3\xa9")
+  let identifier = holder([object.Section(name: "items", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")])
+  let identifier_names = [symbol.name for symbol in boundaries.part([identifier], {}, false, true).symbols if symbol.name.starts_with("__start_") or symbol.name.starts_with("__stop_")]
+  assert identifier_names == ["__start_items", "__stop_items"]
+}
+
 pure global(name: Str, place: object.Place) -> object.Symbol {
   object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: place)
 }

@@ -35,7 +35,7 @@ pure storage(commons: Map[object.Symbol], name: Str, flags: Int, first: Int) -> 
   for {value: common} in commons {
     let align = larger(common.value, 1)
     let offset = (size + align - 1) / align * align
-    symbols += [{...common, value: offset, bind: abi.STB_GLOBAL, visibility: 0, place: object.InSection(first)}]
+    symbols += [{...common, value: offset, bind: abi.STB_GLOBAL, place: object.InSection(first)}]
     size = offset + common.size
     widest = larger(widest, align)
   }
