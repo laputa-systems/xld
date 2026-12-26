@@ -55,7 +55,7 @@ pack-map	cheap	dynamic-pie,map	accepted	+src/,+tests/	sh dev/cases.sh @pack-map
 pack-relr	strong	shared-library,relr	accepted	+src/,+tests/	sh dev/cases.sh @pack-relr
 pack-emit-relocs	strong	dynamic-pie,relocatable,emit-relocs	landed	+src/,+tests/	sh dev/cases.sh @pack-emit-relocs
 pack-thunks	strong	thunks-plan,dynamic-pie,thunks	pending	+src/,+tests/	sh dev/cases.sh @pack-thunks
-pack-gc	cheap	gc,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-gc
+pack-gc	cheap	gc,dynamic-pie	landed	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-debug-sections	strong	debug,dynamic-pie,compressed-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-debug-sections
 pack-separate-debug	cheap	debug,dynamic-pie,separate-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-separate-debug
 pack-icf	strong	gc,eh-frame,dynamic-pie,icf	landed	+src/,+tests/	sh dev/cases.sh @pack-icf

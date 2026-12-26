@@ -424,6 +424,8 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
     "no-demangle" => r.wanted.demangle = false
     "gc-sections" => r.wanted.gc_sections = true
     "no-gc-sections" => r.wanted.gc_sections = false
+    "gc-keep-exported" => r.wanted.gc_keep_exported = true
+    "no-gc-keep-exported" => r.wanted.gc_keep_exported = false
     "print-gc-sections" => r.wanted.print_gc_sections = request.ToStdout
     "print-gc-sections=" => r.wanted.print_gc_sections = if value.is_empty() { null } else { request.ToFile(value) }
     "no-print-gc-sections" => r.wanted.print_gc_sections = null

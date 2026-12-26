@@ -8,6 +8,7 @@ use src.elf.shared as elfshared
 use src.io.inputs
 use src.linker.versioning
 use src.resolve.select as selection
+use src.version.names as symnames
 
 const DSO_STRONG = 3
 const DSO_WEAK = 4
@@ -44,7 +45,7 @@ export pure claims(libraries: List[inputs.DynamicInput]) -> Map[selection.Librar
 ## The shared libraries the output needs, in command-line order. A library named under `--as-needed` stays when an
 ## object refers to a symbol it defines, or when a needed library refers to it without listing it in DT_NEEDED so that
 ## the loader would not load it anyway.
-export pure select_needed(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], prebuilt: versioning.ImportIndex? = null) -> List[inputs.DynamicInput] {
+export pure select_needed(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], marked: Map[Bool]? = null, prebuilt: versioning.ImportIndex? = null) -> List[inputs.DynamicInput] {
   let import_index = prebuilt ?? versioning.import_index(libraries, objects)
   var reachable: List[Bool] = [!input.as_needed for input in libraries]
   for unit in objects {
@@ -52,6 +53,9 @@ export pure select_needed(objects: List[object.Object], sites: Map[plan.Site], l
       let symbol = unit.symbols[index]
       if !(symbol.place is object.Undefined) and !(symbol.place is object.Common) { continue }
       if symbol.name in sites { continue }
+      if let live = marked {
+        if symnames.symbol_key(symbol) not in live { continue }
+      }
       if let target = versioning.resolve_import_indexed(import_index, symbol.name).library { reachable[target] = true }
     }
   }

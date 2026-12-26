@@ -64,8 +64,8 @@ export pure promotes_weak(wanted: request.Request, kind: request.OutputKind) -> 
 
 ## The global names a reference may leave undefined: every public definition of a shared library, and for a shared
 ## output every undefined name its objects mention, which the loader resolves. Undefined weak names join when
-## promotes_weak asks for them and they are not hidden.
-export pure external_names(objects: List[object.Object], libraries: List[inputs.DynamicInput], kind: request.OutputKind, promote_weak: Bool? = null) -> Map[Bool] {
+## promotes_weak asks for them and they are not hidden. live names the globals that survived --gc-sections, if it ran.
+export pure external_names(objects: List[object.Object], libraries: List[inputs.DynamicInput], kind: request.OutputKind, promote_weak: Bool? = null, live: Map[Bool]? = null) -> Map[Bool] {
   let promote = promote_weak ?? (kind == request.Shared)
   var names: Map[Bool] = {}
   for input in libraries {
@@ -89,7 +89,12 @@ export pure external_names(objects: List[object.Object], libraries: List[inputs.
       if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
       let weak = symbol.bind == abi.STB_WEAK
       if weak and !promote { continue }
-      if kind == request.Shared or weak { names[symbol.name] = true }
+      if kind != request.Shared and !weak { continue }
+      let key = symnames.symbol_key(symbol)
+      if let marks = live {
+        if key not in marks { continue }
+      }
+      names[key] = true
     }
   }
   names
@@ -1255,11 +1260,11 @@ export pure interpreter(path: Str) -> linker.Part {
 ## The parts to add after the base linker object for a dynamic PIE, shared library or exporting executable.
 ## objects.len() is the final linker object's index, and the base object's section indices stay the same in the joined
 ## object. extra holds the linker's own definitions that can become dynamic symbols: --defsym aliases, PROVIDE symbols,
-## common storage and the boundary symbols.
-export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], applied: versioning.Applied? = null, extra: List[object.Symbol] = [], plt_bti: Bool = false, plt_pac: Bool = false, prebuilt: versioning.ImportIndex? = null) -> Result[List[linker.Part], failure.LinkError] {
+## common storage and the boundary symbols. live names the globals that survived --gc-sections, if it ran.
+export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], applied: versioning.Applied? = null, extra: List[object.Symbol] = [], plt_bti: Bool = false, plt_pac: Bool = false, live: Map[Bool]? = null, prebuilt: versioning.ImportIndex? = null) -> Result[List[linker.Part], failure.LinkError] {
   let kind = wanted.output_kind
   let objects_len = objects.len()
-  let import_set = external_names(objects, libraries, kind, promotes_weak(wanted, kind))
+  let import_set = external_names(objects, libraries, kind, promotes_weak(wanted, kind), live)
   let got_index = got_section(base)
   var extra_map: Map[object.Symbol] = {}
   for symbol in extra { extra_map[symbol.name] = symbol }

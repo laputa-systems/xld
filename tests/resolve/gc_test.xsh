@@ -163,6 +163,47 @@ test a_broken_eh_frame_is_malformed {
   }
 }
 
+test only_names_referenced_by_live_sections_are_marked {
+  let sections = [null_section(), code(".text.main"), code(".text.dead")]
+  let unit = unit("a.o", sections, [
+    global("_start", object.InSection(1)),
+    global("live", object.Undefined),
+    global("dead", object.Undefined),
+  ], [[], [reloc(0, 4)], [reloc(0, 5)]])
+  let result = collect([unit], "_start")?
+  assert kinds(result, 0) == [0, 1, 0]
+  assert "live" in result.marked
+  assert "dead" not in result.marked
+}
+
+test a_patchable_table_stays_while_its_code_is_live_and_never_keeps_it_by_name {
+  let table_live = object.Section(name: "__patchable_function_entries", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + 128, align: 8, entry_size: 0, size: 8, link: 1, info: 0, data: bytes.zero(8)?)
+  let table_dead = object.Section(name: "__patchable_function_entries", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + 128, align: 8, entry_size: 0, size: 8, link: 3, info: 0, data: bytes.zero(8)?)
+  let sections = [null_section(), code(".text.live"), table_live, code(".text.dead"), table_dead]
+  let unit = unit("a.o", sections, [
+    global("_start", object.InSection(1)),
+    global("__start___patchable_function_entries", object.Undefined),
+  ], [[], [reloc(8, 6)], [], [], []])
+  let result = collect([unit], "_start")?
+  assert kinds(result, 0) == [0, 1, 1, 0, 0]
+  assert result.removed == ["a.o:(.text.dead)", "a.o:(__patchable_function_entries)"]
+}
+
+test exported_symbols_are_roots_for_a_shared_output_and_gc_keep_exported {
+  let sections = [null_section(), code(".text.exported"), code(".text.hidden")]
+  let visible = global("exported", object.InSection(1))
+  let hidden = {...global("hidden", object.InSection(2)), visibility: 2}
+  let unit = unit("a.o", sections, [visible, hidden], [[], [], []])
+  let shared = collect([unit], "_start")?
+  assert kinds(shared, 0) == [0, 0, 0]
+  let shared_wanted = {...asked("_start"), output_kind: request.Shared}
+  let shared_result = gc.collect(symbols.resolve([unit])?, shared_wanted)?
+  assert kinds(shared_result, 0) == [0, 1, 0]
+  let kept_wanted = {...asked("_start"), gc_keep_exported: true}
+  let kept_result = gc.collect(symbols.resolve([unit])?, kept_wanted)?
+  assert kinds(kept_result, 0) == [0, 1, 0]
+}
+
 test removed_lines_normalize_the_file_path {
   let sections = [null_section(), code(".text.main"), code(".text.dead")]
   let obj = unit("dir/../a.o", sections, [global("_start", object.InSection(1))], [[], [], []])
