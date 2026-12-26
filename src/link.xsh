@@ -285,10 +285,18 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     debug_units = debug_inputs.read_units(scanned.files)?
   }
   var removed: List[Str] = []
+  var marked: Map[Bool]? = null
   if effective.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?, {...effective, undefined: defsym.references(effective)})?
+    let initial = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?
+    let decided = versioning.apply(objects, initial.sites, loaded.libraries, effective, version_sources)?
+    var exported: Map[Bool] = {}
+    for {key: name, value: on} in decided.exported {
+      if on { exported[name] = true }
+    }
+    let collected = gc.collect(initial, {...effective, undefined: defsym.references(effective)}, exported)?
     objects = collected.objects
     removed = collected.removed
+    marked = collected.marked
   }
   var groups: List[icf.Group] = []
   if effective.icf != request.IcfOff {
@@ -319,9 +327,9 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null, effective.start_stop)
   let object_sites = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?.sites
-  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries)
+  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, marked)
   var imports: Map[Bool] = {}
-  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind, dynamicout.promotes_weak(effective, effective.output_kind)) }
+  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind, dynamicout.promotes_weak(effective, effective.output_kind), marked) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
   var seen_shlibs: Map[Bool] = {}
   var shlibs: List[unresolved.ShlibFile] = []
@@ -383,7 +391,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     let cie = dynamicout.cie_imports(framed.part.sections, framed.part.symbols, framed.part.relocations, objects, defined.sites, provided_map, imports, kept_libraries, effective.output_kind)?
     for name in cie.keys { plt_endbr[name] = true }
   }
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt, marked)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   let missing = unresolved.policy(effective)
@@ -493,7 +501,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
       }
     }
   }
-  let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader, import_names: import_names)
+  let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader, import_names: import_names, marked: marked)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll or effective.oformat_binary, rules, effective.oformat_binary)? } else { [] }
   let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }

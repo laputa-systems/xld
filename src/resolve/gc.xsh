@@ -13,21 +13,32 @@ use src.elf.fields
 use src.linker.boundaries
 use src.report.paths
 use src.resolve.unresolved
+use src.version.names as symnames
 
-## The objects with their unreachable sections discarded, and one `FILE:(SECTION)` line for each of them in input order.
-export type Collected = {objects: List[object.Object], removed: List[Str]}
+## The objects with their unreachable sections discarded, one `FILE:(SECTION)` line for each of them in input order, and
+## the global names that the live sections still refer to or that are roots, for later stages to ignore dead references.
+export type Collected = {objects: List[object.Object], removed: List[Str], marked: Map[Bool] = {}}
 
 # One section of one object.
 type Ref = {object: Int, section: Int}
 
 # What `.eh_frame` contributes. Each CIE's relocation targets are roots. The targets of an FDE's relocations after the
 # first (the function's) stay alive with the function's section, which `later` is keyed by as "OBJECT SECTION".
-type Frames = {roots: List[Ref], later: Map[List[Ref]]}
+type Frames = {
+  roots: List[Ref],
+  later: Map[List[Ref]],
+  root_names: List[Str],
+  later_names: Map[List[Str]],
+}
 
 const EH_FRAME = ".eh_frame"
 const KEPT_PREFIXES = [".ctors", ".dtors", ".init", ".fini"]
 const START = "__start_"
 const STOP = "__stop_"
+const SHF_LINK_ORDER = 128
+const PATCHABLE = "__patchable_function_entries"
+const STV_INTERNAL = 1
+const STV_HIDDEN = 2
 
 pure is_loaded(section: object.Section) -> Bool {
   section.kind != abi.SHT_NULL and section.flags.word_and(abi.SHF_ALLOC) != 0
@@ -75,6 +86,19 @@ pure bounded(resolution: plan.Resolution, named: Map[List[Ref]], object_index: I
 # Where each record of an .eh_frame section starts, and whether it is a CIE.
 type Records = {starts: List[Int], cie: List[Bool], end: Int}
 
+pure bindable(symbol: object.Symbol) -> Bool {
+  if symbol.bind != abi.STB_GLOBAL and symbol.bind != abi.STB_WEAK { return false }
+  symbol.visibility != STV_INTERNAL and symbol.visibility != STV_HIDDEN
+}
+
+# The code section a __patchable_function_entries table belongs to, when it names one through sh_link.
+pure patchable_owner(unit: object.Object, index: Int) -> Int? {
+  let section = unit.sections[index]
+  if section.flags.word_and(SHF_LINK_ORDER) == 0 or section.name != PATCHABLE { return null }
+  if section.link <= 0 or section.link >= unit.sections.len() { return null }
+  section.link
+}
+
 pure records(unit: object.Object, section: object.Section) -> Result[Records, failure.LinkError] {
   var starts: List[Int] = []
   var cie: List[Bool] = []
@@ -115,20 +139,35 @@ pure frames_of(resolution: plan.Resolution, object_index: Int, section_index: In
   }
   var roots = into.roots
   var later = into.later
+  var root_names = into.root_names
+  var later_names = into.later_names
   for entry in entries {
     let record = record_at(found, entry.offset)
     let target = section_of(resolution, object_index, entry.symbol)
-    if target == null { continue }
+    var name = ""
+    if entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
+      let key = symnames.symbol_key(unit.symbols[entry.symbol])
+      if key not in resolution.sites { name = key }
+    }
     if record < 0 or found.cie[record] {
-      roots += [target]
+      if target != null { roots += [target] }
+      if name != "" { root_names += [name] }
     } else if entry.offset != first_offset[record] {
       # The function is the FDE's first relocation. Without one, the record keeps nothing alive.
       let function = entries |> where .offset == first_offset[record]
-      let owner = section_of(resolution, object_index, function[0].symbol)
-      if owner == null { roots += [target] } else { later[f"{owner.object} {owner.section}"] = (later.get(f"{owner.object} {owner.section}") ?? []) + [target] }
+      var owner: Ref? = null
+      if !function.is_empty() { owner = section_of(resolution, object_index, function[0].symbol) }
+      if owner == null {
+        if target != null { roots += [target] }
+        if name != "" { root_names += [name] }
+      } else {
+        let slot = f"{owner.object} {owner.section}"
+        if target != null { later[slot] = (later.get(slot) ?? []) + [target] }
+        if name != "" { later_names[slot] = (later_names.get(slot) ?? []) + [name] }
+      }
     }
   }
-  Ok(Frames(roots: roots, later: later))
+  Ok(Frames(roots: roots, later: later, root_names: root_names, later_names: later_names))
 }
 
 ## Marks every section reachable from the roots and discards the rest. The roots are the entry symbol, `-u`,
@@ -136,7 +175,7 @@ pure frames_of(resolution: plan.Resolution, object_index: Int, section_index: In
 ## runtime, and the CIEs of `.eh_frame`. A `.eh_frame` FDE keeps what it refers to besides its function alive only while
 ## the function is. A reference to `__start_NAME` or `__stop_NAME` that nothing defines keeps every loaded section of that
 ## name alive. Undefined symbols are not reported here.
-export pure collect(resolution: plan.Resolution, wanted: request.Request) -> Result[Collected, failure.LinkError] {
+export pure collect(resolution: plan.Resolution, wanted: request.Request, exported: Map[Bool]? = null) -> Result[Collected, failure.LinkError] {
   let objects = resolution.objects
   let compiled_globs = unresolved.globs(wanted.undefined_globs)?
   var live: List[List[Bool]] = []
@@ -146,13 +185,13 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request) -> Res
     var flags: List[Bool] = []
     for section_index, section in unit.sections {
       flags += [!is_loaded(section)]
-      if is_loaded(section) and boundaries.is_identifier(section.name) {
+      if is_loaded(section) and boundaries.is_identifier(section.name) and patchable_owner(unit, section_index) == null {
         named[section.name] = (named.get(section.name) ?? []) + [Ref(object: object_index, section: section_index)]
       }
     }
     live += [flags]
   }
-  var frames = Frames(roots: [], later: {})
+  var frames = Frames(roots: [], later: {}, root_names: [], later_names: {})
   var roots: List[Ref] = []
   for object_index, unit in objects {
     for section_index, section in unit.sections {
@@ -165,11 +204,14 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request) -> Res
       }
     }
   }
+  var marked: Map[Bool] = {}
   var symbol_roots = wanted.undefined
   symbol_roots += wanted.require_defined
   symbol_roots += [wanted.entry, wanted.init ?? "_init", wanted.fini ?? "_fini"]
   for name in symbol_roots {
-    if let Ok(site) = resolution.sites.get(name) {
+    let key = symnames.key(name)
+    marked[key] = true
+    if let Ok(site) = resolution.sites.get(key) {
       let target = section_of(resolution, site.object, site.symbol)
       if target != null { roots += [target] }
     }
@@ -181,6 +223,37 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request) -> Res
       if target != null { roots += [target] }
     }
   }
+  if let table = exported {
+    for {key: name, value: on} in table {
+      if !on { continue }
+      if let Ok(site) = resolution.sites.get(name) {
+        let target = section_of(resolution, site.object, site.symbol)
+        if target != null { roots += [target] }
+      }
+    }
+  } else if wanted.output_kind is request.Shared or wanted.export_dynamic or wanted.gc_keep_exported {
+    for object_index, unit in objects {
+      for index in range(unit.first_global, unit.symbols.len()) {
+        let symbol = unit.symbols[index]
+        if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
+        if !bindable(symbol) { continue }
+        let target = section_of(resolution, object_index, index)
+        if target != null { roots += [target] }
+      }
+    }
+  }
+  if wanted.gc_keep_exported and exported != null {
+    for object_index, unit in objects {
+      for index in range(unit.first_global, unit.symbols.len()) {
+        let symbol = unit.symbols[index]
+        if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
+        if !bindable(symbol) { continue }
+        let target = section_of(resolution, object_index, index)
+        if target != null { roots += [target] }
+      }
+    }
+  }
+  for name in frames.root_names { marked[name] = true }
   roots += frames.roots
   for target in roots {
     if !live[target.object][target.section] {
@@ -193,10 +266,17 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request) -> Res
   while head < queue.len() {
     let item = queue[head]
     head += 1
-    var reached: List[Ref] = frames.later.get(f"{item.object} {item.section}") ?? []
-    for entry in objects[item.object].relocations[item.section] {
+    let slot = f"{item.object} {item.section}"
+    var reached: List[Ref] = frames.later.get(slot) ?? []
+    for name in frames.later_names.get(slot) ?? [] { marked[name] = true }
+    let unit = objects[item.object]
+    for entry in unit.relocations[item.section] {
       let target = section_of(resolution, item.object, entry.symbol)
       if target != null { reached += [target] }
+      if entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
+        let key = symnames.symbol_key(unit.symbols[entry.symbol])
+        if key not in resolution.sites { marked[key] = true }
+      }
       reached += bounded(resolution, named, item.object, entry.symbol)
     }
     for target in reached {
@@ -214,11 +294,14 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request) -> Res
     var relocations = unit.relocations
     for section_index, section in unit.sections {
       if live[object_index][section_index] { continue }
+      if let owner = patchable_owner(unit, section_index) {
+        if live[object_index][owner] { continue }
+      }
       removed += [f"{paths.label(unit.name)}:({section.name})"]
       sections[section_index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
       relocations[section_index] = []
     }
     kept += [{...unit, sections: sections, relocations: relocations}]
   }
-  Ok(Collected(objects: kept, removed: removed))
+  Ok(Collected(objects: kept, removed: removed, marked: marked))
 }

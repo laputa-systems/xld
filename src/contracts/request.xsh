@@ -127,6 +127,7 @@ export type Request = {
   emit_relocs: Bool = false,
   relocatable_merge_sections: Bool = false,
   gc_sections: Bool = false,
+  gc_keep_exported: Bool = false,
   print_gc_sections: ReportTo? = null,
   icf: Icf = DEFAULT_ICF,
   print_icf_sections: ReportTo? = null,
