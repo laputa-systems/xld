@@ -379,13 +379,14 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
   var import_names: Map[Str] = {}
   if dynamic_output {
+    let kept_index = versioning.import_index(kept_libraries, objects)
     for unit in objects {
       for index in range(unit.first_global, unit.symbols.len()) {
         let symbol = unit.symbols[index]
         if !(symbol.place is contract.Undefined) { continue }
         let key = version_names.symbol_key(symbol)
         if key not in imports or key in import_names { continue }
-        let target = versioning.resolve_import(version_names.raw(symbol), kept_libraries, objects)
+        let target = versioning.resolve_import_indexed(kept_index, version_names.raw(symbol))
         if target.library != null {
           let shown = match target.binding {
             vtable.Needed(_, version, _) => f"{target.name}@{version}"
