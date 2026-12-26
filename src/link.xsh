@@ -21,6 +21,7 @@ use src.io.version_files
 use src.layout.arrange
 use src.layout.placement
 use src.layout.discard
+use src.layout.initfini
 use src.layout.merge
 use src.layout.segments as segs
 use src.linker.assemble
@@ -128,7 +129,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
-    Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
     Refusal(asked: !static_link and wanted.z_ibt, option: "-z ibt"),
     Refusal(asked: !static_link and wanted.z_shstk, option: "-z shstk"),
     Refusal(asked: !static_link and wanted.z_force_bti, option: "-z force-bti"),
@@ -174,7 +174,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let loaded = inputs.load_all(wanted)?
   let version_sources = version_files.read(wanted, loaded.versions)?
   let sources = loaded.sources
-  if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
+  if sources.is_empty() and loaded.libraries.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
   let assigned = scripts.defsyms(loaded.assignments)
   var effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
@@ -192,8 +192,18 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let library_claims = needed.claims(loaded.libraries)
   let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs, library_claims: library_claims)?
   var objects = [version_names.normalize(unit) for unit in selected.objects]
-  if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
-  let machine = machine_for(effective, objects)?
+  if objects.is_empty() and !(effective.output_kind == request.Shared and !loaded.libraries.is_empty()) {
+    return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed"))
+  }
+  let machine = if objects.is_empty() {
+    let chosen = effective.machine ?? loaded.libraries[0].library.machine
+    for input in loaded.libraries {
+      if input.library.machine != chosen { return Err(failure.LinkError.Usage(message: f"{input.path}: incompatible file type: built for another processor")) }
+    }
+    chosen
+  } else {
+    machine_for(effective, objects)?
+  }
   let reducible = effective.gc_sections or effective.strip != request.KeepAll or !effective.discard_sections.is_empty() or effective.oformat_binary or effective.icf != request.IcfOff
   if !reducible and arrange.over_output_limit(objects, placement.settings_of(effective), false)? {
     return Err(failure.unsupported("too many output sections"))
@@ -262,12 +272,13 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
+  objects = initfini.convert_legacy(objects)?
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null, effective.start_stop)
   let object_sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
   let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries)
   var imports: Map[Bool] = {}
-  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
+  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind, dynamicout.promotes_weak(effective, effective.output_kind)) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
   objects = symbols.merge_visibility(objects)

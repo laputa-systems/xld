@@ -383,7 +383,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--chroot=d"],
     ["-z", "nodelete"],
     ["-z", "rewrite-endbr"],
-    ["-z", "dynamic-undefined-weak"],
     ["-z", "gcs-report-dynamic=warning"],
   ]
   for argv in cases {
