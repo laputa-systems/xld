@@ -49,7 +49,7 @@ dynamic-pie	strong	static-pie,dynamic-read,tables,tls-static,plt-code	accepted	+
 shared-library	strong	dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh ladder/51-shared-library ladder/52-dlopen
 pack-static	strong	static-pie,tls-static	accepted	+src/,+tests/	sh dev/cases.sh @pack-static
 pack-archives	cheap	inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives
-pack-archives-dynamic	cheap	inputs,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-archives-dynamic
+pack-archives-dynamic	cheap	inputs,dynamic-pie	landed	+src/,+tests/	sh dev/cases.sh @pack-archives-dynamic
 pack-non-utf8	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh @pack-non-utf8
 pack-map	cheap	dynamic-pie,map	landed	+src/,+tests/	sh dev/cases.sh @pack-map
 pack-relr	strong	shared-library,relr	accepted	+src/,+tests/	sh dev/cases.sh @pack-relr
@@ -59,7 +59,7 @@ pack-gc	cheap	gc,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-debug-sections	strong	debug,dynamic-pie,compressed-debug	pending	+src/,+tests/	sh dev/cases.sh @pack-debug-sections
 pack-separate-debug	cheap	debug,dynamic-pie,separate-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-separate-debug
 pack-icf	strong	gc,eh-frame,dynamic-pie,icf	pending	+src/,+tests/	sh dev/cases.sh @pack-icf
-pack-weak	cheap	shared-library,symbol-options	pending	+src/,+tests/	sh dev/cases.sh @pack-weak
+pack-weak	cheap	shared-library,symbol-options	landed	+src/,+tests/	sh dev/cases.sh @pack-weak
 pack-gdb-index	strong	debug,dynamic-pie,gdb-index	pending	+src/,+tests/	sh dev/cases.sh @pack-gdb-index
 pack-strip	cheap	symtab,dynamic-pie,symbol-table-options	pending	+src/,+tests/	sh dev/cases.sh @pack-strip
 pack-copyrel-plt	strong	shared-library	accepted	+src/,+tests/	sh dev/cases.sh @pack-copyrel-plt

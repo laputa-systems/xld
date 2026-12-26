@@ -82,6 +82,25 @@ export pure copy(machine: request.Machine) -> Int {
   }
 }
 
+## The ABI's name of a PC-relative relocation, or null for any other kind.
+export pure pcrel_name(machine: request.Machine, kind: Int) -> Str? {
+  match machine {
+    request.Amd64 => {
+      if kind == 2 { return "R_X86_64_PC32" }
+      if kind == 13 { return "R_X86_64_PC16" }
+      if kind == 15 { return "R_X86_64_PC8" }
+      if kind == 24 { return "R_X86_64_PC64" }
+      if kind == 25 { return "R_X86_64_GOTOFF64" }
+      null
+    }
+    request.Arm64 => {
+      if kind == 275 { return "R_AARCH64_ADR_PREL_PG_HI21" }
+      if kind == 276 { return "R_AARCH64_ADR_PREL_PG_HI21_NC" }
+      null
+    }
+  }
+}
+
 ## The ABI's name of an absolute relocation narrower than an address, or null for any other kind.
 export pure narrow_absolute(machine: request.Machine, kind: Int) -> Str? {
   match machine {
