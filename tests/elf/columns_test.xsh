@@ -1,5 +1,10 @@
+use src.contracts.abi
 use src.contracts.object
+use src.contracts.request
 use src.elf.columns
+use src.elf.columns_reader
+use src.elf.object as reader
+use tests.elf.build
 
 pure places() -> List[object.Place] {
   [
@@ -86,4 +91,40 @@ test relocations_round_trip_through_columns {
   for index in range(entries.len()) {
     assert columns.relocation_at(table, index) == entries[index]
   }
+}
+
+pure limits() -> request.Limits {
+  request.Limits()
+}
+
+pure replaced(spec: build.Spec, index: Int, section: build.Section) -> build.Spec {
+  {...spec, sections: [if at == index { section } else { spec.sections[at] } for at in range(spec.sections.len())]}
+}
+
+pure crel_section(data: Bytes) -> build.Section {
+  build.Section(name: b".rela.text", kind: 1073741844, flags: 64, align: 8, link: 5, info: 1, data: data)
+}
+
+test columnar_parser_matches_the_record_parser {
+  let data = build.file(build.sample_spec(false)).data
+  let records = reader.parse("t.o", data, limits())?
+  let columnar = columns_reader.parse_columnar("t.o", data, limits())?
+  assert columnar.name == records.name
+  assert columnar.machine == records.machine
+  assert columnar.sections == records.sections
+  assert columns.symbols_of(columnar.symbols) == records.symbols
+  assert columnar.first_global == records.first_global
+  assert [columns.relocations_of(group) for group in columnar.relocations] == records.relocations
+  assert columnar.groups == records.groups
+  assert columnar.is_rust == records.is_rust
+}
+
+test columnar_parser_matches_the_record_parser_on_crel {
+  let spec = build.sample_spec(false)
+  let data = build.file(replaced(spec, 1, crel_section(b"\x0c\x27\x03\x04\x7c"))).data
+  let records = reader.parse("t.o", data, limits())?
+  let columnar = columns_reader.parse_columnar("t.o", data, limits())?
+  assert columns.symbols_of(columnar.symbols) == records.symbols
+  assert [columns.relocations_of(group) for group in columnar.relocations] == records.relocations
+  assert columnar.sections == records.sections
 }

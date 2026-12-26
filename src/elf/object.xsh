@@ -9,27 +9,37 @@ use src.codec.inflate
 use src.codec.zstd
 use src.elf.names
 
-type Header = {name: Int, kind: Int, flags: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
+## One section header field set.
+export type Header = {name: Int, kind: Int, flags: Int, offset: Int, size: Int, link: Int, info: Int, align: Int, entry_size: Int}
 
-# The section count and the section name table index, after extended numbering.
-type Numbering = {count: Int, names_index: Int}
+## The section count and the section name table index, after extended numbering.
+export type Numbering = {count: Int, names_index: Int}
 
-const HEADER_SIZE = 64
-const SECTION_HEADER_SIZE = 64
-const SYMBOL_SIZE = 24
-const RELA_SIZE = 24
-const GRP_COMDAT = 1
-const SHT_CREL = 1073741844
-const U32_MAX = 4294967295
+## Size of an ELF64 file header.
+export const HEADER_SIZE = 64
+## Size of an ELF64 section header.
+export const SECTION_HEADER_SIZE = 64
+## Size of an ELF64 symbol table entry.
+export const SYMBOL_SIZE = 24
+## Size of an ELF64 RELA entry.
+export const RELA_SIZE = 24
+## The section group flag for COMDAT groups.
+export const GRP_COMDAT = 1
+## The SHT_CREL section type.
+export const SHT_CREL = 1073741844
+## The largest unsigned 32-bit value.
+export const U32_MAX = 4294967295
 
-pure slice_of(name: Str, data: Bytes, offset: Int, size: Int, what: Str) -> Result[Bytes, failure.LinkError] {
+## A slice of data within its bounds, or a malformed failure.
+export pure slice_of(name: Str, data: Bytes, offset: Int, size: Int, what: Str) -> Result[Bytes, failure.LinkError] {
   if offset < 0 or size < 0 or offset > data.len() or size > data.len() - offset {
     return Err(failure.malformed(name, f"{what} lies outside the file"))
   }
   Ok(data.slice(offset, length: size))
 }
 
-pure text_at(name: Str, table: Bytes, offset: Int) -> Result[Str, failure.LinkError] {
+## A NUL-terminated string from a string table, decoded through the name escaping.
+export pure text_at(name: Str, table: Bytes, offset: Int) -> Result[Str, failure.LinkError] {
   if offset == 0 { return Ok("") }
   if offset < 0 or offset >= table.len() { return Err(failure.malformed(name, "a name lies outside its string table")) }
   let end = table.find(b"\0", start: offset)
@@ -37,7 +47,8 @@ pure text_at(name: Str, table: Bytes, offset: Int) -> Result[Str, failure.LinkEr
   Ok(names.decode(table[offset..end]))
 }
 
-pure header_at(name: Str, data: Bytes, at: Int) -> Result[Header, failure.LinkError] {
+## The header fields at at.
+export pure header_at(name: Str, data: Bytes, at: Int) -> Result[Header, failure.LinkError] {
   Ok(Header(
     name: fields.u32(name, data, at)?,
     kind: fields.u32(name, data, at + 4)?,
@@ -51,7 +62,8 @@ pure header_at(name: Str, data: Bytes, at: Int) -> Result[Header, failure.LinkEr
   ))
 }
 
-pure machine_of(name: Str, data: Bytes) -> Result[request.Machine, failure.LinkError] {
+## The machine of an ELF64 little-endian relocatable object.
+export pure machine_of(name: Str, data: Bytes) -> Result[request.Machine, failure.LinkError] {
   if data.len() < HEADER_SIZE or !data.starts_with(b"\x7fELF") { return Err(failure.malformed(name, "not an ELF file")) }
   if data.byte_at(4) != 2 or data.byte_at(5) != 1 { return Err(failure.unsupported(f"{name}: not ELF64 little-endian")) }
   if fields.u16(name, data, 16)? != 1 { return Err(failure.unsupported(f"{name}: not a relocatable object")) }
@@ -62,7 +74,8 @@ pure machine_of(name: Str, data: Bytes) -> Result[request.Machine, failure.LinkE
 }
 
 # When e_shnum is 0 the count is the size of section 0, and when e_shstrndx is SHN_XINDEX the index is its link.
-pure numbering(name: Str, data: Bytes, table_offset: Int, limits: request.Limits) -> Result[Numbering, failure.LinkError] {
+## The section count and name table index, handling extended numbering.
+export pure numbering(name: Str, data: Bytes, table_offset: Int, limits: request.Limits) -> Result[Numbering, failure.LinkError] {
   let count = fields.u16(name, data, 60)?
   let names_index = fields.u16(name, data, 62)?
   if count != 0 and names_index != abi.SHN_XINDEX { return Ok(Numbering(count: count, names_index: names_index)) }
@@ -128,10 +141,11 @@ pure read_relocations(name: Str, table: Bytes, symbol_count: Int, target_size: I
   Ok(entries)
 }
 
-# A decoded LEB128 value and the position after it.
-type Leb = {value: Int, next: Int}
+## A decoded LEB128 value and the position after it.
+export type Leb = {value: Int, next: Int}
 
-pure crel_uleb(name: Str, table: Bytes, at: Int, what: Str) -> Result[Leb, failure.LinkError] {
+## A decoded CREL unsigned LEB128 value.
+export pure crel_uleb(name: Str, table: Bytes, at: Int, what: Str) -> Result[Leb, failure.LinkError] {
   var value = 0
   var position = at
   var shift = 0
@@ -150,7 +164,8 @@ pure crel_uleb(name: Str, table: Bytes, at: Int, what: Str) -> Result[Leb, failu
   Err(failure.malformed(name, f"{what} is truncated"))
 }
 
-pure crel_sleb(name: Str, table: Bytes, at: Int, what: Str) -> Result[Leb, failure.LinkError] {
+## A decoded CREL signed LEB128 value.
+export pure crel_sleb(name: Str, table: Bytes, at: Int, what: Str) -> Result[Leb, failure.LinkError] {
   var value = 0
   var position = at
   var shift = 0
@@ -179,14 +194,16 @@ pure crel_sleb(name: Str, table: Bytes, at: Int, what: Str) -> Result[Leb, failu
 const I64_MIN = -9223372036854775807 - 1
 const I64_MAX = 9223372036854775807
 
-pure add_signed(a: Int, b: Int) -> Int? {
+## a + b when the sum fits in 64 signed bits.
+export pure add_signed(a: Int, b: Int) -> Int? {
   if b > 0 and a > I64_MAX - b { return null }
   if b < 0 and a < I64_MIN - b { return null }
   a + b
 }
 
 # Decodes a SHT_CREL table into ordinary relocation entries. Nothing in table is trusted.
-pure read_crel(name: Str, table: Bytes, symbol_count: Int, target_size: Int, limit: Int) -> Result[List[object.Relocation], failure.LinkError] {
+## Decodes a SHT_CREL table into ordinary relocation records.
+export pure read_crel(name: Str, table: Bytes, symbol_count: Int, target_size: Int, limit: Int) -> Result[List[object.Relocation], failure.LinkError] {
   if table.is_empty() { return Err(failure.malformed(name, "the CREL header is empty")) }
   let header = crel_uleb(name, table, 0, "the CREL header")?
   if header.value < 0 { return Err(failure.malformed(name, "the CREL header is too large")) }
@@ -275,12 +292,14 @@ pure read_group(name: Str, index: Int, sections: List[object.Section], symbols: 
   Ok(object.Group(signature: signature, comdat: flags == GRP_COMDAT, members: members))
 }
 
-pure power_of_two(value: Int) -> Bool {
+## Whether value is a positive power of two.
+export pure power_of_two(value: Int) -> Bool {
   value > 0 and value.word_and(value - 1) == 0
 }
 
 # What a compressed section holds once expanded: its bytes and the alignment its header records.
-type Expanded = {data: Bytes, align: Int}
+## A decompressed section's contents and alignment.
+export type Expanded = {data: Bytes, align: Int}
 
 const ELFCOMPRESS_ZLIB = 1
 const ELFCOMPRESS_ZSTD = 2
@@ -289,7 +308,8 @@ const COMPRESSION_HEADER_SIZE = 24
 const MOST_EXPANSION = 1032
 
 # Expands a section with SHF_COMPRESSED. The relocations of the section count offsets in the expanded bytes.
-pure expand(name: Str, section_name: Str, header: Header, contents: Bytes, limits: request.Limits) -> Result[Expanded, failure.LinkError] {
+## Expands a compressed section, validating its header.
+export pure expand(name: Str, section_name: Str, header: Header, contents: Bytes, limits: request.Limits) -> Result[Expanded, failure.LinkError] {
   if header.flags.word_and(abi.SHF_ALLOC) != 0 {
     return Err(failure.malformed(name, f"({section_name}): allocated section is compressed"))
   }
