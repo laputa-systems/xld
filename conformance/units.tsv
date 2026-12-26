@@ -54,10 +54,10 @@ pack-non-utf8	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh @pack-non-utf8
 pack-map	cheap	dynamic-pie,map	accepted	+src/,+tests/	sh dev/cases.sh @pack-map
 pack-relr	strong	shared-library,relr	accepted	+src/,+tests/	sh dev/cases.sh @pack-relr
 pack-emit-relocs	strong	dynamic-pie,relocatable,emit-relocs	accepted	+src/,+tests/	sh dev/cases.sh @pack-emit-relocs
-pack-thunks	strong	thunks-plan,dynamic-pie,thunks	landed	+src/,+tests/	sh dev/cases.sh @pack-thunks
+pack-thunks	strong	thunks-plan,dynamic-pie,thunks	accepted	+src/,+tests/	sh dev/cases.sh @pack-thunks
 pack-amd64-dynamic-reloc	strong	pack-dynamic	landed	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 pack-amd64-dynamic-layout	strong	pack-dynamic	landed	+src/,+tests/	sh dev/cases.sh @pack-dynamic
-pack-amd64-tls-large	strong	pack-tls	landed	+src/,+tests/	sh dev/cases.sh @pack-tls
+pack-amd64-tls-large	strong	pack-tls	accepted	+src/,+tests/	sh dev/cases.sh @pack-tls
 pack-amd64-exception	cheap	pack-gc	accepted	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-gc	cheap	gc,dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh @pack-gc
 pack-debug-sections	strong	debug,dynamic-pie,compressed-debug	accepted	+src/,+tests/	sh dev/cases.sh @pack-debug-sections
