@@ -4,28 +4,21 @@
 
 use src.contracts.object
 
-pure at_of(name: Str) -> Int {
-  for index in range(name.byte_len()) {
-    if (name.byte_at(index) ?? 0) == 64 { return index }
-  }
-  -1
-}
-
 ## The part of a name before its first `@`, or the whole name.
 export pure base(name: Str) -> Str {
-  let at = at_of(name)
+  let at = name.find("@") ?? -1
   if at < 0 { name } else { name.byte_slice(0, at) }
 }
 
 ## The suffix from the first `@`, or "" when there is none.
 export pure suffix(name: Str) -> Str {
-  let at = at_of(name)
+  let at = name.find("@") ?? -1
   if at < 0 { "" } else { name.byte_slice(at) }
 }
 
 ## The name a reference binds by: `foo@@V` binds as `foo`; `foo@V` and a final `foo@` keep their suffix.
 export pure key(name: Str) -> Str {
-  let at = at_of(name)
+  let at = name.find("@") ?? -1
   if at < 0 { return name }
   if name.byte_slice(at).starts_with("@@") { name.byte_slice(0, at) } else { name }
 }
@@ -37,6 +30,7 @@ export pure raw(symbol: object.Symbol) -> Str {
 
 ## The resolution key of a symbol.
 export pure symbol_key(symbol: object.Symbol) -> Str {
+  if symbol.suffix == "" and symbol.name.find("@") == null { return symbol.name }
   key(raw(symbol))
 }
 
@@ -48,7 +42,7 @@ export pure symbol_base(symbol: object.Symbol) -> Str {
 # `foo@@V` becomes name `foo` and suffix `@@V`; every other name is unchanged.
 pure normalize_symbol(symbol: object.Symbol) -> object.Symbol {
   if symbol.suffix != "" { return symbol }
-  let at = at_of(symbol.name)
+  let at = symbol.name.find("@") ?? -1
   if at < 0 { return symbol }
   let rest = symbol.name.byte_slice(at)
   if !rest.starts_with("@@") { return symbol }

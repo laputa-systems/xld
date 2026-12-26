@@ -264,12 +264,12 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null)
   let object_sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
-  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries)
+  let import_index = versioning.import_index(loaded.libraries, objects)
+  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, import_index)
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
-  let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
-  objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
-  let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
+  objects = tlsrelax.relax(objects, object_sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
+  let applied = versioning.apply(objects, object_sites, loaded.libraries, effective, version_sources)?
   if !applied.warnings.is_empty() {
     if effective.no_warnings {
       ()
@@ -280,7 +280,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided)?
+  let linker_object = assemble.linker_object(objects, object_sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, import_index)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   let missing = unresolved.policy(effective)

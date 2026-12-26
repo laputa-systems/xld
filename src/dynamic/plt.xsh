@@ -188,6 +188,40 @@ export pure entry(machine: request.Machine, plt: Int, slot: Int, index: Int, end
   }
 }
 
+## The bytes of `count` lazy `.plt` entries at `plt`, with `.got.plt` at `got_plt`.
+export pure entries(machine: request.Machine, plt: Int, got_plt: Int, count: Int) -> Result[Bytes, failure.LinkError] {
+  let _ = check_address(SECTION_PLT, "section", plt)?
+  let _ = check_address(SECTION_GOT_PLT, "section", got_plt)?
+  if count <= 0 { return Ok(b"") }
+  let last_entry = plt + entry_offset(count - 1)
+  let last_slot = got_plt + slot_offset(count - 1)
+  let _ = check_address(SECTION_PLT, "entry", last_entry)?
+  let _ = check_address(SECTION_GOT_PLT, "slot", last_slot)?
+  match machine {
+    request.Amd64 => {
+      var parts: List[Bytes] = []
+      for index in range(count) { parts += [entry(machine, plt + entry_offset(index), got_plt + slot_offset(index), index, false)?] }
+      Ok(bytes.concat(parts))
+    }
+    request.Arm64 => {
+      if got_plt % WORD_SIZE != 0 { return Err(failure.malformed("<linker>", f"{SECTION_GOT_PLT}: slot address {got_plt} is not 8-byte aligned")) }
+      var parts: List[Bytes] = []
+      for index in range(count) {
+        let at = plt + entry_offset(index)
+        let slot = got_plt + slot_offset(index)
+        let pages = ((slot - slot % PAGE) - (at - at % PAGE)) / PAGE
+        if pages < -PAGES_LIMIT or pages >= PAGES_LIMIT { return Err(overflow(SECTION_PLT, at, f".got.plt slot is {pages} pages away, outside the ADRP range of +-1048576 pages")) }
+        let field = (pages + 2 * PAGES_LIMIT) % (2 * PAGES_LIMIT)
+        let page = ADRP_X16 + (field % 4) * 536870912 + (field / 4) * 32
+        let load = LDR_X17_X16 + (slot % PAGE / WORD_SIZE) * 1024
+        let add = ADD_X16_X16 + (slot % PAGE) * 1024
+        parts += [pack(SECTION_PLT, at, page, 4)?, pack(SECTION_PLT, at + 4, load, 4)?, pack(SECTION_PLT, at + 8, add, 4)?, pack(SECTION_PLT, at + 12, BR_X17, 4)?]
+      }
+      Ok(bytes.concat(parts))
+    }
+  }
+}
+
 ## One `.plt.got` entry at address `plt`, jumping through the `.got` word at `got`. `endbr` is the x86_64 form of an
 ## ifunc, whose address is taken.
 export pure got_entry(machine: request.Machine, plt: Int, got: Int, endbr: Bool) -> Result[Bytes, failure.LinkError] {

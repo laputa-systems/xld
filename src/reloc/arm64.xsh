@@ -91,6 +91,11 @@ const MOVN_OPCODE = 310378496
 const MOVZ_OPCODE = 1384120320
 
 const SABS_TYPES = [R_AARCH64_MOVW_SABS_G0, R_AARCH64_MOVW_SABS_G1, R_AARCH64_MOVW_SABS_G2]
+const EIGHT_BYTE_TYPES = [R_AARCH64_ABS64, R_AARCH64_PREL64, R_AARCH64_TLS_DTPREL64, R_AARCH64_TLS_TPREL64]
+const TWO_BYTE_TYPES = [R_AARCH64_ABS16, R_AARCH64_PREL16]
+const SLOT_TYPES = [R_AARCH64_GOT_LD_PREL19, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC, R_AARCH64_GOTPCREL32]
+const DESCRIPTOR_TYPES = [R_AARCH64_TLSDESC_ADR_PAGE21, R_AARCH64_TLSDESC_LD64_LO12, R_AARCH64_TLSDESC_ADD_LO12]
+const TP_SLOT_TYPES = [R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21, R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC]
 const FOUR_BYTE_TYPES = [
   R_AARCH64_ABS32, R_AARCH64_PREL32,
   R_AARCH64_MOVW_UABS_G0, R_AARCH64_MOVW_UABS_G0_NC, R_AARCH64_MOVW_UABS_G1, R_AARCH64_MOVW_UABS_G1_NC,
@@ -127,9 +132,10 @@ const THREAD_OFFSETS = [
 
 ## The size in bytes of the field a relocation patches, or null for a relocation that is not implemented.
 export pure width(kind: Int) -> Int? {
+  if kind == R_AARCH64_CALL26 or kind == R_AARCH64_JUMP26 { return 4 }
   if kind == R_AARCH64_NONE or kind == R_AARCH64_TLSDESC_CALL { return 0 }
-  if kind in [R_AARCH64_ABS64, R_AARCH64_PREL64, R_AARCH64_TLS_DTPREL64, R_AARCH64_TLS_TPREL64] { return 8 }
-  if kind in [R_AARCH64_ABS16, R_AARCH64_PREL16] { return 2 }
+  if kind in EIGHT_BYTE_TYPES { return 8 }
+  if kind in TWO_BYTE_TYPES { return 2 }
   if kind in FOUR_BYTE_TYPES { return 4 }
   null
 }
@@ -142,9 +148,12 @@ export pure call_through_plt(kind: Int) -> Bool {
 ## What S means for a relocation: the slot, for the three that go through the global offset table; the thread-pointer
 ## slot or offset for thread-local storage.
 export pure reference(kind: Int) -> relocation.Reference {
-  if kind in [R_AARCH64_GOT_LD_PREL19, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC, R_AARCH64_GOTPCREL32] { return relocation.Slot }
-  if kind in [R_AARCH64_TLSDESC_ADR_PAGE21, R_AARCH64_TLSDESC_LD64_LO12, R_AARCH64_TLSDESC_ADD_LO12] { return relocation.Descriptor }
-  if kind in [R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21, R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC] { return relocation.TpSlot }
+  if kind < R_AARCH64_GOT_LD_PREL19 or (kind > R_AARCH64_GOTPCREL32 and kind < R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21) or (kind > R_AARCH64_TLSDESC_CALL and kind != R_AARCH64_TLS_DTPREL64 and kind != R_AARCH64_TLS_TPREL64) {
+    return relocation.Address
+  }
+  if kind in SLOT_TYPES { return relocation.Slot }
+  if kind in DESCRIPTOR_TYPES { return relocation.Descriptor }
+  if kind in TP_SLOT_TYPES { return relocation.TpSlot }
   if kind == R_AARCH64_TLS_DTPREL64 { return relocation.DtpOffset }
   if kind in THREAD_OFFSETS { return relocation.TpOffset }
   relocation.Address
@@ -326,6 +335,11 @@ export pure thunk_entry(target: Int, place: Int) -> Result[Bytes, relocation.Enc
 export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> Result[Bytes, relocation.EncodeError] {
   let absolute = operands.symbol + operands.addend
   let distance = absolute - operands.place
+  if kind == R_AARCH64_CALL26 or kind == R_AARCH64_JUMP26 {
+    if distance.word_and(3) != 0 { return Err(misaligned(distance, 4)) }
+    if !fits(distance, -134217728, 134217728) { return Err(out_of_range(distance, -134217728, 134217728)) }
+    return instruction(before, IMMEDIATE_26, distance.word_sar(2))
+  }
   if kind == R_AARCH64_NONE { return Ok(before) }
   if kind == R_AARCH64_ABS64 { return packed_64(absolute) }
   if kind == R_AARCH64_PREL64 { return packed_64(distance) }

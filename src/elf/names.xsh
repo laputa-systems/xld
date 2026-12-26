@@ -7,6 +7,7 @@ const FIRST_MARK = 158
 const MARK_PAGES = 2
 
 pure has_lookalike(raw: Bytes) -> Bool {
+  if raw.find(b"\xef") == null { return false }
   raw.find(b"\xef\x9e") != null or raw.find(b"\xef\x9f") != null
 }
 
