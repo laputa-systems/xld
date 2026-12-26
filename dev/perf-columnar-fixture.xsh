@@ -6,6 +6,7 @@ use src.contracts.object
 use src.contracts.request
 use src.elf.columns
 use src.elf.object as reader
+use src.elf.columns_reader
 
 proc argument(index: Int, fallback: Str) -> Str {
   if args.len() > index { args[index] } else { fallback }
@@ -82,6 +83,19 @@ proc main() {
       total += column_checksum(symbols[index], relocations[index], sections[index], first_globals[index])
     }
     print f"MARK\t{mark - start}\t{now() - mark}\t{total}\t{symbols.len()}"
+    return
+  }
+  if mode == "columnar" {
+    var objects: List[columns_reader.ColumnarObject] = []
+    for entry in entries {
+      if entry.kind != "file" { continue }
+      let data = entry.path.read_bytes()?
+      objects += [columns_reader.parse_columnar(entry.name, data, limits)?]
+    }
+    let mark = now()
+    var total = 0
+    for unit in objects { total += column_checksum(unit.symbols, unit.relocations, unit.sections.len(), unit.first_global) }
+    print f"MARK\t{mark - start}\t{now() - mark}\t{total}\t{objects.len()}"
     return
   }
   if mode == "convert-only" {
