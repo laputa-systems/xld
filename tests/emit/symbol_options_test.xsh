@@ -101,8 +101,9 @@ pure parsed(argv: List[Str]) -> request.Request {
   match arguments.parse(argv) {
     Ok(action) => {
       match action {
-        arguments.Link(wanted) => wanted
-        arguments.ShowVersion => request.Request(inputs: [], limits: LIMITS)
+        arguments.Link(wanted, _) => wanted
+        arguments.ShowVersion(_) => request.Request(inputs: [], limits: LIMITS)
+        arguments.ShowHelp(_) => request.Request(inputs: [], limits: LIMITS)
       }
     }
     Err(problem) => {

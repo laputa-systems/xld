@@ -79,6 +79,28 @@ pure array_edge(output: Str, end: Bool, arrays: Map[Bool]) -> object.Place {
   if end { object.ChunkEnd(output) } else { object.ChunkStart(output) }
 }
 
+const STANDARD = [
+  "__ehdr_start",
+  "__init_array_start",
+  "__init_array_end",
+  "__fini_array_start",
+  "__fini_array_end",
+  "__preinit_array_start",
+  "__preinit_array_end",
+  "__bss_start",
+  "_end",
+  "_etext",
+  "_edata",
+  "__executable_start",
+  "__rela_iplt_start",
+  "__rela_iplt_end",
+  "end",
+  "etext",
+  "edata",
+  "__dso_handle",
+]
+const HIDDEN = 2
+
 # The linker-defined names that do not depend on a section's name.
 pure standard(name: Str, arrays: Map[Bool]) -> object.Place? {
   match name {

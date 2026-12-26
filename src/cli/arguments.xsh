@@ -2,17 +2,22 @@
 ##!
 ##! The grammar is the donor's (`mold/elf/cmdline.rs`): see `table.xsh` for the options and `link.refuse_unimplemented`
 ##! for which of them xld can honor. A few places differ on purpose. `-z NAME` that the donor does not know is an error here, where
-##! the donor warns. `--help` and `-v` with input files are refused by name. `-R` is always a runtime path, because
-##! telling it from `--just-symbols` takes the file system.
+##! the donor warns. `-R` is always a runtime path, because telling it from `--just-symbols` takes the file system.
 
+use src.cli.identity
 use src.cli.table
 use src.cli.values
 use src.contracts.failure
 use src.contracts.request
+use src.io.rooting
 use src.version.pattern
 
-## What the command line asks for.
-export enum Action { Link(request.Request), ShowVersion }
+## What the command line asks for. `announce` holds the version banners `-v` and `-V` print before a link or exit.
+export enum Action {
+  Link(request.Request, List[Str]),
+  ShowVersion(List[Str]),
+  ShowHelp(List[Str]),
+}
 
 const LIMITS = {input_bytes: 4294967296, output_bytes: 4294967296, sections: 4194304, symbols: 67108864, relocations: 268435456}
 
@@ -28,7 +33,7 @@ type Progress = {
   is_static: Bool = false,
   saved_static: List[Bool] = [],
   libraries: List[Str] = [],
-  version_shown: Bool = false,
+  announce: List[Str] = [],
   strip_debug_seen: Bool = false,
   shuffle_seed: Int? = null,
 }
@@ -205,8 +210,11 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
   var r = progress
   match key {
     "ignore" => r = progress
-    "help" => { return Err(failure.unsupported("--help")) }
-    "show-version" => r.version_shown = true
+    "color-auto" => r.wanted.color_diagnostics = false
+    "color-always" => r.wanted.color_diagnostics = true
+    "color-never" => r.wanted.color_diagnostics = false
+    "show-version" => r.announce += [identity.VERSION]
+    "show-version-details" => r.announce += [identity.details()]
     "start-lib" => r = add_input(r, request.State(request.StartLib))
     "end-lib" => r = add_input(r, request.State(request.EndLib))
     "export-dynamic" => r.wanted.export_dynamic = true
@@ -500,6 +508,15 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
 }
 
 # What the command line decides only as a whole.
+pure rooted_report(root: Str, target: request.ReportTo?) -> request.ReportTo? {
+  if target == null { return null }
+  let given = target ?? request.ToStdout
+  match given {
+    request.ToStdout => request.ToStdout
+    request.ToFile(path) => request.ToFile(rooting.join(root, path))
+  }
+}
+
 pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
   var r = progress.wanted
   let is_static = progress.is_static or progress.relocatable
@@ -531,6 +548,13 @@ pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
   }
   if r.strip == request.StripAll and r.emit_relocs and !progress.relocatable {
     return Err(usage("--strip-all may not be used with --emit-relocs"))
+  }
+  if r.chroot != null {
+    let root = r.chroot ?? ""
+    if !root.is_empty() {
+      r.map = rooted_report(root, r.map)
+      r.dependency_file = rooted_report(root, r.dependency_file)
+    }
   }
   if r.sysroot != null {
     let root = r.sysroot ?? ""
@@ -593,12 +617,12 @@ export pure parse(argv: List[Str]) -> Result[Action, failure.LinkError] {
       return Err(usage(f"unknown command line option: {spelled}"))
     }
     index += found.used
-    if found.spec.key == "version" { return Ok(ShowVersion) }
+    if found.spec.key == "help" { return Ok(ShowHelp(progress.announce + [identity.usage()])) }
+    if found.spec.key == "version" { return Ok(ShowVersion(progress.announce + [identity.VERSION])) }
     progress = apply(progress, found.spec.key, found.value)?
   }
-  if progress.version_shown {
-    if names_input(progress.wanted.inputs) { return Err(failure.unsupported("-v with input files")) }
-    return Ok(ShowVersion)
+  if !progress.announce.is_empty() and !names_input(progress.wanted.inputs) {
+    return Ok(ShowVersion(progress.announce))
   }
-  Ok(Link(finish(progress)?))
+  Ok(Link(finish(progress)?, progress.announce))
 }

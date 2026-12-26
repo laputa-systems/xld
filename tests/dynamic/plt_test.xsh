@@ -167,12 +167,27 @@ test arm64_slot_must_be_aligned {
   assert show(plt.header(.Arm64, 4096, 8196)) == "malformed"
 }
 
-test bti_landing_pad_is_refused_by_name {
-  match plt.entry(.Arm64, 4096, 8192, 0, true) {
-    Err(failure.LinkError.Unsupported {feature, ..}) => assert feature == "bti landing pad in a PLT entry"
-    else => assert false, "accepted"
-  }
-  assert show(plt.got_entry(.Arm64, 4096, 8192, true)) == "unsupported"
+test arm64_bti_and_pac_entries_keep_the_wide_form {
+  assert plt.entry_size(.Arm64, false, false) == 16
+  assert plt.entry_size(.Arm64, true, false) == 24
+  assert plt.entry_size(.Arm64, false, true) == 24
+  assert plt.entry_size(.Amd64, true, true) == 16
+  let landing = plt.entry(.Arm64, 4096, 8192, 0, true)?
+  assert landing.len() == 24
+  assert landing.hex().starts_with("5f2403d5")
+  assert word_at(landing, 4) != 0
+  let pac = plt.entry(.Arm64, 4096, 8192, 0, false, true)?
+  assert pac.len() == 24
+  assert word_at(pac, 12) == 3573752223
+  assert word_at(pac, 16) == 3592356384
+  let both = plt.entry(.Arm64, 4096, 8192, 0, true, true)?
+  assert both.len() == 24
+  assert both.hex().starts_with("5f2403d5")
+  assert word_at(both, 16) == 3573752223
+  assert word_at(both, 20) == 3592356384
+  let got = plt.got_entry(.Arm64, 4096, 8192, true)?
+  assert got.len() == 16
+  assert got.hex().starts_with("5f2403d5")
 }
 
 test addresses_must_be_in_the_address_space {
@@ -196,4 +211,27 @@ test overflow_names_the_linker_section {
     }
     else => assert false, "accepted"
   }
+}
+
+test batched_entries_match_individual_entries {
+  assert plt.entries(.Amd64, 2102176, 2110888, 0)? == b""
+  let x86 = plt.entries(.Amd64, 2102176, 2110888, 2)?
+  assert x86 == bytes.concat([
+    plt.entry(.Amd64, 2102208, 2110912, 0, false)?,
+    plt.entry(.Amd64, 2102224, 2110920, 1, false)?,
+  ])
+  let arm = plt.entries(.Arm64, 4096, 8192, 3)?
+  var arm_want: List[Bytes] = []
+  for index in range(3) { arm_want += [plt.entry(.Arm64, 4096 + plt.entry_offset(index), 8192 + plt.slot_offset(index), index, false)?] }
+  assert arm == bytes.concat(arm_want)
+  let bti = plt.entries(.Arm64, 4096, 8192, 2, plt.WIDE_ENTRY_SIZE, false, true)?
+  var bti_want: List[Bytes] = []
+  for index in range(2) { bti_want += [plt.entry(.Arm64, 4096 + plt.entry_offset(index, plt.WIDE_ENTRY_SIZE), 8192 + plt.slot_offset(index), index, false, false, true)?] }
+  assert bti == bytes.concat(bti_want)
+  let pac = plt.entries(.Arm64, 4096, 8192, 2, plt.WIDE_ENTRY_SIZE, true, false)?
+  var pac_want: List[Bytes] = []
+  for index in range(2) { pac_want += [plt.entry(.Arm64, 4096 + plt.entry_offset(index, plt.WIDE_ENTRY_SIZE), 8192 + plt.slot_offset(index), index, false, true, false)?] }
+  assert pac == bytes.concat(pac_want)
+  assert show(plt.entries(.Arm64, 4096, 8196, 1)) == "malformed"
+  assert show(plt.entries(.Amd64, 0, 3000000000, 1)) == "overflow"
 }

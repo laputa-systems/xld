@@ -4,11 +4,12 @@ use src.contracts.abi
 use src.contracts.linker
 use src.contracts.object
 use src.contracts.request
+use src.elf.gnu_note
+use src.elf.shared as elfshared
 
 ## The name of the note section, which src/layout/arrange.xsh finds to cover with PT_GNU_PROPERTY.
 export const SECTION = ".note.gnu.property"
 
-const NT_GNU_PROPERTY_TYPE_0 = 5
 const WORD_SIZE = 8
 
 const X86_UINT32_AND_LO = 3221225474
@@ -37,25 +38,13 @@ export type Entry = {key: Int, value: Int}
 export type Diagnostic = {message: Str, warning: Bool}
 
 ## A link with the input notes discarded, the merged note as a part, and the report lines the options ask for.
-export type Built = {objects: List[object.Object], part: linker.Part, diagnostics: List[Diagnostic]}
+export type Built = {objects: List[object.Object], part: linker.Part, diagnostics: List[Diagnostic], entries: List[Entry] = []}
 
 pure word(value: Int) -> Bytes {
   match bytes.pack_le(value, 4) {
     Ok(packed) => packed
     Err(_) => b"\0\0\0\0"
   }
-}
-
-pure u32(data: Bytes, at: Int) -> Int {
-  (data.byte_at(at) ?? 0) + (data.byte_at(at + 1) ?? 0) * 256 + (data.byte_at(at + 2) ?? 0) * 65536 + (data.byte_at(at + 3) ?? 0) * 16777216
-}
-
-pure align_to(value: Int, align: Int) -> Int {
-  (value + align - 1) / align * align
-}
-
-pure clamp(value: Int, limit: Int) -> Int {
-  if value > limit { limit } else { value }
 }
 
 # Adds a property to a file's list, combining a repeated type into the earlier value.
@@ -86,38 +75,11 @@ pure clear(entries: List[Entry], key: Int, mask: Int) -> List[Entry] {
   result
 }
 
-# Reads the GNU property notes and descriptors of one section's contents, adding each 32-bit property.
-pure parse(data: Bytes, entries: List[Entry]) -> List[Entry] {
-  var found = entries
-  var at = 0
-  while data.len() - at >= 12 {
-    let namesz = u32(data, at)
-    let descsz = u32(data, at + 4)
-    let kind = u32(data, at + 8)
-    at += 12
-    let gnu = namesz == 4 and kind == NT_GNU_PROPERTY_TYPE_0 and (data.byte_at(at) ?? 0) == 71 and (data.byte_at(at + 1) ?? 0) == 78 and (data.byte_at(at + 2) ?? 0) == 85
-    at = clamp(at + align_to(namesz, 4), data.len())
-    let desc_end = clamp(at + descsz, data.len())
-    if gnu {
-      var cursor = at
-      while desc_end - cursor >= 8 {
-        let key = u32(data, cursor)
-        let size = u32(data, cursor + 4)
-        cursor += 8
-        let value = if desc_end - cursor >= 4 { u32(data, cursor) } else { 0 }
-        cursor = clamp(cursor + align_to(size, WORD_SIZE), desc_end)
-        if size == 4 { found = add(found, key, value) }
-      }
-    }
-    at = clamp(at + align_to(descsz, WORD_SIZE), data.len())
-  }
-  found
-}
-
 pure file_entries(unit: object.Object) -> List[Entry] {
   var found: List[Entry] = []
   for section in unit.sections {
-    if section.name == SECTION { found = parse(section.data, found) }
+    if section.name != SECTION { continue }
+    for entry in gnu_note.entries(section.data) { found = add(found, entry.key, entry.value) }
   }
   found
 }
@@ -208,6 +170,16 @@ pure sort_entries(entries: List[Entry]) -> List[Entry] {
   sorted
 }
 
+## The AArch64 feature bits in folded properties.
+export pure arm64_features(entries: List[Entry]) -> Int {
+  get_value(entries, AARCH64_FEATURE_1_AND)
+}
+
+## Whether folded properties mark the output for ARM64 branch target identification.
+export pure arm64_bti(entries: List[Entry]) -> Bool {
+  get_value(entries, AARCH64_FEATURE_1_AND).word_and(AARCH64_FEATURE_1_BTI) != 0
+}
+
 ## The merged properties of the objects after the options act on them, ordered by type and without zero values.
 export pure folded(objects: List[object.Object], machine: request.Machine, wanted: request.Request) -> List[Entry] {
   let files = [file_entries(unit) for unit in objects]
@@ -241,7 +213,7 @@ export pure folded(objects: List[object.Object], machine: request.Machine, wante
 
 pure note_part(entries: List[Entry]) -> linker.Part {
   if entries.is_empty() { return linker.Part(sections: [], symbols: [], relocations: []) }
-  var pieces: List[Bytes] = [word(4), word(16 * entries.len()), word(NT_GNU_PROPERTY_TYPE_0), b"GNU\0"]
+  var pieces: List[Bytes] = [word(4), word(16 * entries.len()), word(gnu_note.NT_GNU_PROPERTY_TYPE_0), b"GNU\0"]
   for entry in entries {
     pieces += [word(entry.key), word(4), word(entry.value), b"\0\0\0\0"]
   }
@@ -256,8 +228,9 @@ export pure part(objects: List[object.Object], machine: request.Machine, wanted:
 }
 
 ## Merges the inputs' property notes into one note and discards the inputs' copies.
-export pure construct(objects: List[object.Object], machine: request.Machine, wanted: request.Request) -> Built {
-  let diagnostics = report(objects, machine, wanted)
+export pure construct(objects: List[object.Object], machine: request.Machine, wanted: request.Request, libraries: List[elfshared.Library] = []) -> Built {
+  let diagnostics = report(objects, machine, wanted, libraries)
+  let merged = folded(objects, machine, wanted)
   var rewritten: List[object.Object] = []
   for unit in objects {
     var sections = unit.sections
@@ -270,7 +243,7 @@ export pure construct(objects: List[object.Object], machine: request.Machine, wa
     }
     rewritten += [{...unit, sections: sections, relocations: relocations}]
   }
-  Built(objects: rewritten, part: note_part(folded(objects, machine, wanted)), diagnostics: diagnostics)
+  Built(objects: rewritten, part: note_part(merged), diagnostics: diagnostics, entries: merged)
 }
 
 pure label(kind: request.ReportKind) -> Str {
@@ -281,8 +254,8 @@ pure line(name: Str, option: Str, kind: request.ReportKind, property: Str) -> Di
   Diagnostic(message: f"{name}: {option}={label(kind)}: missing GNU_PROPERTY_{property}", warning: kind == request.ReportWarning)
 }
 
-## The lines `-z cet-report`, `-z bti-report` and `-z gcs-report` print for the inputs.
-export pure report(objects: List[object.Object], machine: request.Machine, wanted: request.Request) -> List[Diagnostic] {
+## The lines `-z cet-report`, `-z bti-report`, `-z gcs-report` and `-z gcs-report-dynamic` print for the inputs.
+export pure report(objects: List[object.Object], machine: request.Machine, wanted: request.Request, libraries: List[elfshared.Library] = []) -> List[Diagnostic] {
   var found: List[Diagnostic] = []
   if wanted.z_cet_report != request.ReportNone {
     for unit in objects {
@@ -308,6 +281,18 @@ export pure report(objects: List[object.Object], machine: request.Machine, wante
       }
     }
     request.Amd64 => ()
+  }
+  let dynamic = wanted.z_gcs_report_dynamic ?? (if wanted.z_gcs == request.GcsAlways { request.ReportWarning } else { request.ReportNone })
+  if machine is request.Arm64 and dynamic != request.ReportNone {
+    for library in libraries {
+      var features = 0
+      for entry in library.properties {
+        if entry.key == AARCH64_FEATURE_1_AND { features = features.word_or(entry.value) }
+      }
+      if features.word_and(AARCH64_FEATURE_1_GCS) == 0 {
+        found += [line(library.name, "-z gcs-report-dynamic", dynamic, "AARCH64_FEATURE_1_GCS")]
+      }
+    }
   }
   found
 }

@@ -90,6 +90,10 @@ const KEEP_MOVE_FIELDS = 2153775135
 const MOVN_OPCODE = 310378496
 const MOVZ_OPCODE = 1384120320
 
+const ADR_OPCODE = 268435456
+const NOP_INSTRUCTION = 3573751839
+const ADD_X_MASK = 4286578688
+const ADD_X = 2432696320
 const SABS_TYPES = [R_AARCH64_MOVW_SABS_G0, R_AARCH64_MOVW_SABS_G1, R_AARCH64_MOVW_SABS_G2]
 const EIGHT_BYTE_TYPES = [R_AARCH64_ABS64, R_AARCH64_PREL64, R_AARCH64_TLS_DTPREL64, R_AARCH64_TLS_TPREL64]
 const TWO_BYTE_TYPES = [R_AARCH64_ABS16, R_AARCH64_PREL16]
@@ -310,6 +314,21 @@ export pure relax_got_pair(adrp: Bytes, ldr: Bytes, target: Int, place: Int) -> 
   let add = 2432696320.word_or(register.word_shl(5)).word_or(register).word_or(target.word_and(4095).word_shl(10))
   let low = instruction_word(add)?
   Ok(bytes.concat([high, low]))
+}
+
+## The NOP and ADR instructions that replace an ADRP+ADD pair whose target is within the ADR range, or null for another pair.
+export pure relax_address_pair(adrp: Bytes, add: Bytes, target: Int, place: Int) -> Result[Bytes?, relocation.EncodeError] {
+  if adrp.len() < 4 or add.len() < 4 { return Ok(null) }
+  let high_word = bytes.unpack_le(adrp, width: 4) ?? 0
+  let low_word = bytes.unpack_le(add, width: 4) ?? 0
+  if !adrp_word(high_word) or low_word.word_and(ADD_X_MASK) != ADD_X { return Ok(null) }
+  let register = high_word.word_and(31)
+  if low_word.word_shr(5).word_and(31) != register or low_word.word_and(31) != register { return Ok(null) }
+  let distance = target - (place + 4)
+  if !fits(distance, -1048576, 1048576) { return Ok(null) }
+  let opcode = instruction_word(ADR_OPCODE + register)?
+  let patched = instruction(opcode, ADR_IMMEDIATE, distance.word_and(3).word_shl(29).word_or(distance.word_sar(2).word_and(524287).word_shl(5)))?
+  Ok(bytes.concat([instruction_word(NOP_INSTRUCTION)?, patched]))
 }
 
 ## Whether a relocation is a direct branch that a range extension thunk can replace.

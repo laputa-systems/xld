@@ -118,11 +118,12 @@ pure encode(item: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkErr
   ]))
 }
 
-type Collected = {locals: List[Entry], globals: List[Entry], local_position: List[List[Int]], global_position: List[List[Int]], weak_position: Map[Int]}
+type Collected = {locals: List[Entry], globals: List[Entry], local_position: List[List[Int]], global_position: List[List[Int]], undefined_position: Map[Int]}
 
 ## The output symbol table with the index each input symbol has in it, for --emit-relocs. Section header i has a section
-## symbol at index i, followed by the locals and then the globals.
-export type Emitted = {tables: sections.Tables, index: List[List[Int]], weak: Map[Int]}
+## symbol at index i, followed by the locals and then the globals. undefined maps the name of a symbol nothing defines
+## that is referenced by a relocation to its entry.
+export type Emitted = {tables: sections.Tables, index: List[List[Int]], undefined: Map[Int]}
 
 ## The names of --retain-symbols-file: one per line, spaces and tabs trimmed, empty lines dropped.
 export pure retained_names(data: Bytes) -> List[Str] {
@@ -175,7 +176,7 @@ pure mergeable(resolution: plan.Resolution, unit: object.Object, symbol: object.
 
 # Collects the local and global symbol entries of every object under the rules. Section and discarded-symbol locals are
 # left out; a .L name is kept only when rules.discard_locals is false and it is in an ordinary section. An undefined
-# symbol that nothing defines is written once with its binding, and a weak one gets its index for --emit-relocs.
+# symbol that nothing defines is written once with its binding and gets its index for --emit-relocs.
 pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool, rules: Rules, track: Bool) -> Result[Collected, failure.LinkError] {
   let shndx = sections.indices(resolution, layout)
   var kept: Map[Bool] = {}
@@ -192,7 +193,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
   var undefined_seen: Map[Bool] = {}
   var local_position: List[List[Int]] = if track { [[-1 for _ in unit.symbols] for unit in resolution.objects] } else { [] }
   var global_position: List[List[Int]] = if track { [[-1 for _ in unit.symbols] for unit in resolution.objects] } else { [] }
-  var weak_position: Map[Int] = {}
+  var undefined_position: Map[Int] = {}
   for owner, unit in resolution.objects {
     for index, symbol in unit.symbols {
       if index < unit.first_global {
@@ -211,7 +212,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         if filter and symbol.name not in kept { continue }
         if name not in resolution.sites and name not in undefined_seen {
           undefined_seen[name] = true
-          if track and symbol.bind == abi.STB_WEAK { weak_position[name] = globals.len() }
+          if track { undefined_position[name] = globals.len() }
           globals += [entry(symbol, symbol.bind, Placement(shndx: abi.SHN_UNDEF, value: 0))]
         }
         continue
@@ -222,6 +223,20 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       if filter and symbol.name not in kept { continue }
       let at = placement(resolution, layout, shndx, site, in_file)?
       if at == null { continue }
+      if unit.name == "<linker>" and symbol.kind == abi.STT_FUNC {
+        var in_plt = false
+        match symbol.place {
+          object.InSection(section) => {
+            if section < unit.sections.len() and unit.sections[section].name == ".plt" { in_plt = true }
+          }
+          else => ()
+        }
+        if in_plt {
+          if track { global_position[owner][index] = globals.len() }
+          globals += [Entry(name: symbol.name, info: symbol.bind * 16 + symbol.kind, shndx: abi.SHN_UNDEF, value: 0, size: 0)]
+          continue
+        }
+      }
       if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL or symbol.name in resolution.localized {
         if track { local_position[owner][index] = locals.len() }
         locals += [entry(symbol, abi.STB_LOCAL, at)]
@@ -231,7 +246,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       }
     }
   }
-  Ok(Collected(locals: locals, globals: globals, local_position: local_position, global_position: global_position, weak_position: weak_position))
+  Ok(Collected(locals: locals, globals: globals, local_position: local_position, global_position: global_position, undefined_position: undefined_position))
 }
 
 pure encode_table(entries: List[Entry], first_global: Int, extended: Bool) -> Result[sections.Tables, failure.LinkError] {
@@ -261,7 +276,7 @@ export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Boo
 
 ## Builds the symbol table of an output with --emit-relocs. Every section header, including .symtab, .strtab and, when
 ## headers exist, .shstrtab, has a section symbol at its own index, so a relocation can name a section by its index;
-## index and weak map each input symbol to its entry, with 0 for a symbol that has none. rules are as in build.
+## index and undefined map each input symbol to its entry, with 0 for a symbol that has none. rules are as in build.
 export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false, rules: Rules = Rules()) -> Result[Emitted, failure.LinkError] {
   let gathered = collect_entries(resolution, layout, in_file, rules, true)?
   let sections_entries = section_symbols(layout, rules.headers)
@@ -280,15 +295,15 @@ export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_f
       if position >= 0 { index[owner][symbol_index] = first_global + position }
     }
   }
-  var weak: Map[Int] = {}
+  var undefined_map: Map[Int] = {}
   for owner, unit in resolution.objects {
     for symbol_index in range(unit.first_global, unit.symbols.len()) {
       let symbol = unit.symbols[symbol_index]
-      if symbol.place is object.Undefined and symbol.bind == abi.STB_WEAK {
+      if symbol.place is object.Undefined {
         let name = symnames.symbol_key(symbol)
-        if let Ok(position) = gathered.weak_position.get(name) { weak[name] = first_global + position }
+        if let Ok(position) = gathered.undefined_position.get(name) { undefined_map[name] = first_global + position }
       }
     }
   }
-  Ok(Emitted(tables: tables, index: index, weak: weak))
+  Ok(Emitted(tables: tables, index: index, undefined: undefined_map))
 }

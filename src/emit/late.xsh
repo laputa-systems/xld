@@ -220,8 +220,9 @@ pure plt_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, sec
   let machine = unit.machine
   let plt_address = section_address(layout, ".plt")?
   let gotplt_address = section_address(layout, ".got.plt")?
-  let count = if size <= pltcode.HEADER_SIZE { 0 } else { (size - pltcode.HEADER_SIZE) / pltcode.ENTRY_SIZE }
-  let built = bytes.concat([pltcode.header(machine, plt_address, gotplt_address)?, pltcode.entries(machine, plt_address, gotplt_address, count)?])
+  let stride = if unit.sections[section_index].entry_size > 0 { unit.sections[section_index].entry_size } else { pltcode.ENTRY_SIZE }
+  let count = if size <= pltcode.HEADER_SIZE { 0 } else { (size - pltcode.HEADER_SIZE) / stride }
+  let built = bytes.concat([pltcode.header(machine, plt_address, gotplt_address)?, pltcode.entries(machine, plt_address, gotplt_address, count, stride, layout.plt_pac, layout.plt_bti)?])
   if built.len() != size { return Err(failure.malformed(LINKER, ".plt size does not match its entries")) }
   Ok(built)
 }
