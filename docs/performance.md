@@ -169,13 +169,15 @@ published release until one carries the same commits.
 
 | pair | XSH commit | target | xsh bytes / sha256 | xsht bytes / sha256 |
 | --- | --- | --- | --- | --- |
-| substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | x86_64-linux-musl | 30,898,392 / `706ebe57…e092b` | 44,372,824 / `3a1e6a61…06c4c` |
-| base | `be6de06694f173768f54a60d178e327a070ff3aa` | x86_64-linux-musl | 33,144,024 / `40702c61…32878` | 48,441,560 / `9b6d75c6…a007c` |
+| substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | x86_64-linux-musl | 30,898,392 / `706ebe57105873914fb7e09ce015c62865a7f81517ab16fc86eb9117364e092b` | 44,372,824 / `3a1e6a61df0bb76143577ad5ef001ed1c7e9a85160e7a10cfb792017b7806c4c` |
+| substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | aarch64-apple-darwin | 23,666,000 / `77dba48c63cf5eea4e3ebb1923a2fbfc02e87b8b0554c27a81965b18ef079cef` | 34,980,512 / `1996e8087690e04666fa9ae7217f40a12c041afb0000db453f30c0281b943ea2` |
+| substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | aarch64-linux-musl | 23,996,208 / `fdb517a3fa3ae85fde6e8b287bbe597e47254ed75657955fcf55ee360d4a9182` | building |
+| substrate + P1 | `96ab6516f87a40bd270b0a628098ff9135f590c6` | x86_64-linux-musl | 30,926,040 / `21007780d9c39d77fc4c0968ca7abbc2143437f1eb02da278ef5c392772438d5` | 44,398,808 / `f50f6831cb51486b05ce65975f51017ce858e0caa739cd53533844f2a4b5e8c9` |
+| base | `be6de06694f173768f54a60d178e327a070ff3aa` | x86_64-linux-musl | 33,144,024 / `40702c61193c5f2b44620d859fd1b62a4f0cb06448412c28a916f75248832878` | 48,441,560 / `9b6d75c630710b87dd2fca6c99c9570f775410b017420f5d6436623e02ba007c` |
 
 `2be6974b1` contains #1669 shared lists, #1686 byte-native Path accessors, #1688 iteration
 borrowing, #1689 `bytes.read_le`/`read_be`, #1690 inline method args and #1691 in-place
-copy-on-write `bytes.with_le`/`with_bytes`; it predates #1693 dense scalar lists
-(`96ab6516f`), which is the next pair to measure.
+copy-on-write `bytes.with_le`/`with_bytes`; `96ab6516f` adds #1693 dense scalar lists.
 
 Measured on threadripper with the runtime fixture, paired alternating rounds, container-local
 objects and `XSH_PREPARED_CACHE=off`, xld `f64114f` unmodified (runtime-only):
@@ -193,6 +195,13 @@ Loaded comparisons: the pinned release and the same-recipe base agree on allocat
 distribution libc is not the cause; against the pinned release at equal load (~9-11) the local
 pair cut execution bytes 58.4% and count 29.7%, wall 8.4% and CPU 9.4%, with output SHA-256
 unchanged. The recorded `ceb66f6` baseline (46.4 s) was taken at load 4.5-9.6 and sits between.
+
+Adding #1693 dense scalar lists (`96ab6516f`, xld unmodified, measured at load 18-27 on
+threadripper) changed the deterministic counters only slightly: execution bytes 19.49 -> 19.65 GB
+(+0.8%), count 80.1 -> 80.4 M (+0.4%), peak 402.2 -> 398.8 MB (-0.85%), output SHA-256
+unchanged. That matches the lab lane's isolated P1 measurement on aarch64 (bytes +0.02%, count
+-0.15%, peak -0.78%): xld's only dense-eligible tables are its two 47,308-cell `List[List[Int?]]`
+layout tables, while the peak is dominated by per-symbol and per-relocation records.
 
 XLD-side API adoption was measured separately and is not landed yet: replacing `bytes.unpack_le`
 with `bytes.read_le` in the ELF field readers raised execution bytes from 19.49 GB to 20.79 GB
