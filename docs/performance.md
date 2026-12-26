@@ -262,17 +262,39 @@ relocation iteration was 70 ns/entry against 90 ns/entry for record iteration, a
 iteration 826 ns/entry against 520 ns/entry; `symbol_at` materialization is ~2.5-10 us/entry.
 
 Fixture probe `dev/perf-columnar-fixture.xsh` over the 1,217 x86_64 fixture objects through the
-real `object.parse` (P1 pair, `xsht runtime-stats`):
+real parser (P1 pair, `xsht runtime-stats`, x86_64 fixture of 50,713 symbols and 276,305
+relocations; every mode checksums 53,146,087,204):
 
-| mode | execution bytes | allocation count | retained peak |
-| --- | --- | --- | --- |
-| records (all objects kept) | 979.5 MB | 7.61 M | 177.5 MB |
-| columns (parse, then convert per object) | 1,265.9 MB | 8.68 M | 102.6 MB |
+| probe mode | execution bytes | allocation count | retained peak | wall |
+| --- | --- | --- | --- | --- |
+| records (`object.parse`, 3,763 ms) | 979.6 MB | 7.62 M | 177.6 MB | 3.76 s |
+| parse then convert per object | 1,266.1 MB | 8.68 M | 102.7 MB | 3.80 s |
+| direct columnar parse, all columns pushed (`7938099` era) | 1,006.3 MB | 6.85 M | 119.1 MB | 3.32 s |
+| direct columnar parse, sparse columns (`2225b7d`) | 977.8 MB | 6.69 M | 108.3 MB | 3.94 s |
 
-The checksums match (53,146,087,204). Holding columns rather than records cuts the retained
-parse-table peak 42% (-74.9 MB); the measured execution bytes rise because the probe parses
-records first and then converts. A reader that builds columns directly avoids that conversion and
-should land near the kernel ratio (0.29-0.40x bytes); adoption must also bind column lists to
-locals before hot loops (or expose the column vectors rather than the table record) to avoid
-the field-lookup penalty measured above. The next step is a columnar `object.Object` behind
-the same typed accessors, then the runtime fixture ratchet and the native matrix.
+The direct columnar parse (`src/elf/columns_reader.xsh`, branch `hill/perf-columnar`) mirrors
+`object.parse` with the same validation and materializes identical records; side columns that
+hold only their default (labels, suffixes, subsections, discarded, relocation sources) are null
+and absent. Against the record parser it keeps execution bytes flat (-0.2%), cuts allocation
+count 12.2% and the retained parse peak 39.0% (-69.2 MB). Its wall is +4.7% on this probe.
+
+Two costs bound the columnar build on XSH `96ab6516f`, both measured with the P1 pair:
+
+- A push loop fills a dense `List[Int]` column at 62 B and 0.002 allocations per entry of growth
+  traffic (`a += [i]`, 276,305 entries: 4.8 MB peak for a 0.6 MB column); `List[Str]` costs 78 B
+  and one allocation per entry. Four relocation record pushes cost 261 B/entry (2 allocations);
+  four dense Int columns cost 275 B/entry (0.001 allocations). The retained memory falls because
+  the columns are 8 B per numeric field, but the growth traffic during the build stays close to
+  the record's.
+- A comprehension over `bytes.unpack_le(...) ?? 0` costs 224 B and 3 allocations per element on
+  `96ab6516f`, against 71 B and 1 allocation for the same read in a push loop, and 15 B for a
+  comprehension over a plain expression. Four such comprehensions cost 927 B/entry, so a
+  comprehension-built parser measured 1,288.8 MB (+31.6%) on the fixture probe while a
+  push-loop parser measured 1,006.3 MB. XSH PR #1696 (optional fallback match inlined in
+  Result-returning procs) targets this path and must be re-measured before the parser is built
+  with comprehensions.
+
+Adopting the columnar representation in the linker needs the whole `object.Object` behind the
+same typed accessors (sections and groups included) and the runtime-fixture ratchet; the
+accessors must also avoid `table.field[index]` inside hot loops (the table record's field lookup
+repeats per iteration; binding the column to a local first is ~10x faster in a loop).
