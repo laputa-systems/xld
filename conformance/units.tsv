@@ -73,7 +73,7 @@ pack-tls	strong	shared-library,script-inputs	landed	+src/,+tests/	sh dev/cases.s
 pack-tls-amd64	strong	pack-tls	landed	+src/,+tests/	sh dev/cases.sh @pack-tls
 pack-needed	cheap	shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-needed
 pack-relocatable	strong	relocatable,dynamic-pie	pending	+src/,+tests/	sh dev/cases.sh @pack-relocatable
-pack-diagnostics	cheap	demangle,shared-library,symbol-options	pending	+src/,+tests/	sh dev/cases.sh @pack-diagnostics
+pack-diagnostics	cheap	demangle,shared-library,symbol-options	landed	+src/,+tests/	sh dev/cases.sh @pack-diagnostics
 pack-version-scripts	strong	version-script-parser,shared-library,version-assign	accepted	+src/,+tests/	sh dev/cases.sh @pack-version-scripts
 pack-dynamic	strong	shared-library	pending	+src/,+tests/	sh dev/cases.sh @pack-dynamic
 static-gate	coordinator	pack-static,pack-archives,merge-strings,eh-frame,build-id,response-files,defsym	pending	+src/,+tests/,+docs/	sh dev/cases.sh @pack-static

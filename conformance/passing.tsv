@@ -83,6 +83,7 @@ donor/cmdline	aarch64	native
 donor/cmdline	x86_64	native
 donor/color-diagnostics	aarch64	native
 donor/color-diagnostics	x86_64	native
+donor/comdat-odr	aarch64	native
 donor/comment	aarch64	native
 donor/comment	x86_64	native
 donor/common-archive	aarch64	native
@@ -133,6 +134,9 @@ donor/defsym-overflow	aarch64	native
 donor/defsym-overflow	x86_64	native
 donor/defsym2	aarch64	native
 donor/defsym2	x86_64	native
+donor/demangle	aarch64	native
+donor/demangle-cpp	aarch64	native
+donor/demangle-rust	aarch64	native
 donor/depaudit	aarch64	native
 donor/depaudit	x86_64	native
 donor/depaudit2	aarch64	native
@@ -217,6 +221,7 @@ donor/export-dynamic	x86_64	native
 donor/export-dynamic-static	aarch64	native
 donor/export-from-exe	aarch64	native
 donor/export-from-exe	x86_64	native
+donor/fatal-warnings	aarch64	native
 donor/filter	aarch64	native
 donor/filter	x86_64	native
 donor/func-addr	aarch64	native
@@ -265,6 +270,7 @@ donor/hello-static	aarch64	native
 donor/hello-static	x86_64	native
 donor/help	aarch64	native
 donor/help	x86_64	native
+donor/hidden-undef	aarch64	native
 donor/hidden-undef-shared	aarch64	native
 donor/hidden-undef-shared	x86_64	native
 donor/hidden-weak-undef	aarch64	native
@@ -361,6 +367,11 @@ donor/missing-error	aarch64	native
 donor/missing-error	x86_64	native
 donor/nmagic	aarch64	native
 donor/nmagic	x86_64	native
+donor/no-allow-shlib-undefined	aarch64	native
+donor/no-allow-shlib-undefined-circular	aarch64	native
+donor/no-allow-shlib-undefined-hidden	aarch64	native
+donor/no-allow-shlib-undefined2	aarch64	native
+donor/no-allow-shlib-undefined3	aarch64	native
 donor/no-eh-frame-header	aarch64	native
 donor/no-eh-frame-header	x86_64	native
 donor/no-interp-on-shared	aarch64	native
@@ -371,10 +382,12 @@ donor/no-quick-exit	aarch64	native
 donor/no-quick-exit	x86_64	native
 donor/no-undefined-version	aarch64	native
 donor/no-undefined-version	x86_64	native
+donor/no-warnings	aarch64	native
 donor/nocopyreloc	aarch64	native
 donor/nocopyreloc	x86_64	native
 donor/noinhibit-exec	aarch64	native
 donor/noinhibit-exec	x86_64	native
+donor/noinhibit-exec-comdat	aarch64	native
 donor/noinhibit-exec-undef	aarch64	native
 donor/noinhibit-exec-undef	x86_64	native
 donor/non-canonical-plt	aarch64	native
@@ -462,6 +475,7 @@ donor/relocatable-non-comdat-group	aarch64	native
 donor/relocatable-non-comdat-group	x86_64	native
 donor/relocatable-strip-debug-comdat	aarch64	native
 donor/relocatable-strip-debug-comdat	x86_64	native
+donor/relocatable-undefined-visibility	aarch64	native
 donor/relocatable-wrap-symver	aarch64	native
 donor/relocatable-wrap-symver	x86_64	native
 donor/relplt-info-link	aarch64	native
@@ -745,10 +759,12 @@ donor/versym-local-def	aarch64	native
 donor/versym-local-def	x86_64	native
 donor/visibility	aarch64	native
 donor/visibility	x86_64	native
+donor/warn-common	aarch64	native
 donor/warn-once	aarch64	native
 donor/warn-once	x86_64	native
 donor/warn-rwx-segments	aarch64	native
 donor/warn-rwx-segments	x86_64	native
+donor/warn-symbol-type	aarch64	native
 donor/warn-unresolved-symbols	aarch64	native
 donor/warn-unresolved-symbols	x86_64	native
 donor/weak-export-dso	aarch64	native
@@ -775,6 +791,7 @@ donor/wrap	aarch64	native
 donor/wrap	x86_64	native
 donor/z-cet-report	aarch64	native
 donor/z-cet-report	x86_64	native
+donor/z-defs	aarch64	native
 donor/z-global	aarch64	native
 donor/z-global	x86_64	native
 donor/z-max-page-size	aarch64	native
