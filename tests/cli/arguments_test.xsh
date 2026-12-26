@@ -365,7 +365,8 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-r", "--wrap=x", "a.o"]) == ""
   assert refused_option(["-r", "-S", "a.o"]) == ""
   assert refused_option(["-r", "-s", "a.o"]) == ""
-  assert refused_option(["-r", "--build-id", "a.o"]) == "-r with --build-id"
+  assert refused_option(["-r", "--build-id", "a.o"]) == ""
+  assert refused_option(["--package-metadata=x", "a.o"]) == ""
   assert refused_option(["-static", "--separate-debug-file", "-o", "out", "a.o"]) == ""
   assert refused_option(["-r", "--separate-debug-file", "a.o"]) == "-r with --separate-debug-file"
   assert refused_option(["-r", "--gc-sections", "a.o"]) == ""
@@ -398,7 +399,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--disable-new-dtags"],
     ["--exclude-libs=ALL"],
     ["--no-apply-dynamic-relocs"],
-    ["--package-metadata=x"],
     ["--compact-debug"],
     ["-z", "nodelete"],
     ["-z", "rewrite-endbr"],

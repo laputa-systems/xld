@@ -106,7 +106,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
   let dynamic_output = dynamic_output_kind(wanted)
   let relocated = wanted.output_kind == request.Relocatable
   let refusals = [
-    Refusal(asked: relocated and wanted.build_id != request.NoId, option: "-r with --build-id"),
     Refusal(asked: relocated and wanted.separate_debug_file != null, option: "-r with --separate-debug-file"),
     Refusal(asked: wanted.output_kind != request.Shared and wanted.soname != null, option: "--soname"),
     Refusal(asked: !dynamic_output and !wanted.rpaths.is_empty(), option: "--rpath"),
@@ -123,7 +122,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: static_pie and wanted.z_relro == false, option: "-z norelro"),
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
-    Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
@@ -217,7 +215,9 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     var relocatable_objects = objects
     if effective.gdb_index { relocatable_objects = debug_inputs.scan(objects)?.objects }
     if effective.strip != request.KeepAll { relocatable_objects = discard.strip_debug(relocatable_objects) }
-    return Ok(Built(image: relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], trace_lines: trace_lines, repro_files: repro_files))
+    let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
+    let image = relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections, build_id: effective.build_id, package_metadata: effective.package_metadata, random: random)?
+    return Ok(Built(image: image, removed: [], groups: [], trace_lines: trace_lines, repro_files: repro_files))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   let chosen_provides = provides.choose(loaded.provides, objects, effective)
