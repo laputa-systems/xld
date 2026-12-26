@@ -96,6 +96,41 @@ test an_absolute_reference_to_an_imported_symbol_needs_a_copy_relocation {
   }
 }
 
+test a_pc_relative_reference_to_an_absolute_symbol_is_refused_when_position_independent {
+  let machine = request.Amd64
+  let defining = object.Object(
+    name: "a.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b"")],
+    symbols: [object.Symbol(name: "foo", value: 3, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Absolute)],
+    first_global: 0, relocations: [[]],
+  )
+  let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
+  let referring = object.Object(
+    name: "b.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
+    symbols: [object.Symbol(name: "foo", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PC32, symbol: 0, addend: 0)]],
+  )
+  var sites: Map[plan.Site] = {}
+  sites["foo"] = plan.Site(object: 0, symbol: 0)
+  let shared = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Shared)
+  let refused = dynamicout.parts([defining, referring], base_object(machine), sites, machine, pie_request(), [], {})
+  assert refused is Err(_)
+  match refused {
+    Err(error) => assert "recompile with -fPIC" in error.message, error.message
+    Ok(_) => ()
+  }
+  let refused_shared = dynamicout.parts([defining, referring], base_object(machine), sites, machine, shared, [], {})
+  assert refused_shared is Err(_)
+  match refused_shared {
+    Err(error) => assert "recompile with -fPIC" in error.message, error.message
+    Ok(_) => ()
+  }
+  let allowed = dynamicout.parts([defining, referring], base_object(machine), sites, machine, exec_request(), [], {})?
+  assert allowed.len() > 0
+}
+
 test a_narrow_absolute_relocation_is_refused {
   let machine = request.Amd64
   let object = call_object(machine, R_X86_64_32S)

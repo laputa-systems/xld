@@ -226,6 +226,22 @@ pure pcrel_reference(machine: request.Machine, kind: Int) -> Bool {
   }
 }
 
+# Whether a name resolves to a fixed absolute address, or to zero as an unresolved weak reference, in a
+# position-independent output. Returns the donor's word for it, or null for a relative address.
+pure absolute_reference(name: Str, target: object.Symbol, sites: Map[plan.Site], objects: List[object.Object], extra: Map[object.Symbol], import_set: Map[Bool]) -> Str? {
+  if target.place is object.Absolute { return "absolute" }
+  if let Ok(site) = sites.get(name) {
+    if objects[site.object].symbols[site.symbol].place is object.Absolute { return "absolute" }
+    return null
+  }
+  if let Ok(known) = extra.get(name) {
+    if known.place is object.Absolute { return "absolute" }
+    return null
+  }
+  if target.place is object.Undefined and target.bind == abi.STB_WEAK and name not in import_set { return "undefined" }
+  null
+}
+
 pure function_kind(kind: Int) -> Bool {
   kind == STT_FUNC or kind == STT_GNU_IFUNC
 }
@@ -642,6 +658,16 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
     if section.kind == abi.SHT_NULL or section.size == 0 or section.flags.word_and(SHF_ALLOC) == 0 { continue }
     if section.flags.word_and(abi.SHF_EXCLUDE) != 0 { continue }
     for entry in unit.relocations[section_index] {
+      if (kind == request.Pie or kind == request.Shared) and pcrel_reference(machine, entry.kind) and entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
+        let target = unit.symbols[entry.symbol]
+        let reference = absolute_reference(target.name, target, sites, objects, extra, import_set)
+        if reference != null {
+          let kind_name = relocpie.pcrel_name(machine, entry.kind) ?? "PC-relative"
+          let label = reference ?? "absolute"
+          let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {placement.hex(entry.offset)} against {label} symbol `{symnames.base(target.name)}' can not be used when making a position-independent output; recompile with -fPIC"
+          return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: message))
+        }
+      }
       let meaning = got.reference(machine, entry.kind)
       let narrow = relocpie.narrow_absolute(machine, entry.kind)
       if narrow != null and kind != request.Exec {
