@@ -86,15 +86,23 @@ test a_call_through_the_plt_is_accepted {
   assert ".rela.dyn" not in names
 }
 
-test an_absolute_reference_to_an_imported_symbol_needs_a_copy_relocation {
+test a_pc_relative_reference_to_imported_data_creates_a_copy_relocation_in_a_pie {
   let machine = request.Amd64
-  let object = call_object(machine, R_X86_64_PC32)
-  let result = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), libc_like(machine), {})
-  assert result is Err(_)
-  match result {
-    Err(error) => assert "copy relocation" in error.message
-    Ok(_) => ()
-  }
+  let object = call_object(machine, R_X86_64_PC32, "value", 1)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), libc_like(machine, "value", 1), {})?
+  let copies = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".copyrel"]
+  assert copies.len() == 1
+  assert part_holding(built, ".rela.dyn") != null
+}
+
+test a_pc_relative_reference_to_an_imported_function_creates_a_canonical_plt_in_a_pie {
+  let machine = request.Amd64
+  let object = call_object(machine, R_X86_64_PC32, "fn", 2)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), libc_like(machine, "fn", 2), {})?
+  assert part_holding(built, ".copyrel") == null
+  let plts = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".plt"]
+  assert plts.len() == 1
+  assert "fn" in [symbol.name for symbol in plts[0].symbols]
 }
 
 test a_pc_relative_reference_to_an_absolute_symbol_is_refused_when_position_independent {
@@ -141,6 +149,14 @@ test a_pc_relative_reference_to_an_absolute_symbol_is_refused_when_position_inde
   assert linked.len() > 0
 }
 
+test a_pc_relative_reference_to_a_linker_definition_is_accepted_in_a_pie {
+  let machine = request.Amd64
+  let unit = call_object(machine, R_X86_64_PC32, "__ehdr_start", 0)
+  let edge = object.Symbol(name: "__ehdr_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 2, place: object.ImageStart)
+  let built = dynamicout.parts([unit], base_object(machine), {}, machine, pie_request(), [], {}, null, [edge])?
+  assert built.len() > 0
+}
+
 test a_narrow_absolute_relocation_is_refused {
   let machine = request.Amd64
   let object = call_object(machine, R_X86_64_32S)
@@ -150,6 +166,14 @@ test a_narrow_absolute_relocation_is_refused {
     Err(error) => assert "R_X86_64_32S" in error.message
     Ok(_) => ()
   }
+}
+
+test a_narrow_absolute_relocation_is_accepted_in_a_position_dependent_output {
+  let machine = request.Amd64
+  let unit = call_object(machine, R_X86_64_32S, "value", 1)
+  let plain = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Static)
+  let built = dynamicout.parts([unit], base_object(machine), {}, machine, plain, libc_like(machine, "value", 1), {})?
+  assert built.len() > 0
 }
 
 test a_marker_only_relocation_against_an_imported_tls_symbol_is_accepted {
