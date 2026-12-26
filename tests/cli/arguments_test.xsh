@@ -399,7 +399,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--exclude-libs=ALL"],
     ["--no-apply-dynamic-relocs"],
     ["-z", "nodelete"],
-    ["-z", "dynamic-undefined-weak"],
   ]
   for argv in cases {
     let option = refused_option(argv)
