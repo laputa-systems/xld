@@ -39,6 +39,8 @@ pure take(data: Bytes, position: Int, count: Int) -> Int {
 }
 
 # Builds the decoding table for code lengths, or null when the lengths over-subscribe the code space.
+# symbol lists the nonzero-length symbols in canonical order (9 bits: a per-length comprehension, since a
+# random-access write to a List copies it).
 pure build(lengths: List[Int]) -> Table? {
   var count = [0 for _ in range(MAX_BITS + 1)]
   for length in lengths { count[length] += 1 }
@@ -47,13 +49,10 @@ pure build(lengths: List[Int]) -> Table? {
     left = left * 2 - count[length]
     if left < 0 { return null }
   }
-  var offsets = [0 for _ in range(MAX_BITS + 2)]
-  for length in range(1, MAX_BITS + 1) { offsets[length + 1] = offsets[length] + count[length] }
-  var symbol = [0 for _ in range(lengths.len())]
-  for index, length in lengths {
-    if length != 0 {
-      symbol[offsets[length]] = index
-      offsets[length] += 1
+  var symbol: List[Int] = []
+  for target in range(1, MAX_BITS + 1) {
+    if count[target] > 0 {
+      symbol += [index for index in range(lengths.len()) if lengths[index] == target]
     }
   }
   Table(count: count, symbol: symbol)
