@@ -102,8 +102,8 @@ test dependency_file_lists_files_sorted_once_after_cleaning {
   assert lines == ["out/x: a.o b.o libx.a libx.a(c.o)", "", "a.o:", "", "b.o:", "", "libx.a:", "", "libx.a(c.o):"]
 }
 
-pure shared_symbol(name: Str, undefined: Bool) -> shared.Symbol {
-  shared.Symbol(name: name, version: "", version_index: 0, default_version: false, hidden: false, value: 0, size: 0, kind: 0, bind: abi.STB_GLOBAL, visibility: 0, undefined: undefined, align: 1, writable: false)
+pure shared_symbol(name: Str, undefined: Bool, bind: Int = abi.STB_GLOBAL) -> shared.Symbol {
+  shared.Symbol(name: name, version: "", version_index: 0, default_version: false, hidden: false, value: 0, size: 0, kind: 0, bind: bind, visibility: 0, undefined: undefined, align: 1, writable: false)
 }
 
 pure shared_input(path: Str, symbols: List[shared.Symbol]) -> inputs.DynamicInput {
@@ -139,4 +139,18 @@ test imports_name_their_library_and_shared_references_are_reported {
   assert lines[10] == "a.o:(.text)\tlib.so\tu\timported"
   assert lines[11] == "lib.so\tb.o:(.text)\tu\tadd"
   assert lines.len() == 12
+}
+
+test a_shared_unresolved_reference_names_the_object_that_also_refers_to_it {
+  let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
+  let a = object.Object(
+    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
+    symbols: [symbol("start", object.InSection(1)), symbol("weak_missing", object.Undefined, abi.STB_WEAK)],
+    first_global: 0, relocations: [[], []],
+  )
+  let resolution = plan.Resolution(objects: [a], sites: {})
+  let library = shared_input("lib.so", [shared_symbol("weak_missing", true, abi.STB_WEAK)])
+  let lines = dependencies.lines(resolution, [library])
+  assert lines[10] == "lib.so\ta.o\tw\tweak_missing"
+  assert lines.len() == 11
 }

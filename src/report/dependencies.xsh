@@ -7,6 +7,7 @@ use src.contracts.plan
 use src.io.inputs
 use src.linker.versioning
 use src.report.paths
+use src.version.names as symnames
 
 const LINKER = "<linker>"
 
@@ -78,6 +79,19 @@ pure site_target(resolution: plan.Resolution, site: plan.Site, name: Str, librar
   target_display(resolution, site)
 }
 
+# The first input object that refers to a name nothing defines, which the donor names when a shared library refers
+# to the same unresolved symbol.
+pure unresolved_holder(resolution: plan.Resolution, key: Str) -> object.Object? {
+  for unit in resolution.objects {
+    if unit.name == LINKER { continue }
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if symbol.place is object.Undefined and symnames.symbol_key(symbol) == key { return unit }
+    }
+  }
+  null
+}
+
 # The target of a shared library's undefined reference, or null when no kept file supplies it.
 pure library_reference_target(resolution: plan.Resolution, key: Str, own: Int, libraries: List[inputs.DynamicInput]) -> Str? {
   match resolution.sites.get(key) {
@@ -87,11 +101,13 @@ pure library_reference_target(resolution: plan.Resolution, key: Str, own: Int, l
     }
     Err(_) => ()
   }
-  if libraries.is_empty() { return null }
-  let binding = versioning.resolve_import(key, libraries, resolution.objects)
-  if let index = binding.library {
-    if index != own and index >= 0 and index < libraries.len() { return paths.label(libraries[index].path) }
+  if !libraries.is_empty() {
+    let binding = versioning.resolve_import(key, libraries, resolution.objects)
+    if let index = binding.library {
+      if index != own and index >= 0 and index < libraries.len() { return paths.label(libraries[index].path) }
+    }
   }
+  if let holder = unresolved_holder(resolution, key) { return display(holder) }
   null
 }
 
