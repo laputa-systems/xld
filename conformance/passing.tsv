@@ -26,14 +26,21 @@ donor/arch-x86_64-warn-execstack	x86_64	native
 donor/arch-x86_64-z-ibtplt	x86_64	native
 donor/archive-bsd	aarch64	native
 donor/archive-bsd	x86_64	native
+donor/as-needed	aarch64	native
 donor/as-needed-dso	aarch64	native
 donor/as-needed-dso	x86_64	native
+donor/as-needed-dso2	aarch64	native
+donor/as-needed-weak	aarch64	native
+donor/audit	aarch64	native
+donor/auxiliary	aarch64	native
 donor/bno-symbolic	aarch64	native
 donor/bno-symbolic	x86_64	native
 donor/bsymbolic	aarch64	native
 donor/bsymbolic	x86_64	native
 donor/bsymbolic-functions	aarch64	native
 donor/bsymbolic-functions	x86_64	native
+donor/bsymbolic-non-weak	aarch64	native
+donor/bsymbolic-non-weak-functions	aarch64	native
 donor/canonical-plt	aarch64	native
 donor/canonical-plt	x86_64	native
 donor/cmdline	aarch64	native
@@ -73,6 +80,8 @@ donor/defsym-overflow	aarch64	native
 donor/defsym-overflow	x86_64	native
 donor/defsym2	aarch64	native
 donor/defsym2	x86_64	native
+donor/depaudit	aarch64	native
+donor/depaudit2	aarch64	native
 donor/dependency-file	aarch64	native
 donor/dependency-file	x86_64	native
 donor/dependency-file-response-file	aarch64	native
@@ -105,6 +114,7 @@ donor/dynamic-list2	aarch64	native
 donor/dynamic-list2	x86_64	native
 donor/dynamic-list3	aarch64	native
 donor/dynamic-list3	x86_64	native
+donor/dynamic-list4	aarch64	native
 donor/eh-frame-empty-fde	aarch64	native
 donor/emit-relocs	aarch64	native
 donor/emit-relocs	x86_64	native
@@ -143,6 +153,7 @@ donor/export-dynamic	aarch64	native
 donor/export-dynamic	x86_64	native
 donor/export-from-exe	aarch64	native
 donor/export-from-exe	x86_64	native
+donor/filter	aarch64	native
 donor/func-addr	aarch64	native
 donor/func-addr	x86_64	native
 donor/gc-sections	aarch64	native
@@ -202,6 +213,10 @@ donor/icf-safe-address-taken	x86_64	native
 donor/icf-symtab	aarch64	native
 donor/icf-symtab	x86_64	native
 donor/image-base	aarch64	native
+donor/init	aarch64	native
+donor/init-in-dso	aarch64	native
+donor/initfirst	aarch64	native
+donor/interpose	aarch64	native
 donor/invalid-version-script	aarch64	native
 donor/invalid-version-script	x86_64	native
 donor/issue646	aarch64	native
@@ -215,6 +230,7 @@ donor/large-text	aarch64	native
 donor/large-text	x86_64	native
 donor/library	aarch64	native
 donor/library	x86_64	native
+donor/link-order	aarch64	native
 donor/link-order2	aarch64	native
 donor/link-order2	x86_64	native
 donor/linker-script	aarch64	native
@@ -281,6 +297,7 @@ donor/pack-dyn-relocs-android	x86_64	native
 donor/physical-image-base	aarch64	native
 donor/pie	aarch64	native
 donor/pie	x86_64	native
+donor/plt-dso	aarch64	native
 donor/plt-struct-return	aarch64	native
 donor/plt-struct-return	x86_64	native
 donor/plt-symbols	aarch64	native
@@ -295,6 +312,7 @@ donor/print-map	x86_64	native
 donor/program-header-align	aarch64	native
 donor/protected	aarch64	native
 donor/protected	x86_64	native
+donor/push-pop-state	aarch64	native
 donor/range-extension-thunk	aarch64	native
 donor/range-extension-thunk-section-offset	aarch64	native
 donor/range-extension-thunk2	aarch64	native
@@ -360,8 +378,10 @@ donor/shared	aarch64	native
 donor/shared	x86_64	native
 donor/shuffle-sections	aarch64	native
 donor/shuffle-sections-seed	aarch64	native
+donor/single-dash-long-option	aarch64	native
 donor/soname	aarch64	native
 donor/soname	x86_64	native
+donor/soname-bytes	aarch64	native
 donor/sort-debug-info-merged-str	aarch64	native
 donor/sort-debug-info-merged-str	x86_64	native
 donor/spare-program-headers	aarch64	native
@@ -371,6 +391,7 @@ donor/start-lib	x86_64	native
 donor/start-stop-symbol	aarch64	native
 donor/static-archive	aarch64	native
 donor/static-archive	x86_64	native
+donor/static-dso	aarch64	native
 donor/static-pie	aarch64	native
 donor/static-pie	x86_64	native
 donor/strip	aarch64	native
@@ -393,6 +414,7 @@ donor/symbol-version3	aarch64	native
 donor/symbol-version3	x86_64	native
 donor/symbol-version4	aarch64	native
 donor/symbol-version4	x86_64	native
+donor/symtab	aarch64	native
 donor/symtab-section-symbols	aarch64	native
 donor/symtab-section-symbols	x86_64	native
 donor/symver-dup	aarch64	native
@@ -563,12 +585,17 @@ donor/whole-archive	aarch64	native
 donor/whole-archive	x86_64	native
 donor/wrap	aarch64	native
 donor/wrap	x86_64	native
+donor/z-global	aarch64	native
 donor/z-max-page-size	aarch64	native
 donor/z-max-page-size	x86_64	native
+donor/z-nodefaultlib	aarch64	native
+donor/z-nodump	aarch64	native
 donor/z-now	aarch64	native
 donor/z-now	x86_64	native
+donor/z-origin	aarch64	native
 donor/z-pack-relative-relocs	aarch64	native
 donor/z-pack-relative-relocs	x86_64	native
+donor/z-rodynamic	aarch64	native
 donor/z-sectionheader	aarch64	native
 donor/z-sectionheader	x86_64	native
 donor/z-stack-size	aarch64	native

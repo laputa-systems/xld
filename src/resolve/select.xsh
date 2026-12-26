@@ -17,10 +17,15 @@ use src.resolve.unresolved
 
 ## One input file as read, in command-line order. `external` holds the files a thin archive's members name, by member name.
 ## `whole` is `--whole-archive` at the file. `lazy` is a position between `--start-lib` and `--end-lib`.
-export type Source = {name: Str, data: Bytes, whole: Bool = false, lazy: Bool = false, external: Map[Bytes] = {}}
+## `order` is its position among the input files, which ranks a library's definition against an archive member.
+export type Source = {name: Str, data: Bytes, whole: Bool = false, lazy: Bool = false, external: Map[Bytes] = {}, order: Int = 0}
 
 # One candidate file: an object, or a member of an archive.
-type Candidate = {label: Str, data: Bytes, live: Bool}
+type Candidate = {label: Str, data: Bytes, live: Bool, order: Int = 0}
+
+## The rank and input position of the best library definition of a name. Lower rank is stronger: 3 for a global,
+## 4 for a weak definition, as an archive member's.
+export type LibraryClaim = {rank: Int, order: Int}
 
 # Worse than every real rank.
 const NONE = 99
@@ -145,12 +150,14 @@ export pure select(sources: List[Source], limits: request.Limits) -> Result[List
 ## names `defined` (`--defsym`). `wrap` renames undefined references as `--wrap` does, including the ones that pull
 ## members. `globs` (`--undefined-glob`) makes every member with a matching defined name wanted, as a command-line
 ## reference does.
-export pure select_with(sources: List[Source], referenced: List[Str], defined: List[Str], limits: request.Limits, wrap: List[Str] = [], globs: List[Str] = []) -> Result[List[contract.Object], failure.LinkError] {
-  Ok(select_with_roots(sources, referenced, defined, limits, wrap, globs)?.objects)
+export pure select_with(sources: List[Source], referenced: List[Str], defined: List[Str], limits: request.Limits, wrap: List[Str] = [], globs: List[Str] = [], library_claims: Map[LibraryClaim] = {}) -> Result[List[contract.Object], failure.LinkError] {
+  Ok(select_with_roots(sources, referenced, defined, limits, wrap, globs, library_claims)?.objects)
 }
 
-## Like `select_with`, and also says which chosen objects were live before extraction.
-export pure select_with_roots(sources: List[Source], referenced: List[Str], defined: List[Str], limits: request.Limits, wrap: List[Str] = [], globs: List[Str] = []) -> Result[Selection, failure.LinkError] {
+## Like `select_with`, and also says which chosen objects were live before extraction. An archive member is not pulled
+## when an earlier library already defines the name as strongly; a library that a later archive member beats stays
+## unused, which is the `--as-needed` decision's.
+export pure select_with_roots(sources: List[Source], referenced: List[Str], defined: List[Str], limits: request.Limits, wrap: List[Str] = [], globs: List[Str] = [], library_claims: Map[LibraryClaim] = {}) -> Result[Selection, failure.LinkError] {
   let compiled_globs = unresolved.globs(globs)?
   var units: List[Candidate] = []
   var providers: Map[List[Int]] = {}
@@ -158,7 +165,7 @@ export pure select_with_roots(sources: List[Source], referenced: List[Str], defi
   for source in sources {
     if !is_archive(source.data) {
       let at = units.len()
-      units += [Candidate(label: source.name, data: source.data, live: !source.lazy)]
+      units += [Candidate(label: source.name, data: source.data, live: !source.lazy, order: source.order)]
       if source.lazy {
         let found = parse_candidate(units[at], limits, wrap)?
         parsed[f"{at}"] = found
@@ -178,7 +185,7 @@ export pure select_with_roots(sources: List[Source], referenced: List[Str], defi
         }
       }
       by_offset[f"{member.offset}"] = units.len()
-      units += [Candidate(label: archive_label(source.name, source.data, member.name), data: data, live: source.whole)]
+      units += [Candidate(label: archive_label(source.name, source.data, member.name), data: data, live: source.whole, order: source.order)]
     }
     if source.whole { continue }
     let listed = reader.symbol_index(source.name, source.data)?
@@ -251,8 +258,14 @@ export pure select_with_roots(sources: List[Source], referenced: List[Str], defi
         }
       }
       if winner >= 0 and best < held and f"{winner}" not in selected {
-        selected[f"{winner}"] = true
-        queue += [winner]
+        var beaten = false
+        if let Ok(library) = library_claims.get(symbol.name) {
+          beaten = library.rank < best or (library.rank == best and library.order < units[winner].order)
+        }
+        if !beaten {
+          selected[f"{winner}"] = true
+          queue += [winner]
+        }
       }
     }
   }

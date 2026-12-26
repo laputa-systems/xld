@@ -24,6 +24,6 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     init_name: init_name,
     fini_name: fini_name,
   )
-  let section = dynamic.part(dynamic.static_pie_entries(facts), machine, "_DYNAMIC" in sites)?
+  let section = dynamic.part(dynamic.static_pie_entries(facts), machine, "_DYNAMIC" in sites, !wanted.z_rodynamic)?
   Ok([table.part, section])
 }
