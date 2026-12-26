@@ -108,17 +108,60 @@ pure classed(kind: Missing, hidden: Bool, wanted: request.Request) -> Bool? {
   false
 }
 
+## Errors for references to symbols whose COMDAT section a prevailing group replaced. With `--noinhibit-exec` each is
+## fatal, as the donor cannot continue without a definition to refer to.
+export pure discarded_comdat(objects: List[object.Object], sites: Map[plan.Site], foreign: Map[Bool], wanted: request.Request) -> List[Str] {
+  var messages: List[Str] = []
+  for unit in objects {
+    for section_index, entries in unit.relocations {
+      if entries.is_empty() { continue }
+      for entry in entries {
+        let index = entry.symbol
+        if index == 0 or index < unit.first_global or index >= unit.symbols.len() { continue }
+        let symbol = unit.symbols[index]
+        let owner = symbol.discarded_from
+        if owner == null { continue }
+        let key = symnames.symbol_key(symbol)
+        if key in sites { continue }
+        let is_hidden = symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL
+        if key in foreign and !is_hidden { continue }
+        let shown = spelled.shown(symbol.name, wanted.demangle, unit.is_rust)
+        var message = f"{unit.name}: {shown} refers to a discarded COMDAT section probably due to an ODR violation"
+        let claiming = owner ?? 0
+        if claiming >= 0 and claiming < objects.len() {
+          message += f"\n>>> prevailing definition is in {objects[claiming].name}"
+        }
+        if wanted.noinhibit_exec { message = "fatal: " + message }
+        messages += [message]
+      }
+    }
+  }
+  messages
+}
+
+# A symbol the linker defined in .plt only stands in for a relocation target; it is not a definition for diagnostics.
+pure resolves(site: plan.Site, resolution: plan.Resolution) -> Bool {
+  let unit = resolution.objects[site.object]
+  if unit.name != "<linker>" { return true }
+  let symbol = unit.symbols[site.symbol]
+  match symbol.place {
+    object.InSection(section) => !(section < unit.sections.len() and unit.sections[section].name == ".plt")
+    else => true
+  }
+}
+
 ## Every unresolved reference the request reports, grouped by symbol in first-reference order. References come from the
 ## relocations of every object in input order; a weak reference, a definition reached from anywhere, a null symbol and
-## a reference in a discarded section are not unresolved. Up to three references of a symbol are shown, then the count
-## of the rest. Under `--unresolved-symbols=ignore-all` a non-hidden symbol is skipped;
-## `--warn-unresolved-symbols` warns; `--noinhibit-exec` turns errors into warnings. Hidden visibility is an error even
-## when unresolved symbols are ignored.
-export pure references(resolution: plan.Resolution, wanted: request.Request, kind: Missing) -> Finding {
+## a reference in a discarded section are not unresolved. `foreign` names the symbols the shared libraries define; a
+## hidden reference cannot bind to one. Up to three references of a symbol are shown, then the count of the rest. Under
+## `--unresolved-symbols=ignore-all` a non-hidden symbol is skipped; `--warn-unresolved-symbols` warns;
+## `--noinhibit-exec` turns errors into warnings. Hidden visibility is an error even when unresolved symbols are ignored.
+export pure references(resolution: plan.Resolution, wanted: request.Request, kind: Missing, foreign: Map[Bool] = {}) -> Finding {
   var order: List[Str] = []
   var messages: Map[List[Str]] = {}
   var hidden: Map[Bool] = {}
   var rust: Map[Bool] = {}
+  var comdat: List[Str] = []
   for object_index, unit in resolution.objects {
     for section_index, entries in unit.relocations {
       if entries.is_empty() { continue }
@@ -127,11 +170,28 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
         let index = entry.symbol
         if index == 0 or index < unit.first_global or index >= unit.symbols.len() { continue }
         let symbol = unit.symbols[index]
+        let key = symnames.symbol_key(symbol)
+        let is_hidden = symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL
+        if let owner = symbol.discarded_from {
+          if let Ok(site) = resolution.sites.get(key) {
+            if resolves(site, resolution) { continue }
+          }
+          if key in foreign and !is_hidden { continue }
+          let shown = spelled.shown(symbol.name, wanted.demangle, unit.is_rust)
+          var message = f"{unit.name}: {shown} refers to a discarded COMDAT section probably due to an ODR violation"
+          if owner >= 0 and owner < resolution.objects.len() {
+            message += f"\n>>> prevailing definition is in {resolution.objects[owner].name}"
+          }
+          if wanted.noinhibit_exec { message = "fatal: " + message }
+          comdat += [message]
+          continue
+        }
         if !(symbol.place is object.Undefined) { continue }
         if symbol.bind == abi.STB_WEAK { continue }
-        let key = symnames.symbol_key(symbol)
-        if key in resolution.sites or key in resolution.imports { continue }
-        let is_hidden = symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL
+        if let Ok(site) = resolution.sites.get(key) {
+          if resolves(site, resolution) { continue }
+        }
+        if key in foreign and !is_hidden { continue }
         if kind is MissingIgnore and !is_hidden { continue }
         if key not in messages {
           order += [key]
@@ -145,7 +205,7 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
       }
     }
   }
-  var errors: List[Str] = []
+  var errors: List[Str] = comdat
   var warnings: List[Str] = []
   for key in order {
     let name = spelled.shown(symnames.base(key), wanted.demangle, rust.get(key) ?? false)

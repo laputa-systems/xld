@@ -66,7 +66,7 @@ pure frame(resolution: plan.Resolution, layout: plan.Layout, object_index: Int) 
 # The address of the symbol a thread-local relocation names. A weak symbol that nothing defines has no thread-local address.
 pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
   let site = symbols.definition(resolution, object_index, entry.symbol)?
-  if site == null { return Err(failure.unsupported(f"{resolution.objects[object_index].name}: thread-local reference to undefined weak symbol {resolution.objects[object_index].symbols[entry.symbol].name}")) }
+  if site == null { return Ok(0) }
   arrange.symbol_address(resolution, layout, site)
 }
 
@@ -87,7 +87,7 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
     let site = symbols.definition(resolution, object_index, entry.symbol)?
     let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared
     if site == null {
-      if dynamic { return Ok(0) }
+      if dynamic or resolution.allow_undefined { return Ok(0) }
       return Err(failure.unsupported(f"{unit.name}: thread-local reference to undefined weak symbol {unit.symbols[entry.symbol].name}"))
     }
     let target = arrange.symbol_address(resolution, layout, site)?

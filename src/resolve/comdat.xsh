@@ -3,21 +3,26 @@
 use src.contracts.abi
 use src.contracts.object
 
-type Found = {dropped: List[Bool], seen: Map[Bool]}
+type Found = {dropped: List[Bool], seen: Map[Int], owners: List[Int]}
 
 # Marks the members of every COMDAT group whose signature an earlier group, in this or an earlier object, already has.
-pure losers(unit: object.Object, earlier: Map[Bool]) -> Found {
+pure losers(unit: object.Object, earlier: Map[Int], object_index: Int) -> Found {
   var dropped = [false for _ in unit.sections]
+  var owners = [-1 for _ in unit.sections]
   var seen = earlier
   for group in unit.groups {
     if !group.comdat { continue }
-    if seen.get(group.signature) ?? false {
-      for member in group.members { dropped[member] = true }
+    if group.signature in seen {
+      let owner = seen.get(group.signature) ?? object_index
+      for member in group.members {
+        dropped[member] = true
+        owners[member] = owner
+      }
       continue
     }
-    seen[group.signature] = true
+    seen[group.signature] = object_index
   }
-  Found(dropped: dropped, seen: seen)
+  Found(dropped: dropped, seen: seen, owners: owners)
 }
 
 pure discarded_section(section: object.Section) -> object.Section {
@@ -36,15 +41,18 @@ pure redirected(unit: object.Object, dropped: List[Bool], entry: object.Relocati
   }
 }
 
-pure undefined_if_dropped(unit: object.Object, dropped: List[Bool], index: Int) -> object.Symbol {
+pure undefined_if_dropped(unit: object.Object, dropped: List[Bool], owners: List[Int], object_index: Int, index: Int) -> object.Symbol {
   let symbol = unit.symbols[index]
   match symbol.place {
-    object.InSection(target) => if index >= unit.first_global and dropped[target] { {...symbol, bind: abi.STB_GLOBAL, place: object.Undefined} } else { symbol }
+    object.InSection(target) => if index >= unit.first_global and target < dropped.len() and dropped[target] {
+      let owner = if target < owners.len() and owners[target] >= 0 { owners[target] } else { object_index }
+      {...symbol, bind: abi.STB_GLOBAL, place: object.Undefined, discarded_from: owner}
+    } else { symbol }
     else => symbol
   }
 }
 
-pure drop(unit: object.Object, dropped: List[Bool]) -> object.Object {
+pure drop(unit: object.Object, dropped: List[Bool], owners: List[Int], object_index: Int) -> object.Object {
   var gone: List[Bool] = []
   var sections: List[object.Section] = []
   for index, section in unit.sections {
@@ -52,7 +60,7 @@ pure drop(unit: object.Object, dropped: List[Bool]) -> object.Object {
     gone += [dropped[index] or follows or section.kind == abi.SHT_GROUP]
     sections += [if gone[index] { discarded_section(section) } else { section }]
   }
-  let symbols = [undefined_if_dropped(unit, dropped, index) for index in range(unit.symbols.len())]
+  let symbols = [undefined_if_dropped(unit, dropped, owners, object_index, index) for index in range(unit.symbols.len())]
   let null_symbol = unit.symbols.len() > 0 and unit.symbols[0].place is object.Undefined
   var relocations: List[List[object.Relocation]] = []
   for index, entries in unit.relocations {
@@ -73,12 +81,12 @@ pure drop(unit: object.Object, dropped: List[Bool]) -> object.Object {
 ## A local symbol in a discarded section stays; only relocations in debug sections and .eh_frame are redirected to the
 ## null symbol, and in a loaded section such a reference fails when the symbol's address is needed.
 export pure deduplicate(objects: List[object.Object]) -> List[object.Object] {
-  var seen: Map[Bool] = {}
+  var seen: Map[Int] = {}
   var result: List[object.Object] = []
-  for unit in objects {
-    let found = losers(unit, seen)
+  for object_index, unit in objects {
+    let found = losers(unit, seen, object_index)
     seen = found.seen
-    result += [if unit.groups.is_empty() { unit } else { drop(unit, found.dropped) }]
+    result += [if unit.groups.is_empty() { unit } else { drop(unit, found.dropped, found.owners, object_index) }]
   }
   result
 }

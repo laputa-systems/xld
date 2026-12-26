@@ -14,7 +14,8 @@ export type Section = {name: Str, kind: Int, flags: Int, align: Int, entry_size:
 
 ## One symbol. For Common, value is the required alignment. Hidden names of section symbols are empty.
 ## `suffix` holds a `.symver` `@@V` suffix, with `name` the base name; it is empty for every other symbol.
-export type Symbol = {name: Str, value: Int, size: Int, bind: Int, kind: Int, visibility: Int, place: Place, suffix: Str = ""}
+## discarded_from names the object whose prevailing COMDAT group replaced this symbol's section.
+export type Symbol = {name: Str, value: Int, size: Int, bind: Int, kind: Int, visibility: Int, place: Place, suffix: Str = "", discarded_from: Int? = null}
 
 ## One RELA entry. symbol indexes the object's own symbol table.
 export type Relocation = {offset: Int, kind: Int, symbol: Int, addend: Int}

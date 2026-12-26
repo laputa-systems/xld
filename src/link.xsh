@@ -277,11 +277,11 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
-  var foreign: List[symbols.ForeignFile] = []
+  var type_foreign: List[symbols.ForeignFile] = []
   for input in kept_libraries {
-    foreign += [symbols.ForeignFile(name: input.path, symbols: [symbols.ForeignSymbol(name: item.name, kind: item.kind) for item in input.library.symbols])]
+    type_foreign += [symbols.ForeignFile(name: input.path, symbols: [symbols.ForeignSymbol(name: item.name, kind: item.kind) for item in input.library.symbols])]
   }
-  let type_warnings = symbols.type_mismatches(objects, foreign, defined.sites, demangle_enabled: effective.demangle)
+  let type_warnings = symbols.type_mismatches(objects, type_foreign, defined.sites, demangle_enabled: effective.demangle)
   if !type_warnings.is_empty() {
     if effective.no_warnings {
       ()
@@ -292,6 +292,11 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
+  var no_objects: List[contract.Object] = []
+  var foreign: Map[Bool] = {}
+  if dynamic_output { foreign = dynamicout.external_names(no_objects, kept_libraries, effective.output_kind) }
+  let discarded = unresolved.discarded_comdat(objects, defined.sites, foreign, effective)
+  if !discarded.is_empty() { return Err(failure.LinkError.Report(lines: discarded)) }
   let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
   if !applied.warnings.is_empty() {
     if effective.no_warnings {
@@ -310,7 +315,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let required = unresolved.require_defined(resolved.sites, effective)
   if !required.errors.is_empty() { return Err(failure.LinkError.Report(lines: required.errors)) }
   warnings += required.warnings
-  let undefined = unresolved.references(resolved, effective, missing)
+  let undefined = unresolved.references(resolved, effective, missing, foreign)
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec

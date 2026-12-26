@@ -232,6 +232,36 @@ test a_hidden_undefined_symbol_is_an_error_even_when_ignored {
   assert finding.errors[0].starts_with("undefined symbol: missing\n")
 }
 
+test a_dso_definition_satisfies_a_plain_reference_but_not_a_hidden_one {
+  let plain = source_unit("a.o", true)
+  let resolution = symbols.resolve([plain])?
+  let foreign: Map[Bool] = {missing: true}
+  let ok = unresolved.references(resolution, plain_request(), unresolved.MissingError, foreign)
+  assert ok.errors.is_empty() and ok.warnings.is_empty()
+  var locals = [null_symbol(), symbol("<stdin>", abi.STB_LOCAL, 4, 0, object.Absolute, 0), symbol("main", abi.STB_LOCAL, 2, 0, object.InSection(1), 0, 16)]
+  let hidden = symbol("missing", abi.STB_GLOBAL, 0, 2, object.Undefined, 0)
+  let unit = object.Object(name: "b.o", machine: request.Amd64, sections: [null_section(), code(".text", 16)], symbols: locals + [hidden], first_global: locals.len(), relocations: [[], [reloc(4, locals.len())]])
+  let hidden_resolution = symbols.resolve([unit])?
+  let refused = unresolved.references(hidden_resolution, plain_request(), unresolved.MissingError, foreign)
+  assert refused.errors.len() == 1 and refused.errors[0].starts_with("undefined symbol: missing\n")
+}
+
+test a_shared_output_only_imports_undefined_names_that_may_stay_undefined {
+  let plain = source_unit("a.o", true)
+  let resolution = plan.Resolution(
+    objects: [plain],
+    sites: {},
+    imports: {missing: true},
+    output_kind: request.Shared,
+  )
+  let ignored = unresolved.references(resolution, {...plain_request(), output_kind: request.Shared, report_undefined: false}, unresolved.MissingIgnore)
+  assert ignored.errors.is_empty() and ignored.warnings.is_empty()
+  let warned = unresolved.references(resolution, {...plain_request(), output_kind: request.Shared, report_undefined: true, error_unresolved: false}, unresolved.MissingWarn)
+  assert warned.errors.is_empty() and warned.warnings.len() == 1
+  let refused = unresolved.references(resolution, {...plain_request(), output_kind: request.Shared, report_undefined: true}, unresolved.MissingError)
+  assert refused.errors.len() == 1
+}
+
 # ---- common and symbol type warnings ----
 
 test common_symbol_warnings_name_each_loser_of_a_merged_common {
