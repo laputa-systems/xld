@@ -7,6 +7,7 @@ use src.reloc.apply
 use src.resolve.symbols
 
 const R_X86_64_PLTOFF64 = 31
+const R_X86_64_CODE_4_GOTPCRELX = 43
 const LIMITS = request.Limits()
 
 pure section(name: Str, kind: Int, flags: Int, align: Int, size: Int, data: Bytes) -> object.Section {
@@ -57,4 +58,25 @@ test a_plt_relative_offset_subtracts_the_table {
   let got_address = layout.addresses[1][2] ?? 0
   assert got_address != 0
   assert word(relocated, 0, 8) == plt_address - got_address, f"{word(relocated, 0, 8)} != {plt_address} - {got_address}"
+}
+
+test a_code_4_got_load_relaxes_to_lea {
+  let code = bytes.from_ints([213, 72, 139, 5, 0, 0, 0, 0]) ?? b""
+  let caller = object.Object(
+    name: "a.o",
+    machine: request.Amd64,
+    sections: [
+      section("", abi.SHT_NULL, 0, 1, 0, b""),
+      section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 1, code.len(), code),
+    ],
+    symbols: [symbol("foo", abi.STB_GLOBAL, 2, 0, object.InSection(1))],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 4, kind: R_X86_64_CODE_4_GOTPCRELX, symbol: 0, addend: -4)]],
+  )
+  var sites: Map[plan.Site] = {}
+  sites["foo"] = plan.Site(object: 0, symbol: 0)
+  let resolution = plan.Resolution(objects: [caller], sites: sites, output_kind: request.Static)
+  let layout = plan.Layout(chunks: [], segments: [], addresses: [[null, 4096]], file_size: 0)
+  let relocated = apply.relocated(resolution, layout, 0, 1)?
+  assert relocated.hex() == "d5488d05f8ffffff", relocated.hex()
 }

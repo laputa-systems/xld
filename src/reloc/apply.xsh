@@ -364,7 +364,7 @@ pure ordered_by_offset(entries: List[object.Relocation]) -> Bool {
 
 pure might_relax(machine: request.Machine, relax: Bool, kind: Int) -> Bool {
   match machine {
-    request.Amd64 => kind == 41 or kind == 42
+    request.Amd64 => kind == 41 or kind == 42 or kind == 43
     request.Arm64 => relax and (kind == ARM64_ADR_GOT_PAGE or kind == ARM64_ADR_PREL_PG_HI21)
   }
 }

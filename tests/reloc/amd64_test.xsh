@@ -65,6 +65,7 @@ test got_load_relaxation_rewrites_the_instruction_before_the_field {
   assert amd64.relax_got_prefix(43, b"\x48\x8b\x05")?.hex() == "488d05"
   assert amd64.relax_got_prefix(43, b"\x4c\x8b\x3d")?.hex() == "4c8d3d"
   assert amd64.relax_got_prefix(43, b"\x48\x8b\x04") == null
+  assert amd64.relax_got_prefix(43, b"\x40\x8b\x05") == null
   assert amd64.relax_got_prefix_len(43) == 3
 }
 
