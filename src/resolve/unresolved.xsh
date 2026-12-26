@@ -128,8 +128,18 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
         if !(symbol.place is object.Undefined) { continue }
         if symbol.bind == abi.STB_WEAK { continue }
         let key = symnames.symbol_key(symbol)
-        if key in resolution.sites or key in resolution.imports { continue }
         let is_hidden = symbol.visibility == STV_HIDDEN or symbol.visibility == STV_INTERNAL
+        if let Ok(site) = resolution.sites.get(key) {
+          let site_unit = resolution.objects[site.object]
+          let site_symbol = site_unit.symbols[site.symbol]
+          let is_plt = match site_symbol.place {
+            object.InSection(section) => section < site_unit.sections.len() and site_unit.sections[section].name == ".plt"
+            else => false
+          }
+          # A hidden reference cannot bind to a shared library, so its PLT stub does not define it.
+          if !(is_hidden and key in resolution.imports and is_plt) { continue }
+        }
+        if key in resolution.imports and !is_hidden { continue }
         if kind is MissingIgnore and !is_hidden { continue }
         if key not in messages {
           order += [key]
