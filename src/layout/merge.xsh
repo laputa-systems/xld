@@ -38,6 +38,22 @@ type Entries = {
   near: List[Bool],
 }
 
+# The distance from a PC-relative field's address to the end of the instruction, which the compiler folds into the
+# addend. It is subtracted before an entry is picked and added back afterwards. Kept here so as not to touch the
+# processor modules, which other units own.
+pure pc_bias(machine: request.Machine, kind: Int) -> Int {
+  match machine {
+    request.Amd64 => {
+      if kind == 2 or kind == 4 or kind == 9 or kind == 41 or kind == 42 { return 4 }
+      if kind == 13 { return 2 }
+      if kind == 15 { return 1 }
+      if kind == 24 { return 8 }
+      0
+    }
+    request.Arm64 => 0
+  }
+}
+
 # Names as the donor groups them: GCC puts the symbol name in .rodata.str1.1 sections.
 pure group_name(section: object.Section) -> Str {
   if !section.name.starts_with(".rodata.") { return section.name }
@@ -421,6 +437,7 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
       }
     }
   }
+  var biases: Map[Int, Int] = {}
   var relocations: List[List[object.Relocation]] = []
   for index, entries in unit.relocations {
     var rewritten: List[object.Relocation] = []
@@ -430,10 +447,10 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
       if target >= 0 {
         if let Ok(split) = object_splits.get(target) {
           let old = unit.symbols[entry.symbol]
-          let bias = if unit.machine is request.Amd64 {
-            if entry.kind == 2 or entry.kind == 4 or entry.kind == 9 or entry.kind == 41 or entry.kind == 42 { 4 } else if entry.kind == 13 { 2 } else if entry.kind == 15 { 1 } else if entry.kind == 24 { 8 } else { 0 }
-          } else {
-            0
+          var bias = biases.get(entry.kind) ?? -1
+          if bias < 0 {
+            bias = pc_bias(unit.machine, entry.kind)
+            biases[entry.kind] = bias
           }
           let wanted = old.value + entry.addend + bias
           let found_entry = locate(split, unit.sections[target].size, wanted)
