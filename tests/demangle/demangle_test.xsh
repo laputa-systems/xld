@@ -31,6 +31,15 @@ test the_donor_tests_names_read_both_ways {
   assert demangle.demangle_rust("_RNCINkXs25_NgCsbmNqQUJIY6D_4core5sliceINyB9_4IterhENuNgNoBb_4iter8iterator8Iterator9rpositionNCNgNpB9_6memchr7memrchrs_0E0Bb_") == "<core::slice::Iter<u8> as core::iter::iterator::Iterator>::rposition::<core::slice::memchr::memrchr::{closure#1}>::{closure#0}"
 }
 
+test diagnostics_demangle_by_object_kind_and_can_be_disabled {
+  assert demangle.display("_ZN2ns7versionEv", false) == "ns::version()"
+  assert demangle.display("_ZN2ns7versionEv", true) == "ns::versionv"
+  assert demangle.display("_RNCINkXs25_NgCsbmNqQUJIY6D_4core5sliceINyB9_4IterhENuNgNoBb_4iter8iterator8Iterator9rpositionNCNgNpB9_6memchr7memrchrs_0E0Bb_", false) == "<core::slice::Iter<u8> as core::iter::iterator::Iterator>::rposition::<core::slice::memchr::memrchr::{closure#1}>::{closure#0}"
+  assert demangle.shown("_Z3fooii", true, false) == "foo(int, int)"
+  assert demangle.shown("_Z3fooii", false, false) == "_Z3fooii"
+  assert demangle.shown("Pi", true, false) == "Pi"
+}
+
 test names_that_are_not_mangled_come_back_unchanged {
   for name in ["", "main", "_start", "_", "_Z", "_R", "_RN", "_ZN", "_ZNE", "_Zfoo", "foo.cold", "_Z3foo\u{e9}", "_ZN3foo3barE.", "_ZN\u{e9}E"] {
     assert demangle.demangle(name) == name, f"{name} changed"

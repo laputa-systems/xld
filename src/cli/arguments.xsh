@@ -420,6 +420,8 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
     "fatal-warnings" => r.wanted.fatal_warnings = true
     "no-fatal-warnings" => r.wanted.fatal_warnings = false
     "no-warnings" => r.wanted.no_warnings = true
+    "demangle" => r.wanted.demangle = true
+    "no-demangle" => r.wanted.demangle = false
     "gc-sections" => r.wanted.gc_sections = true
     "no-gc-sections" => r.wanted.gc_sections = false
     "gc-keep-exported" => r.wanted.gc_keep_exported = true

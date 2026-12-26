@@ -149,6 +149,7 @@ export type Request = {
   noinhibit_exec: Bool = false,
   fatal_warnings: Bool = false,
   no_warnings: Bool = false,
+  demangle: Bool = true,
   warn_common: Bool = false,
   warn_rwx_segments: Bool? = null,
   error_rwx_segments: Bool = false,
