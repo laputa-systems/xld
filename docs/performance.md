@@ -50,10 +50,9 @@ timing as measurement overhead and pair runs.
 | `stamp` | `digest.stamp` (or the split's equivalent) |
 | `publish` | `files.publish`/`publish_pair` and report files in `link_here` |
 
-The phase names match the instrumented LAB-10 boundaries. Records in `conformance/perf.tsv` and the
-phase table below were taken before `emit` split into `relocate`, `pack` and `emit`; their `emit`
-covers all three marks and their `select` and `merge` are unchanged. The next recorded baseline
-lists the split marks.
+The phase names match the instrumented LAB-10 boundaries; `emit` is split into `relocate`,
+`pack` and `emit` as the lab lane asked, and the records in `conformance/perf.tsv` list the split
+marks.
 
 Not covered: XSH parses, checks and prepares xld before `enter`, so the `enter` line's `monotonic_ns`
 and `cpu_ticks` are the preparation cost, and its `hwm_kb` includes the interpreter's own peak.
@@ -110,43 +109,46 @@ a run was.
 
 ## Baselines
 
-`conformance/perf.tsv` holds the recorded baselines, measured at `71e0ce9`. Both are three
-alternating rounds with `XLD_TIMING` on for xld, on native hosts:
+`conformance/perf.tsv` holds the recorded baselines, measured at `ceb66f6` after the `emit` split.
+Both are three alternating rounds with `XLD_TIMING` on for xld, on native hosts:
 
 | | x86_64 mold | x86_64 xld | aarch64 mold | aarch64 xld |
 | --- | --- | --- | --- | --- |
-| host | threadripper, load 12-17 | same | mac lab, load 2-5 in VM | same |
-| wall (median) | 197 ms | 46,864 ms | 2,086 ms | 75,362 ms |
-| CPU, user+system (median) | 2 ms | 46,340 ms | 79 ms | 72,473 ms |
-| peak RSS (median) | 45.2 MB | 482.2 MB | 37.1 MB | 533.4 MB |
+| host | threadripper, load 4.5-9.6 | same | mac lab, load 1.6-3.7 in VM | same |
+| wall (median) | 155 ms | 46,421 ms | 158 ms | 43,698 ms |
+| CPU, user+system (median) | 3 ms | 46,236 ms | 2 ms | 42,390 ms |
+| peak RSS (median) | 41.2 MB | 485.3 MB | 37.1 MB | 539.8 MB |
 | output bytes | 6,418,552 | 6,393,936 | 6,827,608 | 6,823,728 |
-| execution allocations (`runtime-stats`) | — | 113.8 M, 46.82 GB, 400 MB peak | — | 95.2 M, 47.91 GB, 450 MB peak |
+| execution allocations (`runtime-stats`) | — | 113.8 M, 46.82 GB, 402 MB peak | — | 95.2 M, 47.91 GB, 452 MB peak |
 
 Round 1 phase wall ms (CPU ticks in parentheses):
 
 | phase | x86_64 | aarch64 |
 | --- | --- | --- |
-| load | 102 (8) | 1,100 (112) |
-| select | 17,120 (1,707) | 8,057 (802) |
-| prepass | 715 (71) | 1,186 (118) |
-| gc | 1,619 (160) | 2,595 (254) |
-| icf | 13 (0) | 8 (0) |
-| merge | 7,180 (715) | 11,550 (1,154) |
-| resolve | 880 (89) | 2,030 (201) |
-| dynamic | 585 (58) | 1,025 (102) |
-| resolve2 | 62 (5) | 268 (22) |
-| layout | 1,213 (121) | 2,542 (252) |
-| emit | 13,881 (1,385) | 30,240 (3,024) |
-| stamp | 25 (2) | 307 (30) |
-| publish | 56 (6) | 1,656 (227) |
-| total | 43,451 (4,327) | 62,564 (6,298) |
+| load | 83 (8) | 104 (10) |
+| select | 19,545 (1,951) | 8,176 (814) |
+| prepass | 730 (71) | 961 (95) |
+| gc | 1,629 (162) | 2,415 (238) |
+| icf | 13 (0) | 6 (1) |
+| merge | 7,378 (736) | 9,751 (974) |
+| resolve | 1,053 (105) | 1,077 (106) |
+| dynamic | 639 (62) | 632 (63) |
+| resolve2 | 62 (5) | 98 (8) |
+| layout | 1,160 (116) | 1,648 (164) |
+| relocate | 12,806 (1,278) | 20,595 (2,058) |
+| pack | 34 (3) | 77 (7) |
+| emit | 278 (27) | 961 (94) |
+| stamp | 13 (0) | 9 (0) |
+| publish | 46 (5) | 89 (6) |
+| total | 45,469 (4,529) | 46,599 (4,638) |
 
-`select` and `emit` dominate on both processors (`emit` 48% on aarch64, `select` 39% on x86_64);
-`merge` is 16-18%. The rest of the wall time is XSH preparation before `enter`. On x86_64 the
-phase total is 43.5 s of the 46.9 s wall and the `runtime-stats` execution figures are 46.8 GB in
-113.8 M allocations. Both outputs are smaller than mold's (24,616 B on x86_64, 3,880 B on aarch64)
-and pass `verify.xsh`, `compare.xsh` and the runtime behavior check. The aarch64 samples moved
-between 73.3 s and 81.2 s wall across rounds, so wall and RSS are context, not ratchet gates.
+The split shows where the old `emit` mark's time went: relocation application is 44% of the phase
+total on aarch64 and 28% on x86_64, while packing costs 34-77 ms and serializing the tables and
+headers 278-961 ms. `select` is 43% on x86_64 and 18% on aarch64; `merge` is 16-21%; `gc` and
+`layout` are under 6%. The rest of the wall time is XSH preparation before `enter`. Both outputs
+are smaller than mold's (24,616 B on x86_64, 3,880 B on aarch64) and pass `verify.xsh`,
+`compare.xsh` and the runtime behavior check. Wall and RSS move with host load across rounds; the
+phase CPU ticks are the comparison figure.
 
 ## Substrate adoption
 

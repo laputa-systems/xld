@@ -86,7 +86,7 @@ pack-dynamic	strong	shared-library	accepted	+src/,+tests/	sh dev/cases.sh @pack-
 static-gate	coordinator	pack-static,pack-archives,merge-strings,eh-frame,build-id,response-files,defsym	accepted	+src/,+tests/,+docs/	sh dev/cases.sh @pack-static
 dynamic-gate	coordinator	static-gate,pack-archives-dynamic,shared-library,pack-map,pack-relr,pack-emit-relocs,pack-thunks,pack-gc,pack-debug-sections,pack-separate-debug,pack-icf,pack-weak,pack-gdb-index,pack-strip,pack-copyrel-plt,pack-symbol-versions,pack-section-order,pack-hardening,pack-scripts,pack-exports,pack-files,pack-tls,pack-needed,pack-relocatable,pack-diagnostics,pack-version-scripts,pack-dynamic	accepted	+src/,+tests/,+docs/	make score
 performance	coordinator	static-gate	accepted	+src/,+tests/,+docs/	.work/tools/xsht test tests/io/timing_test.xsh
-perf-emit-phases	coordinator	performance	landed	+src/,+tests/,+docs/	.work/tools/xsht test tests/emit tests/io/timing_test.xsh
+perf-emit-phases	coordinator	performance	accepted	+src/,+tests/,+docs/	.work/tools/xsht test tests/emit tests/io/timing_test.xsh
 crabc-static	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
 crabc-dynamic	coordinator	dynamic-gate,crabc-static	blocked	+src/,+tests/,+docs/	make score
 buildlib	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
