@@ -48,14 +48,20 @@ export pure place(chunks: List[plan.Chunk], resolution: plan.Resolution, machine
   var names: Map[Str] = {}
   for section_index, piece in chunk.pieces {
     let unit = resolution.objects[piece.object]
-    for entry in unit.relocations[piece.section] {
-      if !arm64.branch(entry.kind) { continue }
-      let site = symbols.definition(resolution, piece.object, entry.symbol)?
+    let relocations = unit.relocations[piece.section]
+    let entry_kinds = relocations.kinds
+    let entry_offsets = relocations.offsets
+    let entry_symbols = relocations.symbols
+    let entry_addends = relocations.addends
+    for entry_index in range(object.relocation_count(relocations)) {
+      if !arm64.branch(entry_kinds[entry_index]) { continue }
+      let site = symbols.definition(resolution, piece.object, entry_symbols[entry_index])?
       if site == null { continue }
-      let target_symbol = resolution.objects[site.object].symbols[site.symbol]
+      let target_table = resolution.objects[site.object].symbols
+      let target_place = object.symbol_place(target_table, site.symbol)
       var owner = 0 - 1
       var section = 0 - 1
-      match target_symbol.place {
+      match target_place {
         object.InSection(index) => { owner = site.object; section = index }
         object.InObject(at, index) => { owner = at; section = index }
         else => ()
@@ -64,13 +70,14 @@ export pure place(chunks: List[plan.Chunk], resolution: plan.Resolution, machine
       let at = index_of.get(f"{owner} {section}")
       if at is Err(_) { continue }
       let target_section = at ?? 0
-      let target_offset = target_symbol.value + entry.addend
+      let target_offset = target_table.values[site.symbol] + entry_addends[entry_index]
       let key = f"{target_section} {target_offset}"
       if key not in names or (names.get(key) ?? "") == "" {
-        let named = if target_symbol.name != "" { target_symbol.name } else { resolution.objects[owner].sections[section].name }
+        let target_name = target_table.names[site.symbol]
+        let named = if target_name != "" { target_name } else { resolution.objects[owner].sections[section].name }
         names[key] = named
       }
-      calls += [thunks.Call(section: section_index, offset: entry.offset, target_section: target_section, target_offset: target_offset)]
+      calls += [thunks.Call(section: section_index, offset: entry_offsets[entry_index], target_section: target_section, target_offset: target_offset)]
     }
   }
   if calls.is_empty() { return Ok(Placement(chunks: chunks, entries: [])) }

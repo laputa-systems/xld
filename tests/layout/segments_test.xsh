@@ -32,7 +32,7 @@ pure text_section(name: Str, data: Bytes) -> object.Section {
 }
 
 pure resolution(sections: List[object.Section]) -> plan.Resolution {
-  let unit = object.Object(name: "t.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0, 1, 0)] + sections, symbols: [], first_global: 0, relocations: [[] for _ in range(sections.len() + 1)])
+  let unit = object.Object(name: "t.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0, 1, 0)] + sections,  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[] for _ in range(sections.len() + 1)]))
   plan.Resolution(objects: [unit], sites: {})
 }
 
@@ -170,8 +170,8 @@ test the_stack_segment_takes_its_flags_and_size_from_the_request {
 test the_note_gnu_stack_controls_execstack_if_needed_and_warns {
   let exec_note = section(".note.GNU-stack", abi.SHT_PROGBITS, abi.SHF_EXECINSTR, 1, 0)
   let plain_note = section(".note.GNU-stack", abi.SHT_PROGBITS, 0, 1, 0)
-  let exec_unit = object.Object(name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0, 1, 0), exec_note], symbols: [], first_global: 0, relocations: [[], []])
-  let plain_unit = object.Object(name: "b.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0, 1, 0), plain_note], symbols: [], first_global: 0, relocations: [[], []])
+  let exec_unit = object.Object(name: "a.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0, 1, 0), exec_note],  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]))
+  let plain_unit = object.Object(name: "b.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0, 1, 0), plain_note],  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]))
   assert segments.needs_executable_stack([exec_unit])
   assert !segments.needs_executable_stack([plain_unit])
   let base = request.Request(inputs: [], limits: LIMITS)

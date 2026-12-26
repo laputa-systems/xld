@@ -11,7 +11,7 @@ const AT = 10
 pure holder(id: request.BuildId) -> plan.Resolution {
   let note = buildid.part(id).sections
   let null_section = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
-  plan.Resolution(objects: [object.Object(name: "<linker>", machine: request.Amd64, sections: [null_section] + note, symbols: [], first_global: 0, relocations: [[] for _ in note] + [[]])], sites: {})
+  plan.Resolution(objects: [object.Object(name: "<linker>",  machine: request.Amd64,  sections: [null_section] + note,  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[] for _ in note] + [[]]))], sites: {})
 }
 
 pure placed(id: request.BuildId) -> plan.Layout {

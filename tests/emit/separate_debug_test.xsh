@@ -22,55 +22,55 @@ pure symbol(name: Str, bind: Int, place: object.Place, value: Int) -> object.Sym
 
 pure debug_object() -> object.Object {
   object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, b"\x90\x90\x90\x90"),
       section(".debug_info", abi.SHT_PROGBITS, 0, b"\x01\x02\x03\x04\x05\x06\x07\x08"),
       section(".zzz", abi.SHT_PROGBITS, 0, b"\x2a"),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       symbol("", abi.STB_LOCAL, object.Undefined, 0),
       symbol("main", abi.STB_GLOBAL, object.InSection(1), 0),
       symbol("marker", abi.STB_GLOBAL, object.InSection(3), 0),
-    ],
-    first_global: 1,
-    relocations: [[], [], [], []],
+    ]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], [], [], []]), 
   )
 }
 
 pure boundary_object() -> object.Object {
   object.Object(
-    name: "b.o",
-    machine: request.Amd64,
+    name: "b.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, b"\x90\x90\x90\x90"),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       symbol("", abi.STB_LOCAL, object.Undefined, 0),
       symbol("__ehdr_start", abi.STB_GLOBAL, object.ImageStart, 0),
       symbol("_end", abi.STB_GLOBAL, object.ImageEnd, 0),
-    ],
-    first_global: 1,
-    relocations: [[], []],
+    ]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], []]), 
   )
 }
 
 pure buildid_object() -> object.Object {
   let note = buildid.part(request.Sha1).sections[0]
   object.Object(
-    name: "<linker>",
-    machine: request.Amd64,
+    name: "<linker>", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, b"\x90\x90\x90\x90"),
       note,
-    ],
-    symbols: [],
-    first_global: 0,
-    relocations: [[], [], []],
+    ], 
+    symbols: object.columns_of_symbols([]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
 }
 

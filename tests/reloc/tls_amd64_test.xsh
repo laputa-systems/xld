@@ -90,7 +90,7 @@ pure amd64_unit(symbols: List[object.Symbol], first_global: Int, data: Bytes, en
   let empty = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
   let text = object.Section(name: ".text", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_EXECINSTR, align: 1, entry_size: 0, size: data.len(), link: 0, info: 0, data: data)
   let tdata = object.Section(name: ".tdata", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, align: 4, entry_size: 0, size: 4, link: 0, info: 0, data: bytes.zero(4) ?? b"")
-  object.Object(name: "a.o", machine: request.Amd64, sections: [empty, text, tdata], symbols: symbols, first_global: first_global, relocations: [[], entries, []])
+  object.Object(name: "a.o",  machine: request.Amd64,  sections: [empty, text, tdata],  symbols: object.columns_of_symbols(symbols),  first_global: first_global,  relocations: object.columns_of_relocation_sections([[], entries, []]))
 }
 
 test a_general_dynamic_block_reserves_two_slots_and_fills_its_offset {
@@ -132,10 +132,10 @@ test a_defined_general_dynamic_sequence_becomes_local_exec {
   sites["foo"] = plan.Site(object: 0, symbol: 1)
   let output = relaxed(unit, sites, {}, request.Pie)
   assert output.sections[1].data.slice(0, length: 16).hex() == "64488b0425000000004881c000000000"
-  assert output.relocations[1][0].kind == 0
-  assert output.relocations[1][1].kind == AMD64_TPOFF32
-  assert output.relocations[1][1].symbol == 1
-  assert output.relocations[1][1].addend == 0
+  assert object.relocation_kind(output.relocations[1], 0) == 0
+  assert object.relocation_kind(output.relocations[1], 1) == AMD64_TPOFF32
+  assert object.relocation_symbol(output.relocations[1], 1) == 1
+  assert object.relocation_addend(output.relocations[1], 1) == 0
 }
 
 test an_imported_general_dynamic_sequence_becomes_initial_exec {
@@ -147,10 +147,10 @@ test an_imported_general_dynamic_sequence_becomes_initial_exec {
   imports["foo"] = true
   let output = relaxed(unit, {}, imports, request.Pie)
   assert output.sections[1].data.slice(0, length: 16).hex() == "64488b04250000000048030500000000"
-  assert output.relocations[1][0].kind == 0
-  assert output.relocations[1][1].kind == AMD64_GOTTPOFF
-  assert output.relocations[1][1].symbol == 1
-  assert output.relocations[1][1].addend == -4
+  assert object.relocation_kind(output.relocations[1], 0) == 0
+  assert object.relocation_kind(output.relocations[1], 1) == AMD64_GOTTPOFF
+  assert object.relocation_symbol(output.relocations[1], 1) == 1
+  assert object.relocation_addend(output.relocations[1], 1) == -4
 }
 
 test a_shared_library_keeps_general_dynamic_unless_dlopen_is_forbidden {
@@ -161,10 +161,10 @@ test a_shared_library_keeps_general_dynamic_unless_dlopen_is_forbidden {
   var sites: Map[plan.Site] = {}
   sites["foo"] = plan.Site(object: 0, symbol: 1)
   let open = relaxed(unit, sites, {}, request.Shared, true)
-  assert open.relocations[1][0].kind == AMD64_TLSGD
+  assert object.relocation_kind(open.relocations[1], 0) == AMD64_TLSGD
   assert open.sections[1].data.slice(0, length: 4).hex() == "66488d3d"
   let closed = relaxed(unit, sites, {}, request.Shared, false)
-  assert closed.relocations[1][1].kind == AMD64_GOTTPOFF
+  assert object.relocation_kind(closed.relocations[1], 1) == AMD64_GOTTPOFF
 }
 
 test a_defined_initial_exec_load_becomes_a_thread_offset_immediate {
@@ -174,8 +174,8 @@ test a_defined_initial_exec_load_becomes_a_thread_offset_immediate {
   sites["foo"] = plan.Site(object: 0, symbol: 1)
   let output = relaxed(unit, sites, {}, request.Pie)
   assert output.sections[1].data.slice(0, length: 3).hex() == "48c7c0"
-  assert output.relocations[1][0].kind == AMD64_TPOFF32
-  assert output.relocations[1][0].addend == 0
+  assert object.relocation_kind(output.relocations[1], 0) == AMD64_TPOFF32
+  assert object.relocation_addend(output.relocations[1], 0) == 0
   let extended = amd64_unit([null_symbol(), foo], 1, raw([76, 139, 13, 0, 0, 0, 0]), [reloc(3, AMD64_GOTTPOFF, 1, -4)])
   let widened = relaxed(extended, sites, {}, request.Pie)
   assert widened.sections[1].data.slice(0, length: 3).hex() == "49c7c1"
@@ -187,13 +187,13 @@ test an_imported_or_non_load_initial_exec_keeps_its_slot {
   var imports: Map[Bool] = {}
   imports["foo"] = true
   let imported = relaxed(unit, {}, imports, request.Pie)
-  assert imported.relocations[1][0].kind == AMD64_GOTTPOFF
+  assert object.relocation_kind(imported.relocations[1], 0) == AMD64_GOTTPOFF
   let defined = tls_symbol("foo", abi.STB_GLOBAL, object.InSection(2))
   let add = amd64_unit([null_symbol(), defined], 1, raw([72, 3, 5, 0, 0, 0, 0]), [reloc(3, AMD64_GOTTPOFF, 1, -4)])
   var sites: Map[plan.Site] = {}
   sites["foo"] = plan.Site(object: 0, symbol: 1)
   let kept = relaxed(add, sites, {}, request.Pie)
-  assert kept.relocations[1][0].kind == AMD64_GOTTPOFF
+  assert object.relocation_kind(kept.relocations[1], 0) == AMD64_GOTTPOFF
 }
 
 test a_large_model_general_dynamic_sequence_becomes_initial_exec_in_22_bytes {
@@ -205,10 +205,10 @@ test a_large_model_general_dynamic_sequence_becomes_initial_exec_in_22_bytes {
   imports["foo"] = true
   let output = relaxed(unit, {}, imports, request.Pie)
   assert output.sections[1].data.hex() == "64488b04250000000048030500000000660f1f440000"
-  assert output.relocations[1][0].kind == 0
-  assert output.relocations[1][1].kind == AMD64_GOTTPOFF
-  assert output.relocations[1][1].offset == 12
-  assert output.relocations[1][1].addend == -4
+  assert object.relocation_kind(output.relocations[1], 0) == 0
+  assert object.relocation_kind(output.relocations[1], 1) == AMD64_GOTTPOFF
+  assert object.relocation_offset(output.relocations[1], 1) == 12
+  assert object.relocation_addend(output.relocations[1], 1) == -4
 }
 
 test a_large_model_general_dynamic_sequence_becomes_local_exec_in_22_bytes {
@@ -220,8 +220,8 @@ test a_large_model_general_dynamic_sequence_becomes_local_exec_in_22_bytes {
   sites["foo"] = plan.Site(object: 0, symbol: 1)
   let output = relaxed(unit, sites, {}, request.Pie)
   assert output.sections[1].data.hex() == "64488b0425000000004881c000000000660f1f440000"
-  assert output.relocations[1][0].kind == 0
-  assert output.relocations[1][1].kind == AMD64_TPOFF32
-  assert output.relocations[1][1].offset == 12
-  assert output.relocations[1][1].addend == 0
+  assert object.relocation_kind(output.relocations[1], 0) == 0
+  assert object.relocation_kind(output.relocations[1], 1) == AMD64_TPOFF32
+  assert object.relocation_offset(output.relocations[1], 1) == 12
+  assert object.relocation_addend(output.relocations[1], 1) == 0
 }

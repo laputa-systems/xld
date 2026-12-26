@@ -14,24 +14,24 @@ pure section(name: Str, kind: Int, flags: Int, align: Int, size: Int, data: Byte
 
 test a_defined_thread_local_dynamic_symbol_holds_its_offset_in_the_template {
   let user = object.Object(
-    name: "a.o", machine: request.Arm64,
+    name: "a.o",  machine: request.Arm64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, b""),
       section(".tdata", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, 4, 4, b"x\0\0\0"),
-    ],
-    symbols: [object.Symbol(name: "x", value: 0, size: 1, bind: abi.STB_GLOBAL, kind: abi.STT_TLS, visibility: 0, place: object.InSection(1))],
-    first_global: 0,
-    relocations: [[], []],
+    ], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "x", value: 0, size: 1, bind: abi.STB_GLOBAL, kind: abi.STT_TLS, visibility: 0, place: object.InSection(1))]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let linker = object.Object(
-    name: "<linker>", machine: request.Arm64,
+    name: "<linker>",  machine: request.Arm64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, b""),
       section(".dynsym", DYNSYM, abi.SHF_ALLOC, 8, 2 * SYMBOL_SIZE, bytes.zero(2 * SYMBOL_SIZE) ?? b""),
-    ],
-    symbols: [object.Symbol(name: "x", value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)],
-    first_global: 0,
-    relocations: [[], [object.Relocation(offset: SYMBOL_SIZE + 8, kind: 257, symbol: 0, addend: 0)]],
+    ], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "x", value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: SYMBOL_SIZE + 8, kind: 257, symbol: 0, addend: 0)]]), 
   )
   let resolution = plan.Resolution(objects: [user, linker], sites: {x: plan.Site(object: 0, symbol: 0)})
   let layout = arrange.arrange(resolution, request.Arm64, request.Limits(), request.Static)?

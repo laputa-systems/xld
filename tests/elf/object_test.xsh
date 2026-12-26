@@ -39,11 +39,11 @@ test reads_the_sample_object {
   assert unit.sections.len() == 8
   assert unit.sections[1].name == ".text"
   assert unit.sections[7].name == ".shstrtab"
-  assert unit.symbols.len() == 4
-  assert unit.symbols[2].name == "main"
-  assert unit.symbols[3].place is object.Undefined
+  assert object.symbol_count(unit.symbols) == 4
+  assert object.symbol_name(unit.symbols, 2) == "main"
+  assert object.symbol_place(unit.symbols, 3) is object.Undefined
   assert unit.first_global == 2
-  assert unit.relocations[1] == [object.Relocation(offset: 4, kind: 4, symbol: 3, addend: -4)]
+  assert object.relocations_of(unit.relocations[1]) == [object.Relocation(offset: 4, kind: 4, symbol: 3, addend: -4)]
 }
 
 test a_comment_starting_with_rustc_marks_a_rust_object {
@@ -62,7 +62,7 @@ pure crel_section(data: Bytes) -> build.Section {
 test reads_a_crel_relocation_table {
   let spec = build.sample_spec(false)
   let unit = parse(build.file(replaced(spec, 1, crel_section(b"\x0c\x27\x03\x04\x7c"))))?
-  assert unit.relocations[1] == [object.Relocation(offset: 4, kind: 4, symbol: 3, addend: -4)]
+  assert object.relocations_of(unit.relocations[1]) == [object.Relocation(offset: 4, kind: 4, symbol: 3, addend: -4)]
   assert unit.sections[2].kind == abi.SHT_RELA
 }
 
@@ -129,7 +129,7 @@ test reads_extended_section_numbering {
   assert unit.sections.len() == 9
   assert unit.sections[8].name == ".shstrtab"
   assert unit.sections[0].size == 0
-  assert unit.symbols[1].place == object.InSection(3)
+  assert object.symbol_place(unit.symbols, 1) == object.InSection(3)
 }
 
 test extended_numbering_makes_the_count_come_from_section_zero {
@@ -189,9 +189,9 @@ test a_name_that_is_not_utf8_is_read_and_stays_distinct {
   let spec = build.sample_spec(false)
   let renamed = replaced(replaced(spec, 4, build.Section(name: b".symtab", kind: abi.SHT_SYMTAB, align: 8, entry_size: 24, link: 6, info: 1, data: symbols)), 5, build.Section(name: b".strtab", kind: abi.SHT_STRTAB, data: table.data))
   let unit = parse(build.file(renamed))?
-  assert unit.symbols[1].name != unit.symbols[2].name
-  assert names.encode(unit.symbols[1].name) == b"a\xffb"
-  assert names.encode(unit.symbols[2].name) == b"a\xef\x9f\xbfb"
+  assert object.symbol_name(unit.symbols, 1) != object.symbol_name(unit.symbols, 2)
+  assert names.encode(object.symbol_name(unit.symbols, 1)) == b"a\xffb"
+  assert names.encode(object.symbol_name(unit.symbols, 2)) == b"a\xef\x9f\xbfb"
 }
 
 test a_section_name_that_is_not_utf8_is_read {

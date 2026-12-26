@@ -52,7 +52,7 @@ pure undefined_symbol(name: Str) -> object.Symbol {
 ## A stand-in input that refers to the target of every alias, so that the linker defines the boundary symbols they name.
 export pure target_references(defsyms: List[request.Defsym], machine: request.Machine) -> object.Object {
   let targets = [target for item in defsyms for target in [target_of(item)] if target != null]
-  object.Object(name: "<defsym>", machine: machine, sections: [], symbols: [undefined_symbol(target ?? "") for target in targets], first_global: 0, relocations: [])
+  object.Object(name: "<defsym>", machine: machine, sections: [], symbols: object.columns_of_symbols([undefined_symbol(target ?? "") for target in targets]), first_global: 0, relocations: [])
 }
 
 ## Makes every definition of a defsym name in the inputs a reference to it, so that it is not a duplicate and keeps no
@@ -63,14 +63,14 @@ export pure override(objects: List[object.Object], defined: List[Str]) -> List[o
   for name in defined { taken[name] = true }
   var result: List[object.Object] = []
   for unit in objects {
-    var symbols = unit.symbols
-    for index in range(unit.first_global, symbols.len()) {
-      let symbol = symbols[index]
-      if symbol.name in taken and !(symbol.place is object.Undefined) {
-        symbols[index] = {...symbol, value: 0, size: 0, bind: abi.STB_GLOBAL, place: object.Undefined}
+    let table = unit.symbols
+    var edits: List[object.SymbolEdit] = []
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if table.names[index] in taken and !object.symbol_undefined(table, index) {
+        edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(table, index), value: 0, size: 0, bind: abi.STB_GLOBAL, place: object.Undefined})]
       }
     }
-    result += [{...unit, symbols: symbols}]
+    result += [if edits.is_empty() { unit } else { {...unit, symbols: object.update_symbols(table, edits)} }]
   }
   result
 }
@@ -81,11 +81,11 @@ pure target_symbol(target: Str, objects: List[object.Object], sites: Map[plan.Si
   if let Ok(known) = done.get(target) { return Ok(known) }
   if let Ok(known) = storage.get(target) { return Ok(known) }
   if let Ok(site) = sites.get(target) {
-    let symbol = objects[site.object].symbols[site.symbol]
-    match symbol.place {
-      object.InSection(section) => { return Ok({...symbol, place: object.InObject(site.object, section)}) }
-      else => { return Ok(symbol) }
-    }
+    let table = objects[site.object].symbols
+    let symbol = object.symbol_at(table, site.symbol)
+    let section = object.symbol_in_section(table, site.symbol)
+    if section != null { return Ok({...symbol, place: object.InObject(site.object, section ?? 0)}) }
+    return Ok(symbol)
   }
   if let Ok(symbol) = edges.get(target) {
     if symbol.place is object.InSection(_) { return Err(failure.unsupported(f"--defsym: alias of {target}, which the linker places in a section of its own")) }
@@ -96,8 +96,9 @@ pure target_symbol(target: Str, objects: List[object.Object], sites: Map[plan.Si
 
 pure is_common(objects: List[object.Object], name: Str) -> Bool {
   for unit in objects {
-    for symbol in unit.symbols[unit.first_global..] {
-      if symbol.name == name and symbol.place is object.Common { return true }
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if object.symbol_common(table, index) and table.names[index] == name { return true }
     }
   }
   false

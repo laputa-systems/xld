@@ -11,7 +11,7 @@ pure array_section(name: Str, size: Int) -> object.Section {
 }
 
 pure holder(sections: List[object.Section]) -> object.Object {
-  object.Object(name: "t.o", machine: request.Amd64, sections: sections, symbols: [], first_global: 0, relocations: [[] for _ in sections])
+  object.Object(name: "t.o",  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[] for _ in sections]))
 }
 
 pure chunk_of(count: Int) -> plan.Chunk {
@@ -43,7 +43,7 @@ pure reference(name: Str) -> object.Symbol {
 }
 
 test standard_names_are_defined_when_referenced_or_complete_and_missing_arrays_are_empty {
-  let unit = {...holder([array_section(".init_array", 8)]), symbols: [reference("__init_array_start"), reference("__fini_array_start"), reference("_end"), reference("unrelated")]}
+  let unit = {...holder([array_section(".init_array", 8)]), symbols: object.columns_of_symbols([reference("__init_array_start"), reference("__fini_array_start"), reference("_end"), reference("unrelated")])}
   let part = boundaries.part([unit], {})
   var by_name: Map[object.Symbol] = {}
   for symbol in part.symbols { by_name[symbol.name] = symbol }
@@ -76,7 +76,7 @@ test start_stop_sanitizes_section_names_and_protected_exports_them {
   assert second.place == object.ChunkEnd(".caf\xc3\xa9")
   let protected_part = boundaries.part([unit], {}, false, true, true, true)
   assert [symbol.visibility for symbol in protected_part.symbols if symbol.name == "__start_caf__"] == [0]
-  let referenced = {...unit, symbols: [object.Symbol(name: "__start_caf__", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)], first_global: 0}
+  let referenced = {...unit, symbols: object.columns_of_symbols([object.Symbol(name: "__start_caf__", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)]), first_global: 0}
   let found = [symbol for symbol in boundaries.part([referenced], {}, false, true, true, false).symbols if symbol.name == "__start_caf__"]
   assert found.len() == 1
   assert found[0].place == object.ChunkStart(".caf\xc3\xa9")
@@ -92,17 +92,17 @@ pure global(name: Str, place: object.Place) -> object.Symbol {
 test synthetic_symbols_override_input_definitions_except_end_etext_edata_and_dso_handle {
   let foo = object.Section(name: "foo", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC, align: 1, entry_size: 0, size: 1, link: 0, info: 0, data: b"x")
   let unit = object.Object(
-    name: "t.o", machine: request.Amd64,
-    sections: [object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""), array_section(".init_array", 8), foo],
-    symbols: [
+    name: "t.o",  machine: request.Amd64, 
+    sections: [object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""), array_section(".init_array", 8), foo], 
+    symbols: object.columns_of_symbols([
       global("__ehdr_start", object.InSection(1)), global("_end", object.InSection(1)),
       global("__start_foo", object.InSection(2)), global("end", object.InSection(2)),
       global("__dso_handle", object.InSection(2)),
-    ],
-    first_global: 0, relocations: [[], [], []],
+    ]), 
+    first_global: 0,  relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
   let over = boundaries.overridden([unit])
-  let places = [symbol.place for symbol in over[0].symbols]
+  let places = [symbol.place for symbol in object.symbols_of(over[0].symbols)]
   assert places[0] is object.Undefined and places[1] is object.Undefined and places[2] is object.Undefined
   assert places[3] is object.InSection(_) and places[4] is object.InSection(_)
   let sites = symbols.resolve(over)?.sites

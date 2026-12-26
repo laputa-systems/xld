@@ -13,12 +13,13 @@ pure symbol(name: Str, visibility: Int, bind: Int = abi.STB_GLOBAL) -> object.Sy
 }
 
 pure unit(name: Str, symbols: List[object.Symbol], first_global: Int = 0) -> object.Object {
-  object.Object(name: name, machine: request.Amd64, sections: [], symbols: symbols, first_global: first_global, relocations: [])
+  object.Object(name: name,  machine: request.Amd64,  sections: [],  symbols: object.columns_of_symbols(symbols),  first_global: first_global,  relocations: [])
 }
 
 pure visibility_of(result: List[object.Object], at: Int, name: Str) -> Int? {
-  for symbol in result[at].symbols {
-    if symbol.name == name { return symbol.visibility }
+  let table = result[at].symbols
+  for index in range(object.symbol_count(table)) {
+    if table.names[index] == name { return object.symbol_visibility(table, index) }
   }
   null
 }
@@ -44,7 +45,7 @@ test internal_counts_as_hidden_and_local_symbols_keep_their_own {
     unit("b.o", [symbol("foo", V_DEFAULT)]),
   ]
   let merged = symbols.merge_visibility(objects)
-  assert merged[0].symbols[0].visibility == V_HIDDEN
+  assert object.symbol_visibility(merged[0].symbols, 0) == V_HIDDEN
   assert visibility_of(merged, 0, "foo") == V_HIDDEN
   assert visibility_of(merged, 1, "foo") == V_HIDDEN
 }

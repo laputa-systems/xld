@@ -24,7 +24,7 @@ pure reloc(offset: Int, kind: Int, symbol: Int) -> object.Relocation {
 pure obj(symbols: List[object.Symbol], first_global: Int, entries: List[object.Relocation]) -> object.Object {
   let empty = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
   let tdata = object.Section(name: ".tdata", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, align: 4, entry_size: 0, size: 4, link: 0, info: 0, data: b"\0\0\0\0")
-  object.Object(name: "a.o", machine: request.Arm64, sections: [empty, text(), tdata], symbols: symbols, first_global: first_global, relocations: [[], entries, []])
+  object.Object(name: "a.o",  machine: request.Arm64,  sections: [empty, text(), tdata],  symbols: object.columns_of_symbols(symbols),  first_global: first_global,  relocations: object.columns_of_relocation_sections([[], entries, []]))
 }
 
 pure lines_of(result: Result[Unit, failure.LinkError]) -> List[Str] {

@@ -14,17 +14,13 @@ use src.script.expr
 const STV_HIDDEN = 2
 const STV_DEFAULT = 0
 
-pure symbol_defined(symbol: object.Symbol) -> Bool {
-  !(symbol.place is object.Undefined)
-}
-
 # Every name an input object defines, and every name the command line defines with `--defsym`.
 pure defined_names(objects: List[object.Object], wanted: request.Request) -> Map[Bool] {
   var found: Map[Bool] = {}
   for unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol_defined(symbol) { found[symbol.name] = true }
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if !object.symbol_undefined(table, index) { found[table.names[index]] = true }
     }
   }
   for item in wanted.defsyms { found[item.name] = true }
@@ -35,9 +31,9 @@ pure defined_names(objects: List[object.Object], wanted: request.Request) -> Map
 pure referenced_names(objects: List[object.Object], wanted: request.Request) -> Map[Bool] {
   var found: Map[Bool] = {}
   for unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol.place is object.Undefined { found[symbol.name] = true }
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if object.symbol_undefined(table, index) { found[table.names[index]] = true }
     }
   }
   for name in wanted.undefined { found[name] = true }
@@ -131,10 +127,11 @@ pure evaluate(item: expr.Expr, layout: plan.Layout) -> Result[Value, Str] {
 }
 
 pure symbol_index(unit: object.Object, item: scripts.Provision) -> Int {
-  for index in range(unit.first_global, unit.symbols.len()) {
-    let symbol = unit.symbols[index]
-    if symbol.name == item.name and symbol.bind == abi.STB_GLOBAL and symbol.place is object.Absolute {
-      if symbol.visibility == (if item.hidden { STV_HIDDEN } else { STV_DEFAULT }) { return index }
+  let table = unit.symbols
+  for index in range(unit.first_global, object.symbol_count(table)) {
+    if table.names[index] == item.name and object.symbol_bind(table, index) == abi.STB_GLOBAL and object.symbol_absolute(table, index) {
+      let visibility = object.symbol_visibility(table, index)
+      if visibility == (if item.hidden { STV_HIDDEN } else { STV_DEFAULT }) { return index }
     }
   }
   -1
@@ -148,7 +145,8 @@ export type Applied = {objects: List[object.Object], warnings: List[Str]}
 export pure apply(objects: List[object.Object], owner: Int, layout: plan.Layout, provides: List[scripts.Provision], noinhibit: Bool) -> Result[Applied, failure.LinkError] {
   if provides.is_empty() { return Ok(Applied(objects: objects, warnings: [])) }
   let unit = objects[owner]
-  var symbols = unit.symbols
+  let table = unit.symbols
+  var edits: List[object.SymbolEdit] = []
   var errors: List[Str] = []
   var warnings: List[Str] = []
   for item in provides {
@@ -156,18 +154,18 @@ export pure apply(objects: List[object.Object], owner: Int, layout: plan.Layout,
     if index < 0 { continue }
     match evaluate(item.value, layout) {
       Ok(value) => {
-        let symbol = symbols[index]
+        let symbol = object.symbol_at(table, index)
         if let section_index = value.section {
           let chunk = layout.chunks[section_index]
           if chunk.pieces.is_empty() {
-            symbols[index] = {...symbol, value: value.address, place: object.Absolute}
+            edits += [object.SymbolEdit(index: index, entry: {...symbol, value: value.address, place: object.Absolute})]
           } else {
             let piece = chunk.pieces[0]
             let base = chunk.address + piece.offset
-            symbols[index] = {...symbol, value: value.address - base, place: object.InObject(piece.object, piece.section)}
+            edits += [object.SymbolEdit(index: index, entry: {...symbol, value: value.address - base, place: object.InObject(piece.object, piece.section)})]
           }
         } else {
-          symbols[index] = {...symbol, value: value.address, place: object.Absolute}
+          edits += [object.SymbolEdit(index: index, entry: {...symbol, value: value.address, place: object.Absolute})]
         }
       }
       Err(message) => {
@@ -176,7 +174,8 @@ export pure apply(objects: List[object.Object], owner: Int, layout: plan.Layout,
     }
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
+  if edits.is_empty() { return Ok(Applied(objects: objects, warnings: warnings)) }
   var copied = objects
-  copied[owner] = {...unit, symbols: symbols}
+  copied[owner] = {...unit, symbols: object.update_symbols(table, edits)}
   Ok(Applied(objects: copied, warnings: warnings))
 }

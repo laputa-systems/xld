@@ -43,7 +43,7 @@ pure unit(name: Str, machine: request.Machine, notes: List[Bytes]) -> object.Obj
     sections += [note_section(property.SECTION, content)]
     relocations += [[]]
   }
-  object.Object(name: name, machine: machine, sections: sections, symbols: [], first_global: 0, relocations: relocations)
+  object.Object(name: name,  machine: machine,  sections: sections,  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections(relocations))
 }
 
 pure plain() -> request.Request {
@@ -172,12 +172,12 @@ test arrange_drops_input_notes_and_covers_the_output_note {
   assert empty.chunks.is_empty()
   let built = property.construct([note_unit], request.Amd64, plain())
   let linker_object = object.Object(
-    name: "<linker>",
-    machine: request.Amd64,
-    sections: [null_section()] + built.part.sections,
-    symbols: [],
-    first_global: 0,
-    relocations: [[]] + built.part.relocations,
+    name: "<linker>", 
+    machine: request.Amd64, 
+    sections: [null_section()] + built.part.sections, 
+    symbols: object.columns_of_symbols([]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[]] + built.part.relocations), 
   )
   let laid = arrange.arrange(plan.Resolution(objects: built.objects + [linker_object], sites: {}), request.Amd64, request.Limits())?
   assert [chunk.name for chunk in laid.chunks] == [".note.gnu.property"]

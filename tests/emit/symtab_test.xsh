@@ -19,12 +19,12 @@ pure symbol(name: Str, bind: Int, kind: Int, visibility: Int, place: object.Plac
 
 pure unit(name: Str, symbols: List[object.Symbol], first_global: Int) -> object.Object {
   object.Object(
-    name: name,
-    machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0), section(".text", abi.SHT_PROGBITS, 16), section(".data", abi.SHT_PROGBITS, 16)],
-    symbols: symbols,
-    first_global: first_global,
-    relocations: [[], [], []],
+    name: name, 
+    machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0), section(".text", abi.SHT_PROGBITS, 16), section(".data", abi.SHT_PROGBITS, 16)], 
+    symbols: object.columns_of_symbols(symbols), 
+    first_global: first_global, 
+    relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
 }
 
@@ -213,16 +213,16 @@ test a_dynamic_symbol_in_a_section_past_the_limit_is_refused_by_name {
   chunks += [plan.Chunk(name: ".late", kind: abi.SHT_PROGBITS, flags: 2, align: 1, address: 0, offset: 0, size: 0, pieces: [plan.Piece(object: 0, section: 2, offset: 0)])]
   chunks += [plan.Chunk(name: ".dynsym", kind: 11, flags: 2, align: 8, address: 0, offset: 0, size: 24, pieces: [plan.Piece(object: 1, section: 1, offset: 0)])]
   let input = object.Object(
-    name: "a.o", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0), section(".text", abi.SHT_PROGBITS, 16), section(".late", abi.SHT_PROGBITS, 16)],
-    symbols: [null_symbol(), symbol("late", abi.STB_GLOBAL, 2, 0, object.InSection(2), 0)],
-    first_global: 1, relocations: [[], [], []],
+    name: "a.o",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0), section(".text", abi.SHT_PROGBITS, 16), section(".late", abi.SHT_PROGBITS, 16)], 
+    symbols: object.columns_of_symbols([null_symbol(), symbol("late", abi.STB_GLOBAL, 2, 0, object.InSection(2), 0)]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
   let linker = object.Object(
-    name: "<linker>", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0), object.Section(name: ".dynsym", kind: 11, flags: abi.SHF_ALLOC, align: 8, entry_size: 24, size: 48, link: 0, info: 0, data: b"")],
-    symbols: [null_symbol(), symbol("late", abi.STB_GLOBAL, 2, 0, object.Undefined, 0)],
-    first_global: 1, relocations: [[], [object.Relocation(offset: 8, kind: 1, symbol: 1, addend: 0)]],
+    name: "<linker>",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0), object.Section(name: ".dynsym", kind: 11, flags: abi.SHF_ALLOC, align: 8, entry_size: 24, size: 48, link: 0, info: 0, data: b"")], 
+    symbols: object.columns_of_symbols([null_symbol(), symbol("late", abi.STB_GLOBAL, 2, 0, object.Undefined, 0)]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 8, kind: 1, symbol: 1, addend: 0)]]), 
   )
   let resolution = plan.Resolution(objects: [input, linker], sites: {late: plan.Site(object: 0, symbol: 1)})
   let layout = plan.Layout(chunks: chunks, segments: [], addresses: [[null, 0, 0], [null, 0]], file_size: 0)

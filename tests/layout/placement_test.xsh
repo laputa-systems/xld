@@ -17,7 +17,7 @@ pure section(name: Str, kind: Int, flags: Int, align: Int, size: Int) -> object.
 }
 
 pure holder(sections: List[object.Section]) -> object.Object {
-  object.Object(name: "t.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0, 1, 0)] + sections, symbols: [], first_global: 0, relocations: [[] for _ in range(sections.len() + 1)])
+  object.Object(name: "t.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0, 1, 0)] + sections,  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[] for _ in range(sections.len() + 1)]))
 }
 
 pure laid_out(unit: object.Object, settings: placement.Settings, machine: request.Machine = request.Amd64) -> Result[plan.Layout, failure.LinkError] {
@@ -93,12 +93,12 @@ test keep_text_section_prefix_keeps_hot_unknown_and_unlikely_separate {
 
 test linker_merged_sections_keep_their_names {
   let unit = object.Object(
-    name: "<linker>", machine: request.Amd64,
+    name: "<linker>",  machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0),
       section(".rodata.str1.1", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_MERGE + abi.SHF_STRINGS, 1, 4),
-    ],
-    symbols: [], first_global: 0, relocations: [[], []],
+    ], 
+    symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let layout = laid_out(unit, placement.Settings())?
   let names = [chunk.name for chunk in layout.chunks]
@@ -353,11 +353,11 @@ test section_start_thunks_a_far_arm64_branch_into_the_callers_chunk {
   let fn1 = section(".fn1", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, 4)
   let fn2 = section(".fn2", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, 4)
   let unit = object.Object(
-    name: "t.o", machine: request.Arm64,
-    sections: [section("", abi.SHT_NULL, 0, 1, 0), fn1, fn2, code],
-    symbols: [object.Symbol(name: "target", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1))],
-    first_global: 0,
-    relocations: [[], [], [object.Relocation(offset: 0, kind: 283, symbol: 0, addend: 0)], []],
+    name: "t.o",  machine: request.Arm64, 
+    sections: [section("", abi.SHT_NULL, 0, 1, 0), fn1, fn2, code], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "target", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1))]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [], [object.Relocation(offset: 0, kind: 283, symbol: 0, addend: 0)], []]), 
   )
   let resolution = symbols.resolve([unit])?
   let settings = placement.Settings(section_start: {".fn1": 268435456, ".fn2": 536870912})

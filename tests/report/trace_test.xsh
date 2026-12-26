@@ -38,23 +38,23 @@ pure fixture() -> plan.Resolution {
   let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
   let data = section(".data", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE)
   let a = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [
+    name: "a.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([
       symbol("", object.Undefined), symbol("local", object.Undefined), symbol("global_a", object.InSection(1)),
       symbol("shared_value", object.Undefined), symbol("add", object.Undefined), symbol("archive_fn", object.Undefined),
       symbol("weak_ref", object.Undefined, abi.STB_WEAK),
-    ],
-    first_global: 2, relocations: [[], []],
+    ]), 
+    first_global: 2,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let b = object.Object(
-    name: "dir/../b.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text, data],
-    symbols: [symbol("", object.Undefined), symbol("add", object.InSection(1)), symbol("shared_value", object.InSection(2)), symbol("weak_ref", object.InSection(1))],
-    first_global: 1, relocations: [[], [], []],
+    name: "dir/../b.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text, data], 
+    symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("add", object.InSection(1)), symbol("shared_value", object.InSection(2)), symbol("weak_ref", object.InSection(1))]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
   let c = object.Object(
-    name: "libx.a(c.o)", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [symbol("", object.Undefined), symbol("archive_fn", object.InSection(1))],
-    first_global: 1, relocations: [[], []],
+    name: "libx.a(c.o)",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("archive_fn", object.InSection(1))]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   plan.Resolution(
     objects: [a, b, c],
@@ -88,14 +88,14 @@ test trace_symbol_reports_definitions_references_and_keeps_in_walk_order {
 test trace_symbol_tolerates_a_duplicate_definition_and_keeps_the_first_strong_one {
   let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
   let first = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [symbol("", object.Undefined), symbol("weak", object.InSection(1), abi.STB_WEAK), symbol("strong", object.InSection(1))],
-    first_global: 1, relocations: [[], []],
+    name: "a.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("weak", object.InSection(1), abi.STB_WEAK), symbol("strong", object.InSection(1))]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let second = object.Object(
-    name: "b.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [symbol("", object.Undefined), symbol("weak", object.InSection(1)), symbol("strong", object.InSection(1))],
-    first_global: 1, relocations: [[], []],
+    name: "b.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("weak", object.InSection(1)), symbol("strong", object.InSection(1))]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let lines = report.symbol_lines([first, second], [true, true], ["weak", "strong"], [])
   assert lines == [
@@ -108,14 +108,14 @@ test trace_symbol_tolerates_a_duplicate_definition_and_keeps_the_first_strong_on
 
 test trace_symbol_reports_the_first_reference_to_an_unresolved_name {
   let a = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC)],
-    symbols: [symbol("", object.Undefined), symbol("local", object.Undefined), symbol("missing", object.Undefined), symbol("weak_missing", object.Undefined, abi.STB_WEAK)],
-    first_global: 2, relocations: [[], []],
+    name: "a.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC)], 
+    symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("local", object.Undefined), symbol("missing", object.Undefined), symbol("weak_missing", object.Undefined, abi.STB_WEAK)]), 
+    first_global: 2,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let b = object.Object(
-    name: "b.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC)],
-    symbols: [symbol("", object.Undefined), symbol("missing", object.Undefined), symbol("weak_missing", object.Undefined, abi.STB_WEAK)],
-    first_global: 1, relocations: [[], []],
+    name: "b.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC)], 
+    symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("missing", object.Undefined), symbol("weak_missing", object.Undefined, abi.STB_WEAK)]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let resolution = plan.Resolution(objects: [a, b], sites: {})
   assert report.unresolved_lines(resolution, ["missing", "weak_missing", "never_mentioned"]) == [
@@ -150,9 +150,9 @@ test trace_lists_shared_libraries_in_command_line_order {
 test trace_symbol_reports_shared_library_definitions_and_keeps {
   let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
   let a = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [symbol("", object.Undefined), symbol("baz", object.Undefined)],
-    first_global: 1, relocations: [[], []],
+    name: "a.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("baz", object.Undefined)]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let library = shared_input("dir/../c.so", 1, true, [shared_symbol("baz", false)])
   let lines = report.symbol_lines([a], [true], ["baz"], [], [library])

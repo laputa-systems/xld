@@ -14,7 +14,7 @@ export pure in_debug(name: Str) -> Bool {
 
 ## True when the symbol's section is in no output section, so it has neither an address nor an offset.
 export pure is_dead(resolution: plan.Resolution, layout: plan.Layout, site: plan.Site) -> Bool {
-  let place = resolution.objects[site.object].symbols[site.symbol].place
+  let place = object.symbol_place(resolution.objects[site.object].symbols, site.symbol)
   match place {
     object.InSection(index) => layout.addresses[site.object][index] == null and layout.positions[site.object][index] == null
     object.InObject(owner, index) => layout.addresses[owner][index] == null and layout.positions[owner][index] == null

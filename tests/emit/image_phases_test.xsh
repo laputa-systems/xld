@@ -13,18 +13,18 @@ pure section(name: Str, kind: Int, flags: Int, align: Int, data: Bytes) -> objec
 # Sections: 1 .text, 2 .data, 3 .debug_info (compressible), 4 .bss (NOBITS).
 pure fixture() -> plan.Resolution {
   let unit = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, b"\x90".repeat(16)?),
       section(".data", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 1, b"data".repeat(4)?),
       section(".debug_info", abi.SHT_PROGBITS, 0, 1, b"x".repeat(64)?),
       object.Section(name: ".bss", kind: abi.SHT_NOBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: 1, entry_size: 0, size: 16, link: 0, info: 0, data: b""),
-    ],
-    symbols: [object.Symbol(name: "", value: 0, size: 0, bind: 0, kind: 0, visibility: 0, place: object.Undefined)],
-    first_global: 1,
-    relocations: [[], [], [], [], []],
+    ], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "", value: 0, size: 0, bind: 0, kind: 0, visibility: 0, place: object.Undefined)]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], [], [], [], []]), 
   )
   plan.Resolution(objects: [unit], sites: {})
 }

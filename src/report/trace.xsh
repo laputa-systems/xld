@@ -75,8 +75,9 @@ pure roots_of(objects: List[object.Object], roots: List[Bool], rooted: List[Str]
   for index, unit in objects {
     var live = index < roots.len() and roots[index]
     if !live and unit.name != LINKER and !named.is_empty() {
-      for symbol in unit.symbols[unit.first_global..] {
-        if symbol.name in named and !(symbol.place is object.Undefined) {
+      let table = unit.symbols
+      for index in range(unit.first_global, object.symbol_count(table)) {
+        if table.names[index] in named and !object.symbol_undefined(table, index) {
           live = true
           break
         }
@@ -114,15 +115,15 @@ pure library_roots(libraries: List[inputs.DynamicInput], rooted: List[Str]) -> L
 pure sites_of(objects: List[object.Object]) -> Map[plan.Site] {
   var sites: Map[plan.Site] = {}
   for object_index, unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol.place is object.Undefined or symbol.place is object.Common { continue }
-      let key = symnames.symbol_key(symbol)
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if object.symbol_undefined(table, index) or object.symbol_common(table, index) { continue }
+      let key = symnames.symbol_key_at(table, index)
       match sites.get(key) {
         Ok(known) => {
-          if symbol.bind == abi.STB_WEAK { continue }
-          let earlier = objects[known.object].symbols[known.symbol]
-          if earlier.bind != abi.STB_WEAK { continue }
+          if object.symbol_bind(table, index) == abi.STB_WEAK { continue }
+          let earlier = objects[known.object].symbols
+          if object.symbol_bind(earlier, known.symbol) != abi.STB_WEAK { continue }
           sites[key] = plan.Site(object: object_index, symbol: index)
         }
         Err(_) => sites[key] = plan.Site(object: object_index, symbol: index)
@@ -207,32 +208,34 @@ export pure symbol_lines(objects: List[object.Object], roots: List[Bool], traced
         let unit = objects[at]
         if unit.name != LINKER {
           let file = paths.label(unit.name)
-          for index in range(unit.first_global, unit.symbols.len()) {
-            let symbol = unit.symbols[index]
-            let is_traced = symbol.name in wanted
+          let table = unit.symbols
+          for index in range(unit.first_global, object.symbol_count(table)) {
+            let name = table.names[index]
+            let is_traced = name in wanted
+            let undefined = object.symbol_undefined(table, index)
+            let common = object.symbol_common(table, index)
+            let bind_code = object.symbol_bind(table, index)
             if is_traced {
-              if !(symbol.place is object.Undefined) {
-                lines += [f"trace-symbol: {file}: definition of {symbol.name}"]
-              } else if symbol.bind == abi.STB_WEAK {
-                lines += [f"trace-symbol: {file}: weak reference to {symbol.name}"]
+              if !undefined {
+                lines += [f"trace-symbol: {file}: definition of {name}"]
+              } else if bind_code == abi.STB_WEAK {
+                lines += [f"trace-symbol: {file}: weak reference to {name}"]
               } else {
-                lines += [f"trace-symbol: {file}: reference to {symbol.name}"]
+                lines += [f"trace-symbol: {file}: reference to {name}"]
               }
             }
-            let undefined = symbol.place is object.Undefined
-            let common = symbol.place is object.Common
             if !undefined and !common { continue }
-            let key = symnames.symbol_key(symbol)
+            let key = symnames.symbol_key_at(table, index)
             let target = target_of(key, sites, definitions, count)
             if target == null { continue }
             let target_node = target ?? -1
             let dso_target = target_node >= count
-            let pulls = if undefined { symbol.bind != abi.STB_WEAK or dso_target } else { common }
+            let pulls = if undefined { bind_code != abi.STB_WEAK or dso_target } else { common }
             if !pulls or target_node >= total or target_node == at or reachable[target_node] { continue }
             reachable[target_node] = true
             found += [target_node]
             if is_traced {
-              lines += [f"trace-symbol: {file} keeps {node_label(objects, libraries, target_node)} for {symbol.name}"]
+              lines += [f"trace-symbol: {file} keeps {node_label(objects, libraries, target_node)} for {name}"]
             }
           }
         }
@@ -282,15 +285,16 @@ export pure unresolved_lines(resolution: plan.Resolution, traced: List[Str]) -> 
   for unit in resolution.objects {
     if unit.name == LINKER { continue }
     let file = paths.label(unit.name)
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if !(symbol.place is object.Undefined) { continue }
-      if symbol.name in resolution.sites or symbol.name in resolution.imports or symbol.name in reported or symbol.name not in wanted { continue }
-      reported[symbol.name] = true
-      if symbol.bind == abi.STB_WEAK {
-        lines += [f"trace-symbol: {file}: unresolved weak symbol {symbol.name}"]
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if !object.symbol_undefined(table, index) { continue }
+      let name = table.names[index]
+      if name in resolution.sites or name in resolution.imports or name in reported or name not in wanted { continue }
+      reported[name] = true
+      if object.symbol_bind(table, index) == abi.STB_WEAK {
+        lines += [f"trace-symbol: {file}: unresolved weak symbol {name}"]
       } else {
-        lines += [f"trace-symbol: {file}: unresolved symbol {symbol.name}"]
+        lines += [f"trace-symbol: {file}: unresolved symbol {name}"]
       }
     }
   }

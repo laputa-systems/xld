@@ -50,28 +50,31 @@ pure call_kind(machine: request.Machine, kind: Int) -> Bool {
 # The input section and offset a relocation names.
 pure destination(resolution: plan.Resolution, object_index: Int, symbol_index: Int, addend: Int) -> Dest? {
   let unit = resolution.objects[object_index]
-  if symbol_index < 0 or symbol_index >= unit.symbols.len() { return null }
-  let symbol = unit.symbols[symbol_index]
-  if symbol.kind == abi.STT_SECTION {
-    match symbol.place {
-      object.InSection(section) => return Dest(owner: object_index, section: section, offset: addend)
-      else => return null
-    }
+  let table = unit.symbols
+  if symbol_index < 0 or symbol_index >= object.symbol_count(table) { return null }
+  if object.symbol_kind(table, symbol_index) == abi.STT_SECTION {
+    let section = object.symbol_in_section(table, symbol_index)
+    if section != null { return Dest(owner: object_index, section: section ?? 0, offset: addend) }
+    return null
   }
   var owner = object_index
-  var found = symbol
+  var target_table = table
+  var target_index = symbol_index
   if symbol_index >= unit.first_global {
-    match resolution.sites.get(symbol.name) {
+    match resolution.sites.get(table.names[symbol_index]) {
       Ok(site) => {
         owner = site.object
-        found = resolution.objects[owner].symbols[site.symbol]
+        target_table = resolution.objects[owner].symbols
+        target_index = site.symbol
       }
       Err(_) => return null
     }
   }
-  match found.place {
-    object.InSection(section) => Dest(owner: owner, section: section, offset: found.value)
-    object.InObject(other, section) => Dest(owner: other, section: section, offset: found.value)
+  let value = target_table.values[target_index]
+  let section = object.symbol_in_section(target_table, target_index)
+  if section != null { return Dest(owner: owner, section: section ?? 0, offset: value) }
+  match object.symbol_place(target_table, target_index) {
+    object.InObject(other, section_index) => Dest(owner: other, section: section_index, offset: value)
     else => null
   }
 }
@@ -104,9 +107,13 @@ export pure rewrite(resolution: plan.Resolution, layout: plan.Layout, machine: r
   for object_index, unit in resolution.objects {
     for section_index, section in unit.sections {
       if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
-      for entry in unit.relocations[section_index] {
-        if call_kind(machine, entry.kind) { continue }
-        let dest = destination(resolution, object_index, entry.symbol, entry.addend)
+      let relocations = unit.relocations[section_index]
+      let entry_kinds = relocations.kinds
+      let entry_symbols = relocations.symbols
+      let entry_addends = relocations.addends
+      for entry_index in range(object.relocation_count(relocations)) {
+        if call_kind(machine, entry_kinds[entry_index]) { continue }
+        let dest = destination(resolution, object_index, entry_symbols[entry_index], entry_addends[entry_index])
         restore = add_restore(restore, resolution, dest, machine)
       }
     }
@@ -125,11 +132,12 @@ export pure rewrite(resolution: plan.Resolution, layout: plan.Layout, machine: r
   if exported {
     for object_index, unit in resolution.objects {
       if unit.name == "<linker>" { continue }
-      for index in range(unit.first_global, unit.symbols.len()) {
-        let symbol = unit.symbols[index]
-        let visible = symbol.visibility == 0 or symbol.visibility == VISIBILITY_PROTECTED
-        if !visible or symbol.kind != abi.STT_FUNC { continue }
-        if symbol.place is object.Undefined or symbol.place is object.Absolute { continue }
+      let table = unit.symbols
+      for index in range(unit.first_global, object.symbol_count(table)) {
+        let visibility = object.symbol_visibility(table, index)
+        let visible = visibility == 0 or visibility == VISIBILITY_PROTECTED
+        if !visible or object.symbol_kind(table, index) != abi.STT_FUNC { continue }
+        if object.symbol_undefined(table, index) or object.symbol_absolute(table, index) { continue }
         restore = add_restore(restore, resolution, destination(resolution, object_index, index, 0), machine)
       }
     }
@@ -141,15 +149,12 @@ export pure rewrite(resolution: plan.Resolution, layout: plan.Layout, machine: r
         if section.flags.word_and(abi.SHF_ALLOC) == 0 or section.flags.word_and(abi.SHF_EXECINSTR) == 0 { continue }
         let base = layout.addresses[object_index][section_index]
         if base == null { continue }
-        for symbol in unit.symbols {
-          if symbol.kind != abi.STT_FUNC { continue }
-          match symbol.place {
-            object.InSection(home) => {
-              if home == section_index and (base ?? 0) + symbol.value == thunk.target {
-                restore = add_restore(restore, resolution, Dest(owner: object_index, section: section_index, offset: symbol.value), machine)
-              }
-            }
-            else => ()
+        let symbol_table = unit.symbols
+        for symbol_index in range(object.symbol_count(symbol_table)) {
+          if object.symbol_kind(symbol_table, symbol_index) != abi.STT_FUNC { continue }
+          let home = object.symbol_in_section(symbol_table, symbol_index)
+          if home != null and (home ?? 0) == section_index and (base ?? 0) + symbol_table.values[symbol_index] == thunk.target {
+            restore = add_restore(restore, resolution, Dest(owner: object_index, section: section_index, offset: symbol_table.values[symbol_index]), machine)
           }
         }
       }
@@ -162,28 +167,27 @@ export pure rewrite(resolution: plan.Resolution, layout: plan.Layout, machine: r
   let nop = replacement(machine)
   for object_index, unit in resolution.objects {
     if unit.name == "<linker>" { continue }
-    for symbol_index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[symbol_index]
-      if symbol.kind != abi.STT_FUNC { continue }
-      match symbol.place {
-        object.InSection(section_index) => {
-          if section_index <= 0 or section_index >= unit.sections.len() { continue }
-          let section = unit.sections[section_index]
-          if section.flags.word_and(abi.SHF_ALLOC) == 0 or section.flags.word_and(abi.SHF_EXECINSTR) == 0 { continue }
-          if symbol.value < 0 or symbol.value + 4 > section.data.len() { continue }
-          if section.data.slice(symbol.value, length: 4) != pad { continue }
-          let dest = Dest(owner: object_index, section: section_index, offset: symbol.value)
-          if restore_key(dest) in restore { continue }
-          let base = section_offset(layout, object_index, section_index)
-          if base == null { continue }
-          let offset = (base ?? 0) + symbol.value
-          let key = f"{offset}"
-          if key in seen { continue }
-          seen[key] = true
-          patches += [Patch(offset: offset, bytes: nop)]
-        }
-        else => ()
-      }
+    let table = unit.symbols
+    for symbol_index in range(unit.first_global, object.symbol_count(table)) {
+      if object.symbol_kind(table, symbol_index) != abi.STT_FUNC { continue }
+      let found_section = object.symbol_in_section(table, symbol_index)
+      if found_section == null { continue }
+      let section_index = found_section ?? 0
+      if section_index <= 0 or section_index >= unit.sections.len() { continue }
+      let section = unit.sections[section_index]
+      if section.flags.word_and(abi.SHF_ALLOC) == 0 or section.flags.word_and(abi.SHF_EXECINSTR) == 0 { continue }
+      let value = table.values[symbol_index]
+      if value < 0 or value + 4 > section.data.len() { continue }
+      if section.data.slice(value, length: 4) != pad { continue }
+      let dest = Dest(owner: object_index, section: section_index, offset: value)
+      if restore_key(dest) in restore { continue }
+      let base = section_offset(layout, object_index, section_index)
+      if base == null { continue }
+      let offset = (base ?? 0) + value
+      let key = f"{offset}"
+      if key in seen { continue }
+      seen[key] = true
+      patches += [Patch(offset: offset, bytes: nop)]
     }
   }
   var sorted = patches |> sort-by .offset

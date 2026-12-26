@@ -24,24 +24,24 @@ export pure resolve(objects: List[object.Object], allow_multiple: Bool = false, 
   var sites: Map[plan.Site] = {}
   var duplicates: List[Str] = []
   for object_index, unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol.place is object.Undefined or symbol.place is object.Common { continue }
-      let name = symnames.symbol_key(symbol)
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if object.symbol_undefined(table, index) or object.symbol_common(table, index) { continue }
+      let name = symnames.symbol_key_at(table, index)
       let known = sites.get(name)
       if let Ok(site) = known {
-        let earlier = objects[site.object].symbols[site.symbol]
+        let earlier = objects[site.object].symbols
         # `foo` and `foo@@V` of one object name one place; the suffixed entry carries the version.
-        if site.object == object_index and earlier.place == symbol.place {
-          if earlier.suffix == "" and symbol.suffix != "" {
+        if site.object == object_index and object.symbol_same_place(earlier, site.symbol, table, index) {
+          if object.symbol_suffix(earlier, site.symbol) == "" and object.symbol_suffix(table, index) != "" {
             sites[name] = plan.Site(object: object_index, symbol: index)
           }
           continue
         }
-        if symbol.bind == abi.STB_WEAK { continue }
-        if earlier.bind != abi.STB_WEAK {
+        if object.symbol_bind(table, index) == abi.STB_WEAK { continue }
+        if object.symbol_bind(earlier, site.symbol) != abi.STB_WEAK {
           if !allow_multiple {
-            duplicates += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {spelled.shown(symbol.name, demangle_enabled, objects[site.object].is_rust)}"]
+            duplicates += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {spelled.shown(table.names[index], demangle_enabled, objects[site.object].is_rust)}"]
           }
           continue
         }
@@ -58,15 +58,15 @@ export pure duplicates(objects: List[object.Object], demangle_enabled: Bool = tr
   var sites: Map[plan.Site] = {}
   var lines: List[Str] = []
   for object_index, unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol.place is object.Undefined or symbol.place is object.Common or symbol.bind == abi.STB_WEAK { continue }
-      let name = symnames.symbol_key(symbol)
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if object.symbol_undefined(table, index) or object.symbol_common(table, index) or object.symbol_bind(table, index) == abi.STB_WEAK { continue }
+      let name = symnames.symbol_key_at(table, index)
       let known = sites.get(name)
       if let Ok(site) = known {
-        let earlier = objects[site.object].symbols[site.symbol]
-        if site.object == object_index and earlier.place == symbol.place { continue }
-        lines += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {spelled.shown(symbol.name, demangle_enabled, objects[site.object].is_rust)}"]
+        let earlier = objects[site.object].symbols
+        if site.object == object_index and object.symbol_same_place(earlier, site.symbol, table, index) { continue }
+        lines += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {spelled.shown(table.names[index], demangle_enabled, objects[site.object].is_rust)}"]
       } else {
         sites[name] = plan.Site(object: object_index, symbol: index)
       }
@@ -87,35 +87,35 @@ export pure common_warnings(objects: List[object.Object], demangle_enabled: Bool
   var ranks: Map[Int] = {}
   var sizes: Map[Int] = {}
   for object_index, unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol.place is object.Undefined { continue }
-      let common = symbol.place is object.Common
-      let name = symnames.symbol_key(symbol)
-      let rank = if common { 5 } else if symbol.bind == abi.STB_WEAK { 2 } else { 1 }
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if object.symbol_undefined(table, index) { continue }
+      let common = object.symbol_common(table, index)
+      let name = symnames.symbol_key_at(table, index)
+      let rank = if common { 5 } else if object.symbol_bind(table, index) == abi.STB_WEAK { 2 } else { 1 }
       if name not in owner {
         owner[name] = object_index
         ranks[name] = rank
-        sizes[name] = symbol.size
+        sizes[name] = object.symbol_size(table, index)
         continue
       }
       let old_rank = ranks.get(name) ?? 99
-      if rank < old_rank or (rank == old_rank and common and symbol.size > (sizes.get(name) ?? 0)) {
+      if rank < old_rank or (rank == old_rank and common and object.symbol_size(table, index) > (sizes.get(name) ?? 0)) {
         owner[name] = object_index
         ranks[name] = rank
-        sizes[name] = symbol.size
+        sizes[name] = object.symbol_size(table, index)
       }
     }
   }
   var lines: List[Str] = []
   for object_index, unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if !(symbol.place is object.Common) { continue }
-      let name = symnames.symbol_key(symbol)
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if !object.symbol_common(table, index) { continue }
+      let name = symnames.symbol_key_at(table, index)
       if (owner.get(name) ?? object_index) == object_index { continue }
       let source = owner.get(name) ?? object_index
-      lines += [f"{unit.name}: multiple common symbols: {spelled.shown(symbol.name, demangle_enabled, objects[source].is_rust)}"]
+      lines += [f"{unit.name}: multiple common symbols: {spelled.shown(table.names[index], demangle_enabled, objects[source].is_rust)}"]
     }
   }
   lines
@@ -134,17 +134,19 @@ pure kind_text(kind: Int) -> Str {
 export pure type_mismatches(objects: List[object.Object], foreign: List[ForeignFile], sites: Map[plan.Site], demangle_enabled: Bool = true) -> List[Str] {
   var lines: List[Str] = []
   for object_index, unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol.kind == STT_NOTYPE { continue }
-      let name = symnames.symbol_key(symbol)
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      let kind = object.symbol_kind(table, index)
+      if kind == STT_NOTYPE { continue }
+      let name = symnames.symbol_key_at(table, index)
       if let Ok(site) = sites.get(name) {
         if site.object == object_index { continue }
-        let owner = objects[site.object].symbols[site.symbol]
-        if owner.kind == STT_NOTYPE { continue }
-        if canonical_kind(owner.kind) != canonical_kind(symbol.kind) {
-          let shown = spelled.shown(symbol.name, demangle_enabled, objects[site.object].is_rust)
-          lines += [f"symbol type mismatch: {shown}\n>>> defined in {objects[site.object].name} as {kind_text(owner.kind)}\n>>> defined in {unit.name} as {kind_text(symbol.kind)}"]
+        let owner_table = objects[site.object].symbols
+        let owner_kind = object.symbol_kind(owner_table, site.symbol)
+        if owner_kind == STT_NOTYPE { continue }
+        if canonical_kind(owner_kind) != canonical_kind(kind) {
+          let shown = spelled.shown(table.names[index], demangle_enabled, objects[site.object].is_rust)
+          lines += [f"symbol type mismatch: {shown}\n>>> defined in {objects[site.object].name} as {kind_text(owner_kind)}\n>>> defined in {unit.name} as {kind_text(kind)}"]
         }
         continue
       }
@@ -153,9 +155,9 @@ export pure type_mismatches(objects: List[object.Object], foreign: List[ForeignF
         for other in file.symbols {
           if other.kind == STT_NOTYPE { continue }
           if other.name != name and symnames.key(other.name) != name { continue }
-          if canonical_kind(other.kind) != canonical_kind(symbol.kind) {
-            let shown = spelled.shown(symbol.name, demangle_enabled, unit.is_rust)
-            lines += [f"symbol type mismatch: {shown}\n>>> defined in {file.name} as {kind_text(other.kind)}\n>>> defined in {unit.name} as {kind_text(symbol.kind)}"]
+          if canonical_kind(other.kind) != canonical_kind(kind) {
+            let shown = spelled.shown(table.names[index], demangle_enabled, unit.is_rust)
+            lines += [f"symbol type mismatch: {shown}\n>>> defined in {file.name} as {kind_text(other.kind)}\n>>> defined in {unit.name} as {kind_text(kind)}"]
           }
           found = true
           break
@@ -169,11 +171,12 @@ export pure type_mismatches(objects: List[object.Object], foreign: List[ForeignF
       if symbol.kind == STT_NOTYPE { continue }
       let name = symnames.key(symbol.name)
       if let Ok(site) = sites.get(name) {
-        let owner = objects[site.object].symbols[site.symbol]
-        if owner.kind == STT_NOTYPE { continue }
-        if canonical_kind(owner.kind) != canonical_kind(symbol.kind) {
+        let owner_table = objects[site.object].symbols
+        let owner_kind = object.symbol_kind(owner_table, site.symbol)
+        if owner_kind == STT_NOTYPE { continue }
+        if canonical_kind(owner_kind) != canonical_kind(symbol.kind) {
           let shown = spelled.shown(symbol.name, demangle_enabled, objects[site.object].is_rust)
-          lines += [f"symbol type mismatch: {shown}\n>>> defined in {objects[site.object].name} as {kind_text(owner.kind)}\n>>> defined in {file.name} as {kind_text(symbol.kind)}"]
+          lines += [f"symbol type mismatch: {shown}\n>>> defined in {objects[site.object].name} as {kind_text(owner_kind)}\n>>> defined in {file.name} as {kind_text(symbol.kind)}"]
         }
       }
     }
@@ -199,29 +202,29 @@ export pure merge_visibility(objects: List[object.Object]) -> List[object.Object
   var ranks: Map[Int] = {}
   var merged: Map[Int] = {}
   for unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      let vis = canonical_visibility(symbol.visibility)
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      let vis = canonical_visibility(object.symbol_visibility(table, index))
       let rank = visibility_rank(vis)
-      if rank < (ranks.get(symbol.name) ?? 4) {
-        ranks[symbol.name] = rank
-        merged[symbol.name] = vis
+      let name = table.names[index]
+      if rank < (ranks.get(name) ?? 4) {
+        ranks[name] = rank
+        merged[name] = vis
       }
     }
   }
   var result: List[object.Object] = []
   for unit in objects {
-    var symbols = unit.symbols
-    var changed = false
-    for index in range(unit.first_global, symbols.len()) {
-      let symbol = symbols[index]
-      let vis = merged.get(symbol.name) ?? canonical_visibility(symbol.visibility)
-      if vis != symbol.visibility {
-        symbols[index] = {...symbol, visibility: vis}
-        changed = true
+    let table = unit.symbols
+    var edits: List[object.SymbolEdit] = []
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      let old = object.symbol_visibility(table, index)
+      let vis = merged.get(table.names[index]) ?? canonical_visibility(old)
+      if vis != old {
+        edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(table, index), visibility: vis})]
       }
     }
-    result += [if changed { {...unit, symbols: symbols} } else { unit }]
+    result += [if edits.is_empty() { unit } else { {...unit, symbols: object.update_symbols(table, edits)} }]
   }
   result
 }
@@ -230,11 +233,11 @@ export pure merge_visibility(objects: List[object.Object]) -> List[object.Object
 ## or a name a shared library supplies.
 export pure definition(resolution: plan.Resolution, object_index: Int, index: Int, demangle_enabled: Bool = true) -> Result[plan.Site?, failure.LinkError] {
   let unit = resolution.objects[object_index]
-  let symbol = unit.symbols[index]
+  let table = unit.symbols
   if index < unit.first_global { return Ok(plan.Site(object: object_index, symbol: index)) }
-  let name = symnames.symbol_key(symbol)
+  let name = symnames.symbol_key_at(table, index)
   if let Ok(site) = resolution.sites.get(name) { return Ok(site) }
-  if symbol.bind == abi.STB_WEAK or resolution.allow_undefined or name in resolution.imports { return Ok(null) }
+  if object.symbol_bind(table, index) == abi.STB_WEAK or resolution.allow_undefined or name in resolution.imports { return Ok(null) }
   let shown = spelled.shown(symnames.base(name), demangle_enabled, unit.is_rust)
   Err(failure.LinkError.Undefined(symbol: shown, input: unit.name, message: f"undefined symbol: {shown}: referenced by {unit.name}"))
 }

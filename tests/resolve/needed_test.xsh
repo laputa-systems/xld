@@ -25,7 +25,7 @@ pure input(path: Str, symbols: List[elfshared.Symbol], as_needed: Bool = true, o
 
 pure reference(name: Str, bind: Int = abi.STB_GLOBAL) -> object.Object {
   let symbol = object.Symbol(name: name, value: 0, size: 0, bind: bind, kind: 0, visibility: 0, place: object.Undefined)
-  object.Object(name: "a.o", machine: request.Amd64, sections: [], symbols: [symbol], first_global: 0, relocations: [])
+  object.Object(name: "a.o",  machine: request.Amd64,  sections: [],  symbols: object.columns_of_symbols([symbol]),  first_global: 0,  relocations: [])
 }
 
 pure kept_names(kept: List[inputs.DynamicInput]) -> List[Str] {

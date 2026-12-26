@@ -15,8 +15,8 @@ pure fixture() -> plan.Resolution {
   let symbol_x = object.Symbol(name: "$x", value: 0, size: 0, bind: abi.STB_LOCAL, kind: 0, visibility: 0, place: object.InSection(1))
   let main = object.Symbol(name: "main", value: 0, size: 16, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1))
   let unit = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0, 1, 0), text],
-    symbols: [symbol_x, main], first_global: 1, relocations: [[], []],
+    name: "a.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0, 1, 0), text], 
+    symbols: object.columns_of_symbols([symbol_x, main]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   plan.Resolution(objects: [unit], sites: {main: plan.Site(object: 0, symbol: 1)})
 }

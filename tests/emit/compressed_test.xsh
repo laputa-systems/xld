@@ -68,19 +68,19 @@ pure section(name: Str, kind: Int, flags: Int, align: Int, data: Bytes) -> objec
 
 pure one_object(debug: Bytes, tiny: Bytes, alloc_debug: Bytes) -> object.Object {
   object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, b"\x90".repeat(16)?),
       section(".debug_info", abi.SHT_PROGBITS, 0, 4, debug),
       section(".debug_tiny", abi.SHT_PROGBITS, 0, 1, tiny),
       section(".debug_alloc", abi.SHT_PROGBITS, abi.SHF_ALLOC, 1, alloc_debug),
-    ],
-    symbols: [object.Symbol(name: "", value: 0, size: 0, bind: 0, kind: 0, visibility: 0, place: object.Undefined)],
-    first_global: 1,
-    relocations: [[], [], [], [], []],
-    groups: [],
+    ], 
+    symbols: object.columns_of_symbols([object.Symbol(name: "", value: 0, size: 0, bind: 0, kind: 0, visibility: 0, place: object.Undefined)]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], [], [], [], []]), 
+    groups: [], 
   )
 }
 

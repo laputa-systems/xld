@@ -85,14 +85,15 @@ export pure external_names(objects: List[object.Object], libraries: List[inputs.
     }
   }
   for unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if !(symbol.place is object.Undefined) { continue }
-      if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
-      let weak = symbol.bind == abi.STB_WEAK
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if !object.symbol_undefined(table, index) { continue }
+      let visibility = object.symbol_visibility(table, index)
+      if visibility == STV_INTERNAL or visibility == STV_HIDDEN { continue }
+      let weak = object.symbol_bind(table, index) == abi.STB_WEAK
       if weak and !promote { continue }
       if kind != request.Shared and !weak { continue }
-      let key = symnames.symbol_key(symbol)
+      let key = symnames.symbol_key_at(table, index)
       if let marks = live {
         if key not in marks { continue }
       }
@@ -102,46 +103,66 @@ export pure external_names(objects: List[object.Object], libraries: List[inputs.
   names
 }
 
+pure is_function_kind(kind: Int) -> Bool {
+  kind == STT_FUNC or kind == STT_GNU_IFUNC
+}
+
 pure is_function(symbol: object.Symbol) -> Bool {
-  symbol.kind == STT_FUNC or symbol.kind == STT_GNU_IFUNC
+  is_function_kind(symbol.kind)
+}
+
+pure bindable_codes(bind_code: Int, visibility: Int) -> Bool {
+  let globally_visible = visibility == 0 or visibility == STV_PROTECTED
+  (bind_code == abi.STB_GLOBAL or bind_code == abi.STB_WEAK) and globally_visible
 }
 
 ## Whether a symbol's binding and visibility allow another module to bind it.
 export pure bindable(symbol: object.Symbol) -> Bool {
-  let globally_visible = symbol.visibility == 0 or symbol.visibility == STV_PROTECTED
-  (symbol.bind == abi.STB_GLOBAL or symbol.bind == abi.STB_WEAK) and globally_visible
+  bindable_codes(symbol.bind, symbol.visibility)
 }
 
-pure protected_by_bsymbolic(symbol: object.Symbol, wanted: request.Request) -> Bool {
+## Whether the columnar symbol's binding and visibility allow another module to bind it.
+export pure bindable_at(table: object.SymbolColumns, index: Int) -> Bool {
+  bindable_codes(object.symbol_bind(table, index), object.symbol_visibility(table, index))
+}
+
+pure protected_by_bsymbolic_codes(kind: Int, bind_code: Int, wanted: request.Request) -> Bool {
   match wanted.bsymbolic {
     request.BindNone => false
     request.BindAll => true
-    request.BindFunctions => is_function(symbol)
-    request.BindNonWeak => symbol.bind != abi.STB_WEAK
-    request.BindNonWeakFunctions => symbol.bind != abi.STB_WEAK and is_function(symbol)
+    request.BindFunctions => is_function_kind(kind)
+    request.BindNonWeak => bind_code != abi.STB_WEAK
+    request.BindNonWeakFunctions => bind_code != abi.STB_WEAK and is_function_kind(kind)
   }
 }
 
-# A protected definition, by visibility or -Bsymbolic, is exported but bound locally: a reference inside the defining
-# module keeps its own address, so the loader never interposes it.
-pure is_protected(symbol: object.Symbol, wanted: request.Request) -> Bool {
-  symbol.visibility == STV_PROTECTED or protected_by_bsymbolic(symbol, wanted)
+pure is_protected_codes(kind: Int, bind_code: Int, visibility: Int, wanted: request.Request) -> Bool {
+  visibility == STV_PROTECTED or protected_by_bsymbolic_codes(kind, bind_code, wanted)
 }
 
-## Whether a definition can be interposed by another module at run time.
-export pure preemptible(symbol: object.Symbol, wanted: request.Request, applied: versioning.Applied?, name: Str) -> Bool {
-  if !bindable(symbol) { return false }
+pure preemptible_codes(globally_bindable: Bool, kind: Int, bind_code: Int, visibility: Int, wanted: request.Request, applied: versioning.Applied?, name: Str) -> Bool {
+  if !globally_bindable { return false }
   var listed = false
   if let settings = applied {
     if settings.localized.get(name) ?? false { return false }
     listed = settings.listed.get(name) ?? false
     if let Ok(exported) = settings.exported.get(name) {
       if !exported { return false }
-      if is_protected(symbol, wanted) and !listed { return false }
+      if is_protected_codes(kind, bind_code, visibility, wanted) and !listed { return false }
       return true
     }
   }
-  !is_protected(symbol, wanted) or listed
+  !is_protected_codes(kind, bind_code, visibility, wanted) or listed
+}
+
+## Whether a definition can be interposed by another module at run time.
+export pure preemptible(symbol: object.Symbol, wanted: request.Request, applied: versioning.Applied?, name: Str) -> Bool {
+  preemptible_codes(bindable(symbol), symbol.kind, symbol.bind, symbol.visibility, wanted, applied, name)
+}
+
+## Whether a columnar definition can be interposed by another module at run time.
+export pure preemptible_at(table: object.SymbolColumns, index: Int, wanted: request.Request, applied: versioning.Applied?, name: Str) -> Bool {
+  preemptible_codes(bindable_at(table, index), object.symbol_kind(table, index), object.symbol_bind(table, index), object.symbol_visibility(table, index), wanted, applied, name)
 }
 
 ## Whether a defined symbol is visible to other modules in this output.
@@ -152,19 +173,28 @@ export pure exported_symbol(symbol: object.Symbol, kind: request.OutputKind, app
   kind == request.Shared
 }
 
+## Whether a columnar defined symbol is visible to other modules in this output.
+export pure exported_symbol_at(table: object.SymbolColumns, index: Int, kind: request.OutputKind, applied: versioning.Applied?, name: Str) -> Bool {
+  if !bindable_at(table, index) { return false }
+  if object.symbol_undefined(table, index) or object.symbol_common(table, index) or object.symbol_absolute(table, index) { return false }
+  if let settings = applied { return settings.exported.get(name) ?? false }
+  kind == request.Shared
+}
+
 ## One symbol exported in .dynsym: its name, the input or linker symbol it describes, and its version binding.
 export type Export = {name: Str, symbol: object.Symbol, binding: vtable.Binding? = null}
 
 pure exports_of(objects: List[object.Object], sites: Map[plan.Site], wanted: request.Request, applied: versioning.Applied?, kind: request.OutputKind) -> List[Export] {
   var result: List[Export] = []
   for object_index, unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if !bindable(symbol) { continue }
-      if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
-      if let Ok(site) = sites.get(symbol.name) {
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if !bindable_at(table, index) { continue }
+      if object.symbol_undefined(table, index) or object.symbol_common(table, index) or object.symbol_absolute(table, index) { continue }
+      let name = table.names[index]
+      if let Ok(site) = sites.get(name) {
         if site.object != object_index or site.symbol != index { continue }
-        if exported_symbol(symbol, kind, applied, symbol.name) { result += [Export(name: symbol.name, symbol: symbol)] }
+        if exported_symbol_at(table, index, kind, applied, name) { result += [Export(name: name, symbol: object.symbol_at(table, index))] }
       }
     }
   }
@@ -191,15 +221,20 @@ pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[o
   for unit in objects {
     for section_index, section in unit.sections {
       if section.kind == abi.SHT_NULL or section.size == 0 or section.flags.word_and(SHF_ALLOC) == 0 { continue }
-      for entry in unit.relocations[section_index] {
-        if !call_through_plt(machine, entry.kind) { continue }
-        if entry.symbol < unit.first_global { continue }
-        let name = unit.symbols[entry.symbol].name
+      let relocations = unit.relocations[section_index]
+      let entry_kinds = relocations.kinds
+      let entry_symbols = relocations.symbols
+      let symbol_table = unit.symbols
+      for entry_index in range(object.relocation_count(relocations)) {
+        if !call_through_plt(machine, entry_kinds[entry_index]) { continue }
+        let symbol_index = entry_symbols[entry_index]
+        if symbol_index < unit.first_global { continue }
+        let name = symbol_table.names[symbol_index]
         if name in extra { continue }
         var needed = false
         if let Ok(site) = sites.get(name) {
-          let target = objects[site.object].symbols[site.symbol]
-          needed = kind == request.Shared and target.visibility != STV_PROTECTED and preemptible(target, wanted, applied, name)
+          let target_table = objects[site.object].symbols
+          needed = kind == request.Shared and object.symbol_visibility(target_table, site.symbol) != STV_PROTECTED and preemptible_at(target_table, site.symbol, wanted, applied, name)
         } else if name in import_set {
           needed = true
         }
@@ -220,15 +255,21 @@ export pure textrel_warnings(objects: List[object.Object], machine: request.Mach
   let absolute = relocpie.absolute_64(machine)
   var lines: List[Str] = []
   for unit in objects {
+    let symbol_table = unit.symbols
     for section_index, section in unit.sections {
       if section.kind == abi.SHT_NULL or section.size == 0 or section.flags.word_and(SHF_ALLOC) == 0 { continue }
       if section.flags.word_and(abi.SHF_WRITE) != 0 or section.flags.word_and(abi.SHF_EXCLUDE) != 0 { continue }
-      for entry in unit.relocations[section_index] {
-        if entry.kind != absolute { continue }
-        let target = unit.symbols[entry.symbol]
-        if target.place is object.Absolute { continue }
-        let name = if target.name == "" { section.name } else { target.name }
-        lines += [f"{unit.name}:({section.name}+{entry.offset}): relocation against symbol `{name}' in read-only section"]
+      let relocations = unit.relocations[section_index]
+      let entry_kinds = relocations.kinds
+      let entry_symbols = relocations.symbols
+      let entry_offsets = relocations.offsets
+      for entry_index in range(object.relocation_count(relocations)) {
+        if entry_kinds[entry_index] != absolute { continue }
+        let symbol_index = entry_symbols[entry_index]
+        if object.symbol_absolute(symbol_table, symbol_index) { continue }
+        let symbol_name = symbol_table.names[symbol_index]
+        let name = if symbol_name == "" { section.name } else { symbol_name }
+        lines += [f"{unit.name}:({section.name}+{entry_offsets[entry_index]}): relocation against symbol `{name}' in read-only section"]
       }
     }
   }
@@ -244,19 +285,18 @@ type RelativeSpec = {place_owner: Int, place_section: Int, place_offset: Int, ta
 # One dynamic relocation that names a dynamic symbol.
 type NamedSpec = {place_owner: Int, place_section: Int, place_offset: Int, kind: Int, name: Str, addend: Int}
 
-pure local_target(symbol: object.Symbol) -> object.Symbol? {
-  match symbol.place {
-    object.Absolute => null
-    object.Undefined => null
-    object.Common => null
-    else => object.Symbol(name: "", value: symbol.value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: symbol.place)
-  }
+pure local_target(table: object.SymbolColumns, index: Int) -> object.Symbol? {
+  if object.symbol_absolute(table, index) or object.symbol_undefined(table, index) or object.symbol_common(table, index) { return null }
+  object.Symbol(name: "", value: table.values[index], size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.symbol_place(table, index))
 }
 
-pure input_local_target(unit_index: Int, symbol: object.Symbol) -> object.Symbol? {
-  match symbol.place {
-    object.InSection(section) => object.Symbol(name: "", value: symbol.value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(unit_index, section))
-    object.InObject(_, _) => object.Symbol(name: "", value: symbol.value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: symbol.place)
+pure input_local_target(unit_index: Int, table: object.SymbolColumns, index: Int) -> object.Symbol? {
+  let value = table.values[index]
+  if let section = object.symbol_in_section(table, index) {
+    return object.Symbol(name: "", value: value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(unit_index, section))
+  }
+  match object.symbol_place(table, index) {
+    object.InObject(_, _) => object.Symbol(name: "", value: value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.symbol_place(table, index))
     else => null
   }
 }
@@ -279,7 +319,7 @@ pure pcrel_reference(machine: request.Machine, kind: Int) -> Bool {
 # Whether a name resolves to a fixed absolute address in a position-independent output.
 pure absolute_reference(name: Str, target: object.Symbol, sites: Map[plan.Site], objects: List[object.Object], extra: Map[object.Symbol]) -> Bool {
   if target.place is object.Absolute { return true }
-  if let Ok(site) = sites.get(name) { return objects[site.object].symbols[site.symbol].place is object.Absolute }
+  if let Ok(site) = sites.get(name) { return object.symbol_absolute(objects[site.object].symbols, site.symbol) }
   if let Ok(known) = extra.get(name) { return known.place is object.Absolute }
   false
 }
@@ -363,7 +403,7 @@ pure import_key(target: versioning.ImportBinding) -> Str {
 export type CieImports = {keys: List[Str], plt_entries: List[Str], promoted: List[Str], exports: List[Export]}
 
 ## The imported functions that .eh_frame CIE records name, classified for the output kind.
-export pure cie_imports(sections: List[object.Section], symbols: List[object.Symbol], relocations: List[List[object.Relocation]], objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], libraries: List[inputs.DynamicInput], kind: request.OutputKind) -> Result[CieImports, failure.LinkError] {
+export pure cie_imports(sections: List[object.Section], symbols: object.SymbolColumns, relocations: List[object.RelocationColumns], objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], libraries: List[inputs.DynamicInput], kind: request.OutputKind) -> Result[CieImports, failure.LinkError] {
   var keys: List[Str] = []
   var plt_entries: List[Str] = []
   var promoted: List[Str] = []
@@ -373,18 +413,23 @@ export pure cie_imports(sections: List[object.Section], symbols: List[object.Sym
   for section_index, section in sections {
     if section.name != ehframe.SECTION_NAME or section.kind == abi.SHT_NULL { continue }
     let entries = relocations[section_index]
-    if entries.is_empty() { continue }
+    let entry_count = object.relocation_count(entries)
+    if entry_count == 0 { continue }
+    let entry_offsets = entries.offsets
+    let entry_symbols = entries.symbols
+    let symbol_count = object.symbol_count(symbols)
     let parsed = ehframe.frames("<linker>", section.data)?
     for frame in parsed {
       if !frame.is_cie { continue }
       let end = frame.offset + frame.size
-      for entry in entries {
-        if entry.offset < frame.offset or entry.offset >= end { continue }
-        if entry.symbol < 0 or entry.symbol >= symbols.len() { continue }
-        let symbol = symbols[entry.symbol]
-        if symbol.name.is_empty() or !(symbol.place is object.Undefined) { continue }
-        if symbol.name in sites or symbol.name in extra or symbol.name not in import_set { continue }
-        if symbol.name not in names { names += [symbol.name] }
+      for entry_index in range(entry_count) {
+        if entry_offsets[entry_index] < frame.offset or entry_offsets[entry_index] >= end { continue }
+        let symbol_index = entry_symbols[entry_index]
+        if symbol_index < 0 or symbol_index >= symbol_count { continue }
+        let symbol_name = symbols.names[symbol_index]
+        if symbol_name.is_empty() or !object.symbol_undefined(symbols, symbol_index) { continue }
+        if symbol_name in sites or symbol_name in extra or symbol_name not in import_set { continue }
+        if symbol_name not in names { names += [symbol_name] }
       }
     }
   }
@@ -414,10 +459,10 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
   var alias_of: Map[Str] = {}
   var seen_alias: Map[Bool] = {}
   for unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if !(symbol.place is object.Undefined) { continue }
-      let name = symbol.name
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if !object.symbol_undefined(table, index) { continue }
+      let name = table.names[index]
       if name in sites or name in extra or name not in import_set or name in seen_alias { continue }
       seen_alias[name] = true
       let target = versioning.resolve_import_indexed(import_index, name)
@@ -448,24 +493,30 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
       if section.kind == abi.SHT_NULL or section.size == 0 or section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
       if section.flags.word_and(abi.SHF_EXCLUDE) != 0 { continue }
       let read_only = section.flags.word_and(SHF_WRITE) == 0
-      for entry in unit.relocations[section_index] {
-        if entry.symbol < unit.first_global or entry.symbol >= unit.symbols.len() { continue }
-        let target_symbol = unit.symbols[entry.symbol]
-        let name = target_symbol.name
+      let symbol_table = unit.symbols
+      let symbol_count = object.symbol_count(symbol_table)
+      let relocations = unit.relocations[section_index]
+      let entry_symbols = relocations.symbols
+      let entry_kinds = relocations.kinds
+      for entry_index in range(object.relocation_count(relocations)) {
+        let symbol_index = entry_symbols[entry_index]
+        if symbol_index < unit.first_global or symbol_index >= symbol_count { continue }
+        let name = symbol_table.names[symbol_index]
         if name in sites or name in extra or name not in import_set or name in handled { continue }
-        if !(target_symbol.place is object.Undefined) { continue }
-        let meaning = got.reference(machine, entry.kind)
+        if !object.symbol_undefined(symbol_table, symbol_index) { continue }
+        let kind_code = entry_kinds[entry_index]
+        let meaning = got.reference(machine, kind_code)
         if !(meaning is relocation.Address) and !(meaning is relocation.GotOffset) { continue }
         let triggered = if wanted.output_kind == request.Pie {
-          pcrel_reference(machine, entry.kind) or meaning is relocation.GotOffset
+          pcrel_reference(machine, kind_code) or meaning is relocation.GotOffset
         } else {
-          pcrel_reference(machine, entry.kind) or meaning is relocation.GotOffset or relocpie.narrow_absolute(machine, entry.kind) != null or (entry.kind == absolute and read_only)
+          pcrel_reference(machine, kind_code) or meaning is relocation.GotOffset or relocpie.narrow_absolute(machine, kind_code) != null or (kind_code == absolute and read_only)
         }
         if !triggered { continue }
         let resolved = versioning.resolve_import_indexed(import_index, name)
         if resolved.library == null {
-          let needs_copy = pcrel_reference(machine, entry.kind) or meaning is relocation.GotOffset or relocpie.narrow_absolute(machine, entry.kind) != null
-          if target_symbol.bind == abi.STB_WEAK and !function_kind(target_symbol.kind) and needs_copy and !linker_defined(name) {
+          let needs_copy = pcrel_reference(machine, kind_code) or meaning is relocation.GotOffset or relocpie.narrow_absolute(machine, kind_code) != null
+          if object.symbol_bind(symbol_table, symbol_index) == abi.STB_WEAK and !function_kind(object.symbol_kind(symbol_table, symbol_index)) and needs_copy and !linker_defined(name) {
             return Err(failure.LinkError.Usage(message: f"{unit.name}: cannot create a copy relocation for {name}; recompile with -fPIE or -fPIC"))
           }
           continue
@@ -538,8 +589,8 @@ enum TargetDecision { Relative, Named, Absent }
 
 pure decide(name: Str, kind: request.OutputKind, sites: Map[plan.Site], objects: List[object.Object], import_set: Map[Bool], wanted: request.Request, applied: versioning.Applied?, extra: Map[object.Symbol]) -> TargetDecision {
   if let Ok(site) = sites.get(name) {
-    let symbol = objects[site.object].symbols[site.symbol]
-    if kind == request.Shared and preemptible(symbol, wanted, applied, name) { return Named }
+    let table = objects[site.object].symbols
+    if kind == request.Shared and preemptible_at(table, site.symbol, wanted, applied, name) { return Named }
     return Relative
   }
   if let Ok(symbol) = extra.get(name) {
@@ -569,7 +620,7 @@ pure plt_variant_pcs(machine: request.Machine, names: List[Str], sites: Map[plan
   if !(machine is request.Arm64) { return false }
   for name in names {
     if let Ok(site) = sites.get(name) {
-      if objects[site.object].symbols[site.symbol].variant_pcs { return true }
+      if object.symbol_variant_pcs(objects[site.object].symbols, site.symbol) { return true }
     } else if let Ok(symbol) = extra.get(name) {
       if symbol.variant_pcs { return true }
     } else if versioning.resolve_import_indexed(import_index, name).variant_pcs {
@@ -768,26 +819,34 @@ pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.
   if got_index < 0 { return scan }
   var result = scan
   let absolute = relocpie.absolute_64(machine)
-  for entry in base.relocations[got_index] {
-    if entry.kind != absolute { continue }
-    let target = base.symbols[entry.symbol]
-    if entry.symbol < base.first_global {
-      let local = local_target(target)
+  let fills = base.relocations[got_index]
+  let entry_kinds = fills.kinds
+  let entry_offsets = fills.offsets
+  let entry_symbols = fills.symbols
+  let entry_addends = fills.addends
+  let symbol_table = base.symbols
+  for entry_index in range(object.relocation_count(fills)) {
+    if entry_kinds[entry_index] != absolute { continue }
+    let symbol_index = entry_symbols[entry_index]
+    let offset = entry_offsets[entry_index]
+    let addend = entry_addends[entry_index]
+    if symbol_index < base.first_global {
+      let local = local_target(symbol_table, symbol_index)
       if local != null and relative_output(kind) {
-        result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: entry.offset, target: local ?? target, addend: entry.addend)]
+        result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, target: local ?? object.symbol_at(symbol_table, symbol_index), addend: addend)]
       }
       continue
     }
-    let name = target.name
+    let name = symbol_table.names[symbol_index]
     if kind == request.Exec and name in promoted { continue }
     match decide(name, kind, sites, objects, import_set, wanted, applied, extra) {
       Relative => {
         if relative_output(kind) {
-          result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
+          result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, target: global_reference(name), addend: addend)]
         }
       }
       Named => {
-        result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: entry.offset, kind: relocpie.glob_dat(machine), name: name, addend: 0)]
+        result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.glob_dat(machine), name: name, addend: 0)]
         result.imports = add_unique(result.imports, name)
       }
       Absent => ()
@@ -796,11 +855,12 @@ pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.
   result
 }
 
-pure is_absolute(sites: Map[plan.Site], objects: List[object.Object], extra: Map[object.Symbol], symbol: object.Symbol) -> Bool {
-  if symbol.place is object.Absolute { return true }
-  if symbol.place is object.Undefined {
-    if let Ok(site) = sites.get(symbol.name) { return objects[site.object].symbols[site.symbol].place is object.Absolute }
-    if let Ok(defined) = extra.get(symbol.name) { return defined.place is object.Absolute }
+pure is_absolute_at(sites: Map[plan.Site], objects: List[object.Object], extra: Map[object.Symbol], table: object.SymbolColumns, index: Int) -> Bool {
+  if object.symbol_absolute(table, index) { return true }
+  if object.symbol_undefined(table, index) {
+    let name = table.names[index]
+    if let Ok(site) = sites.get(name) { return object.symbol_absolute(objects[site.object].symbols, site.symbol) }
+    if let Ok(defined) = extra.get(name) { return defined.place is object.Absolute }
   }
   false
 }
@@ -812,25 +872,32 @@ pure hex(number: Int) -> Str {
   hex(number / 16) + HEX_DIGITS[number % 16]
 }
 
-pure textrel_error(unit: object.Object, section: object.Section, entry: object.Relocation, name: Str) -> failure.LinkError {
-  failure.LinkError.Report(lines: [f"{unit.name}:({section.name}+{entry.offset}): relocation at offset 0x{hex(entry.offset)} against symbol `{name}' can not be used; recompile with -fPIC"])
+pure textrel_error(unit: object.Object, section: object.Section, offset: Int, name: Str) -> failure.LinkError {
+  failure.LinkError.Report(lines: [f"{unit.name}:({section.name}+{offset}): relocation at offset 0x{hex(offset)} against symbol `{name}' can not be used; recompile with -fPIC"])
 }
 
 pure linker_defined(name: Str) -> Bool {
   name == "_DYNAMIC" or name == "_GLOBAL_OFFSET_TABLE_" or name == "_PROCEDURE_LINKAGE_TABLE_"
 }
 
-pure defined_symbol(name: Str, target: object.Symbol, sites: Map[plan.Site], objects: List[object.Object], extra: Map[object.Symbol]) -> object.Symbol? {
-  match sites.get(name) {
-    Ok(site) => return objects[site.object].symbols[site.symbol]
-    Err(_) => ()
-  }
-  match extra.get(name) {
-    Ok(symbol) => return symbol
-    Err(_) => ()
-  }
-  if !(target.place is object.Undefined) and !(target.place is object.Common) { return target }
-  null
+pure absolute_pcrel_issue(unit: object.Object, section: object.Section, offset: Int, machine: request.Machine, kind_code: Int, name: Str) -> ScanIssue {
+  let kind_label = relocpie.pcrel_name(machine, kind_code) ?? "PC-relative"
+  ScanIssue(
+    input: unit.name,
+    section: section.name,
+    offset: offset,
+    message: f"{unit.name}:({section.name}): {kind_label} relocation at offset {placement.hex(offset)} against absolute symbol `{symnames.base(name)}' can not be used when making a position-independent output; recompile with -fPIC",
+  )
+}
+
+pure preemptible_pcrel_issue(unit: object.Object, section: object.Section, offset: Int, machine: request.Machine, kind_code: Int, name: Str) -> ScanIssue {
+  let kind_label = relocpie.pcrel_name(machine, kind_code) ?? "PC-relative"
+  ScanIssue(
+    input: unit.name,
+    section: section.name,
+    offset: offset,
+    message: f"{unit.name}:({section.name}): {kind_label} relocation at offset {placement.hex(offset)} against preemptible symbol `{name}' can not be used; recompile with -fPIC, or make the symbol non-preemptible with -fvisibility=hidden or -Bsymbolic",
+  )
 }
 
 pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inputs.DynamicInput], object_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], import_set: Map[Bool], promoted: Map[Bool], extra: Map[object.Symbol], slots: Map[Int], got_index: Int, objects_len: Int, wanted: request.Request, applied: versioning.Applied?) -> Result[Scan, failure.LinkError] {
@@ -838,27 +905,45 @@ pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inpu
   let absolute = relocpie.absolute_64(machine)
   var result = scan
   var seen_fixed: Map[Bool] = {}
+  let symbol_table = unit.symbols
+  let symbol_count = object.symbol_count(symbol_table)
   for section_index, section in unit.sections {
     if section.kind == abi.SHT_NULL or section.size == 0 or section.flags.word_and(SHF_ALLOC) == 0 { continue }
     if section.flags.word_and(abi.SHF_EXCLUDE) != 0 { continue }
-    for entry in unit.relocations[section_index] {
-      if (kind == request.Pie or kind == request.Shared) and pcrel_reference(machine, entry.kind) and entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
-        let target = unit.symbols[entry.symbol]
-        let name = target.name
-        let kind_name = relocpie.pcrel_name(machine, entry.kind) ?? "PC-relative"
-        let at = placement.hex(entry.offset)
-        let def = defined_symbol(name, target, sites, objects, extra)
-        if def != null {
-          let chosen = def ?? target
+    let relocations = unit.relocations[section_index]
+    let entry_kinds = relocations.kinds
+    let entry_offsets = relocations.offsets
+    let entry_symbols = relocations.symbols
+    let entry_addends = relocations.addends
+    for entry_index in range(object.relocation_count(relocations)) {
+      let kind_code = entry_kinds[entry_index]
+      let offset = entry_offsets[entry_index]
+      let symbol_index = entry_symbols[entry_index]
+      let addend = entry_addends[entry_index]
+      if (kind == request.Pie or kind == request.Shared) and pcrel_reference(machine, kind_code) and symbol_index >= unit.first_global and symbol_index < symbol_count {
+        let name = symbol_table.names[symbol_index]
+        if let Ok(site) = sites.get(name) {
+          let chosen_table = objects[site.object].symbols
+          if object.symbol_absolute(chosen_table, site.symbol) {
+            result.issues += [absolute_pcrel_issue(unit, section, offset, machine, kind_code, name)]
+          } else if kind == request.Shared and preemptible_at(chosen_table, site.symbol, wanted, applied, name) and !function_kind(object.symbol_kind(chosen_table, site.symbol)) {
+            result.issues += [preemptible_pcrel_issue(unit, section, offset, machine, kind_code, name)]
+          }
+        } else if let Ok(chosen) = extra.get(name) {
           if chosen.place is object.Absolute {
-            let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {at} against absolute symbol `{symnames.base(name)}' can not be used when making a position-independent output; recompile with -fPIC"
-            result.issues += [ScanIssue(input: unit.name, section: section.name, offset: entry.offset, message: message)]
+            result.issues += [absolute_pcrel_issue(unit, section, offset, machine, kind_code, name)]
           } else if kind == request.Shared and preemptible(chosen, wanted, applied, name) and !function_kind(chosen.kind) {
-            let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {at} against preemptible symbol `{name}' can not be used; recompile with -fPIC, or make the symbol non-preemptible with -fvisibility=hidden or -Bsymbolic"
-            result.issues += [ScanIssue(input: unit.name, section: section.name, offset: entry.offset, message: message)]
+            result.issues += [preemptible_pcrel_issue(unit, section, offset, machine, kind_code, name)]
+          }
+        } else if !object.symbol_undefined(symbol_table, symbol_index) and !object.symbol_common(symbol_table, symbol_index) {
+          if object.symbol_absolute(symbol_table, symbol_index) {
+            result.issues += [absolute_pcrel_issue(unit, section, offset, machine, kind_code, name)]
+          } else if kind == request.Shared and preemptible_at(symbol_table, symbol_index, wanted, applied, name) and !function_kind(object.symbol_kind(symbol_table, symbol_index)) {
+            result.issues += [preemptible_pcrel_issue(unit, section, offset, machine, kind_code, name)]
           }
         } else if !linker_defined(name) {
-          let visible = target.visibility != STV_HIDDEN and target.visibility != STV_INTERNAL
+          let visibility = object.symbol_visibility(symbol_table, symbol_index)
+          let visible = visibility != STV_HIDDEN and visibility != STV_INTERNAL
           var has_import = false
           var imported_kind = 0
           if visible {
@@ -870,34 +955,33 @@ pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inpu
           }
           if has_import {
             if kind == request.Shared and !function_kind(imported_kind) {
-              let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {at} against symbol `{name}' can not be used; recompile with -fPIC"
-              result.issues += [ScanIssue(input: unit.name, section: section.name, offset: entry.offset, message: message)]
+              let message = f"{unit.name}:({section.name}): {relocpie.pcrel_name(machine, kind_code) ?? "PC-relative"} relocation at offset {placement.hex(offset)} against symbol `{name}' can not be used; recompile with -fPIC"
+              result.issues += [ScanIssue(input: unit.name, section: section.name, offset: offset, message: message)]
             }
-          } else if target.bind == abi.STB_WEAK {
-            let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {at} against undefined symbol `{name}' can not be used when making a position-independent output; recompile with -fPIC"
-            result.issues += [ScanIssue(input: unit.name, section: section.name, offset: entry.offset, message: message)]
+          } else if object.symbol_bind(symbol_table, symbol_index) == abi.STB_WEAK {
+            let message = f"{unit.name}:({section.name}): {relocpie.pcrel_name(machine, kind_code) ?? "PC-relative"} relocation at offset {placement.hex(offset)} against undefined symbol `{name}' can not be used when making a position-independent output; recompile with -fPIC"
+            result.issues += [ScanIssue(input: unit.name, section: section.name, offset: offset, message: message)]
           }
         }
       }
-      let meaning = got.reference(machine, entry.kind)
-      let narrow = relocpie.narrow_absolute(machine, entry.kind)
+      let meaning = got.reference(machine, kind_code)
+      let narrow = relocpie.narrow_absolute(machine, kind_code)
       if narrow != null and relative_output(kind) {
-        let target = unit.symbols[entry.symbol]
-        if !is_absolute(sites, objects, extra, target) {
-          let label = if target.name == "" { "a local symbol" } else { target.name }
-          return Err(failure.LinkError.Usage(message: f"{unit.name}:({section.name}): {narrow} relocation at offset {placement.hex(entry.offset)} against symbol `{label}' can not be used; recompile with -fPIC"))
+        if !is_absolute_at(sites, objects, extra, symbol_table, symbol_index) {
+          let symbol_name = symbol_table.names[symbol_index]
+          let label = if symbol_name == "" { "a local symbol" } else { symbol_name }
+          return Err(failure.LinkError.Usage(message: f"{unit.name}:({section.name}): {narrow} relocation at offset {placement.hex(offset)} against symbol `{label}' can not be used; recompile with -fPIC"))
         }
       }
-      if entry.kind == absolute {
+      if kind_code == absolute {
         let writable = section.flags.word_and(SHF_WRITE) != 0
-        let target = unit.symbols[entry.symbol]
-        if target.place is object.Absolute { continue }
+        if object.symbol_absolute(symbol_table, symbol_index) { continue }
         var textrel = false
-        var name = target.name
-        if entry.symbol < unit.first_global {
-          let local = input_local_target(object_index, target)
+        var name = symbol_table.names[symbol_index]
+        if symbol_index < unit.first_global {
+          let local = input_local_target(object_index, symbol_table, symbol_index)
           if local != null and relative_output(kind) {
-            result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: local ?? target, addend: entry.addend)]
+            result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: offset, target: local ?? object.symbol_at(symbol_table, symbol_index), addend: addend)]
             textrel = !writable
             if name == "" { name = section.name }
           }
@@ -905,7 +989,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inpu
           match decide(name, kind, sites, objects, import_set, wanted, applied, extra) {
             Relative => {
               if relative_output(kind) {
-                result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
+                result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: offset, target: global_reference(name), addend: addend)]
                 textrel = !writable
               }
             }
@@ -913,7 +997,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inpu
               if kind == request.Exec and name in promoted {
                 ()
               } else {
-                result.named += [NamedSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, kind: absolute, name: name, addend: entry.addend)]
+                result.named += [NamedSpec(place_owner: object_index, place_section: section_index, place_offset: offset, kind: absolute, name: name, addend: addend)]
                 result.imports = add_unique(result.imports, name)
                 textrel = !writable
               }
@@ -923,62 +1007,62 @@ pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inpu
         }
         if textrel {
           result.textrel = true
-          if wanted.z_text { return Err(textrel_error(unit, section, entry, name)) }
+          if wanted.z_text { return Err(textrel_error(unit, section, offset, name)) }
         }
         continue
       }
-      if relative_output(kind) and meaning is relocation.Address and entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
-        let target = unit.symbols[entry.symbol]
-        let width = field_width(machine, entry.kind)
+      if relative_output(kind) and meaning is relocation.Address and symbol_index >= unit.first_global and symbol_index < symbol_count {
+        let name = symbol_table.names[symbol_index]
+        let width = field_width(machine, kind_code)
         let marker_only = width != null and width == 0
         var extra_defined = false
-        if let Ok(known) = extra.get(target.name) {
+        if let Ok(known) = extra.get(name) {
           if !(known.place is object.Undefined) { extra_defined = true }
         }
-        let locally_defined = target.name in sites or target.name in promoted or extra_defined
-        if !marker_only and !is_absolute(sites, objects, extra, target) and !locally_defined and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) and target.name in import_set {
+        let locally_defined = name in sites or name in promoted or extra_defined
+        if !marker_only and !is_absolute_at(sites, objects, extra, symbol_table, symbol_index) and !locally_defined and object.symbol_bind(symbol_table, symbol_index) != abi.STB_WEAK and !call_through_plt(machine, kind_code) and name in import_set {
           if kind == request.Shared {
-            let kind_name = relocpie.pcrel_name(machine, entry.kind) ?? "PC-relative"
-            let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {placement.hex(entry.offset)} against preemptible symbol `{target.name}' can not be used; recompile with -fPIC, or make the symbol non-preemptible with -fvisibility=hidden or -Bsymbolic"
-            return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: message))
+            let kind_label = relocpie.pcrel_name(machine, kind_code) ?? "PC-relative"
+            let message = f"{unit.name}:({section.name}): {kind_label} relocation at offset {placement.hex(offset)} against preemptible symbol `{name}' can not be used; recompile with -fPIC, or make the symbol non-preemptible with -fvisibility=hidden or -Bsymbolic"
+            return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: offset, message: message))
           }
-          return Err(failure.unsupported(f"{unit.name}:({section.name}): relocation type {entry.kind} against undefined symbol {target.name} needs a copy relocation or -fPIC"))
+          return Err(failure.unsupported(f"{unit.name}:({section.name}): relocation type {kind_code} against undefined symbol {name} needs a copy relocation or -fPIC"))
         }
       }
       if meaning is relocation.TpSlot {
         if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
-        let key = got.tp_key(unit, object_index, entry.symbol)
+        let key = got.tp_key(unit, object_index, symbol_index)
         let first = slots.get(key) ?? -1
         if first < 0 { return Err(failure.malformed(unit.name, "thread-local relocation without a slot")) }
         let slot_key = f"t:{first}"
         if slot_key not in seen_fixed {
           seen_fixed[slot_key] = true
-          let offset = first * WORD_SIZE
-          let symbol = unit.symbols[entry.symbol]
+          let slot_offset = first * WORD_SIZE
           let tpoff = relocpie.tpoff(machine)
-          if entry.symbol < unit.first_global {
+          let symbol_name = symbol_table.names[symbol_index]
+          if symbol_index < unit.first_global {
             if kind == request.Shared {
-              let local = input_local_target(object_index, symbol)
+              let local = input_local_target(object_index, symbol_table, symbol_index)
               if local != null {
-                result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, addend: 0, target: local)]
+                result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: tpoff, addend: 0, target: local)]
               }
             }
           } else {
-            match decide(symbol.name, kind, sites, objects, import_set, wanted, applied, extra) {
+            match decide(symbol_name, kind, sites, objects, import_set, wanted, applied, extra) {
               Named => {
-                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, name: symbol.name, addend: 0)]
-                result.imports = add_unique(result.imports, symbol.name)
+                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: tpoff, name: symbol_name, addend: 0)]
+                result.imports = add_unique(result.imports, symbol_name)
               }
               Relative => {
                 if kind == request.Shared {
-                  if symbol.place is object.Absolute {
-                    result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, addend: symbol.value, target: null)]
-                  } else if symbol.name in sites {
-                    result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, addend: 0, target: global_reference(symbol.name))]
+                  if object.symbol_absolute(symbol_table, symbol_index) {
+                    result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: tpoff, addend: symbol_table.values[symbol_index], target: null)]
+                  } else if symbol_name in sites {
+                    result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: tpoff, addend: 0, target: global_reference(symbol_name))]
                   } else {
-                    let local = input_local_target(object_index, symbol)
+                    let local = input_local_target(object_index, symbol_table, symbol_index)
                     if local != null {
-                      result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: tpoff, addend: 0, target: local)]
+                      result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: tpoff, addend: 0, target: local)]
                     }
                   }
                 }
@@ -990,20 +1074,20 @@ pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inpu
       }
       if meaning is relocation.Descriptor {
         if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
-        let key = got.descriptor_key(unit, object_index, entry.symbol)
+        let key = got.descriptor_key(unit, object_index, symbol_index)
         let first = slots.get(key) ?? -1
         if first < 0 { return Err(failure.malformed(unit.name, "thread-local relocation without a slot")) }
         let slot_key = f"d:{first}"
         if slot_key not in seen_fixed {
           seen_fixed[slot_key] = true
-          let offset = first * WORD_SIZE
-          let symbol = unit.symbols[entry.symbol]
+          let slot_offset = first * WORD_SIZE
+          let symbol_name = symbol_table.names[symbol_index]
           var named = false
-          if entry.symbol >= unit.first_global {
-            match decide(symbol.name, kind, sites, objects, import_set, wanted, applied, extra) {
+          if symbol_index >= unit.first_global {
+            match decide(symbol_name, kind, sites, objects, import_set, wanted, applied, extra) {
               Named => {
-                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.tlsdesc(machine), name: symbol.name, addend: 0)]
-                result.imports = add_unique(result.imports, symbol.name)
+                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: relocpie.tlsdesc(machine), name: symbol_name, addend: 0)]
+                result.imports = add_unique(result.imports, symbol_name)
                 named = true
               }
               else => ()
@@ -1011,55 +1095,55 @@ pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inpu
           }
           if !named {
             var target: object.Symbol? = null
-            if entry.symbol < unit.first_global {
-              target = input_local_target(object_index, symbol)
-            } else if symbol.name in sites or symbol.name in extra {
-              target = global_reference(symbol.name)
-            } else if symbol.place is object.Absolute {
+            if symbol_index < unit.first_global {
+              target = input_local_target(object_index, symbol_table, symbol_index)
+            } else if symbol_name in sites or symbol_name in extra {
+              target = global_reference(symbol_name)
+            } else if object.symbol_absolute(symbol_table, symbol_index) {
               target = null
             }
-            let constant = if target == null and entry.symbol < unit.first_global { symbol.value + entry.addend } else if target == null { entry.addend } else { 0 }
-            result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.tlsdesc(machine), addend: constant, target: target)]
+            let constant = if target == null and symbol_index < unit.first_global { symbol_table.values[symbol_index] + addend } else if target == null { addend } else { 0 }
+            result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: relocpie.tlsdesc(machine), addend: constant, target: target)]
           }
         }
       }
       if meaning is relocation.ModuleSlot {
         if got.relaxes_tlsld(machine, kind, wanted.relax) { continue }
         if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
-        let key = got.module_key(unit, object_index, entry.symbol)
+        let key = got.module_key(unit, object_index, symbol_index)
         let first = slots.get(key) ?? -1
         if first < 0 { return Err(failure.malformed(unit.name, "thread-local relocation without a slot")) }
         let slot_key = f"m:{first}"
         if slot_key not in seen_fixed {
           seen_fixed[slot_key] = true
-          let offset = first * WORD_SIZE
-          result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.dtpmod(machine), addend: 0)]
+          let slot_offset = first * WORD_SIZE
+          result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: relocpie.dtpmod(machine), addend: 0)]
         }
       }
       if meaning is relocation.TlsGd {
         if got_index < 0 { return Err(failure.malformed("<linker>", "thread-local relocation without a global offset table")) }
-        let key = got.tlsgd_key(unit, object_index, entry.symbol)
+        let key = got.tlsgd_key(unit, object_index, symbol_index)
         let first = slots.get(key) ?? -1
         if first < 0 { return Err(failure.malformed(unit.name, "thread-local relocation without a slot")) }
         let slot_key = f"gd:{first}"
         if slot_key not in seen_fixed {
           seen_fixed[slot_key] = true
-          let offset = first * WORD_SIZE
-          let symbol = unit.symbols[entry.symbol]
+          let slot_offset = first * WORD_SIZE
+          let symbol_name = symbol_table.names[symbol_index]
           var named = false
-          if entry.symbol >= unit.first_global {
-            match decide(symbol.name, kind, sites, objects, import_set, wanted, applied, extra) {
+          if symbol_index >= unit.first_global {
+            match decide(symbol_name, kind, sites, objects, import_set, wanted, applied, extra) {
               Named => {
-                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.dtpmod(machine), name: symbol.name, addend: 0)]
-                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset + WORD_SIZE, kind: relocpie.tls_offset(machine), name: symbol.name, addend: 0)]
-                result.imports = add_unique(result.imports, symbol.name)
+                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: relocpie.dtpmod(machine), name: symbol_name, addend: 0)]
+                result.named += [NamedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset + WORD_SIZE, kind: relocpie.tls_offset(machine), name: symbol_name, addend: 0)]
+                result.imports = add_unique(result.imports, symbol_name)
                 named = true
               }
               else => ()
             }
           }
           if !named {
-            result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, kind: relocpie.dtpmod(machine), addend: 0, target: null)]
+            result.fixed += [FixedSpec(place_owner: objects_len, place_section: got_index, place_offset: slot_offset, kind: relocpie.dtpmod(machine), addend: 0, target: null)]
           }
         }
       }
@@ -1140,7 +1224,7 @@ pure append_sections(base: object.Object, parts: List[linker.Part]) -> object.Ob
   var relocations = base.relocations
   for part in parts {
     sections += part.sections
-    relocations += part.relocations
+    for entries in part.relocations { relocations += [object.columns_of_relocations(entries)] }
   }
   object.Object(name: base.name, machine: base.machine, sections: sections, symbols: base.symbols, first_global: base.first_global, relocations: relocations)
 }
@@ -1252,6 +1336,31 @@ pure section_place(layout: plan.Layout, owner: Int, section: Int, offset: Int) -
   Ok((base ?? 0) + offset)
 }
 
+pure target_address_at(table: object.SymbolColumns, index: Int, owner: Int, layout: plan.Layout, objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], objects_len: Int) -> Result[Int, failure.LinkError] {
+  let value = table.values[index]
+  match object.symbol_place(table, index) {
+    object.InSection(section) => {
+      let base = section_place(layout, owner, section, 0)?
+      Ok(base + value)
+    }
+    object.InObject(_, _) => arrange.place_address(layout, object.symbol_place(table, index), value)
+    object.Absolute => Ok(value)
+    object.Undefined => {
+      let name = table.names[index]
+      if name != "" {
+        if let Ok(site) = sites.get(name) {
+          return target_address_at(objects[site.object].symbols, site.symbol, site.object, layout, objects, sites, extra, objects_len)
+        }
+        if let Ok(known) = extra.get(name) {
+          return target_address(known, objects_len, layout, objects, sites, extra, objects_len)
+        }
+      }
+      Ok(0)
+    }
+    else => arrange.place_address(layout, object.symbol_place(table, index), value)
+  }
+}
+
 pure target_address(symbol: object.Symbol, owner: Int, layout: plan.Layout, objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], objects_len: Int) -> Result[Int, failure.LinkError] {
   match symbol.place {
     object.InSection(section) => {
@@ -1263,8 +1372,7 @@ pure target_address(symbol: object.Symbol, owner: Int, layout: plan.Layout, obje
     object.Undefined => {
       if symbol.name != "" {
         if let Ok(site) = sites.get(symbol.name) {
-          let defined = objects[site.object].symbols[site.symbol]
-          return target_address(defined, site.object, layout, objects, sites, extra, objects_len)
+          return target_address_at(objects[site.object].symbols, site.symbol, site.object, layout, objects, sites, extra, objects_len)
         }
         if let Ok(known) = extra.get(symbol.name) {
           return target_address(known, objects_len, layout, objects, sites, extra, objects_len)
@@ -1520,8 +1628,8 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   if kind == request.Shared {
     for name in names {
       if let Ok(site) = sites.get(name) {
-        let target = objects[site.object].symbols[site.symbol]
-        if target.visibility != STV_PROTECTED and preemptible(target, wanted, applied, name) { self_plt[name] = true }
+        let target_table = objects[site.object].symbols
+        if object.symbol_visibility(target_table, site.symbol) != STV_PROTECTED and preemptible_at(target_table, site.symbol, wanted, applied, name) { self_plt[name] = true }
       }
     }
   }

@@ -234,14 +234,15 @@ consumer of retained parse memory. The `perf-columnar` experiment (branch `hill/
 commit `7938099`; not landed) stores each numeric field in a dense scalar column of its own and
 keeps text in side lists, with typed accessors that materialize contract records only on demand:
 
-- `Symbols` (in `src/elf/columns.xsh`): `names`, `labels` and `suffixes` side lists; dense
+- `SymbolColumns` (in `src/contracts/object.xsh`): `names`, `labels` and `suffixes` side lists; dense
   `values`, `sizes`, `flags` (bind, kind, visibility, variant_pcs and place tag packed in one
   Int), `sections` and `subsections` (place numeric payloads, -1 unused) and `discarded`
   (`discarded_from`, -1 null).
-- `Relocations`: dense `offsets`, `kinds`, `symbols`, `addends`, a `sources` index column (-1
+- `RelocationColumns`: dense `offsets`, `kinds`, `symbols`, `addends`, a `sources` index column (-1
   none) and four dense `source_*` columns for the replacements `--emit-relocs` keeps.
 - `symbol_at`, `relocation_at`, `symbols_of`, `relocations_of`, `columns_of_symbols`,
-  `columns_of_relocations` and per-field accessors preserve `object.Place` and optional
+  `columns_of_relocations`, `update_symbols`, `update_relocations`, `slice_symbols` and
+  `concat_symbols` preserve `object.Place` and optional
   `SourceRelocation` semantics; `tests/elf/columns_test.xsh` round-trips every `Place` variant.
 
 Reduced kernel `dev/perf-columnar.xsh` on threadripper with the P1 pair (`96ab6516f`, dist
@@ -279,8 +280,9 @@ relocations; every mode checksums 53,146,087,204):
 | direct columnar parse, all columns pushed (`7938099` era) | 1,006.3 MB | 6.85 M | 119.1 MB | 3.32 s |
 | direct columnar parse, sparse columns (`2225b7d`) | 977.8 MB | 6.69 M | 108.3 MB | 3.94 s |
 
-The direct columnar parse (`src/elf/columns_reader.xsh`, branch `hill/perf-columnar`) mirrors
-`object.parse` with the same validation and materializes identical records; side columns that
+The direct columnar parse prototype (`src/elf/columns_reader.xsh` at the time; now folded into
+`src/elf/object.xsh`, with `object.Object` carrying `SymbolColumns` and `RelocationColumns`
+end to end) mirrors `object.parse` with the same validation and materializes identical records; side columns that
 hold only their default (labels, suffixes, subsections, discarded, relocation sources) are null
 and absent. Against the record parser it keeps execution bytes flat (-0.2%), cuts allocation
 count 12.2% and the retained parse peak 39.0% (-69.2 MB). Its wall is +4.7% on this probe.
@@ -301,10 +303,11 @@ Two costs bound the columnar build on XSH `96ab6516f`, both measured with the P1
   Result-returning procs) targets this path and must be re-measured before the parser is built
   with comprehensions.
 
-Adopting the columnar representation in the linker needs the whole `object.Object` behind the
-same typed accessors (sections and groups included) and the runtime-fixture ratchet; the
-accessors must also avoid `table.field[index]` inside hot loops (the table record's field lookup
-repeats per iteration; binding the column to a local first is ~10x faster in a loop).
+The columnar representation is now the linker's `object.Object` contract for symbols and
+relocations; sections and groups remain records, and the accessors keep materialization to
+cold paths. Hot loops bind the columns to locals before iterating, avoiding `table.field[index]`
+inside the loop (the table record's field lookup repeats per iteration; binding the column to
+a local first is ~10x faster in a loop).
 
 ### `read_le`/`read_be` adoption after #1696
 

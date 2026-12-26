@@ -208,12 +208,13 @@ export pure dynsym_over_limit(resolution: plan.Resolution, machine: request.Mach
   for position, chunk in chunks {
     for piece in chunk.pieces { places[f"{piece.object} {piece.section}"] = position }
   }
-  for entry in unit.relocations[dynsym] {
-    let site = symbols.definition(resolution, owner, entry.symbol)?
+  let fills = unit.relocations[dynsym]
+  for number in range(object.relocation_count(fills)) {
+    let site = symbols.definition(resolution, owner, fills.symbols[number])?
     if site == null { continue }
     let found = site ?? plan.Site(object: 0, symbol: 0)
-    let known = resolution.objects[found.object].symbols[found.symbol]
-    let at = match known.place {
+    let known = resolution.objects[found.object].symbols
+    let at = match object.symbol_place(known, found.symbol) {
       object.InSection(index) => match places.get(f"{found.object} {index}") {
         Ok(position) => position
         Err(_) => 0 - 1
@@ -551,17 +552,17 @@ pure tls_block_start(layout: plan.Layout) -> Result[Int, failure.LinkError] {
   Err(failure.unsupported("thread-local module base in an output without thread-local data"))
 }
 
-pure section_address(resolution: plan.Resolution, layout: plan.Layout, owner: Int, index: Int, symbol: object.Symbol, in_file: Bool) -> Result[Int, failure.LinkError] {
+pure section_address(resolution: plan.Resolution, layout: plan.Layout, owner: Int, index: Int, name: Str, value: Int, in_file: Bool) -> Result[Int, failure.LinkError] {
   var base = layout.addresses[owner][index]
   if base == null and in_file { base = layout.positions[owner][index] }
   let unit = resolution.objects[owner]
   if base == null {
     if unit.sections[index].name == ".eh_frame" {
-      return Err(failure.unsupported(f"{unit.name}: symbol referring to .eh_frame is not supported: {symbol.name}"))
+      return Err(failure.unsupported(f"{unit.name}: symbol referring to .eh_frame is not supported: {name}"))
     }
-    return Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} in section {unit.sections[index].name}, which is not loaded"))
+    return Err(failure.unsupported(f"{unit.name}: symbol {name} in section {unit.sections[index].name}, which is not loaded"))
   }
-  Ok(base + symbol.value)
+  Ok(base + value)
 }
 
 ## The run-time address of a defined symbol.
@@ -613,17 +614,19 @@ export pure place_address(layout: plan.Layout, place: object.Place, value: Int) 
 
 pure address_of(resolution: plan.Resolution, layout: plan.Layout, site: plan.Site, in_file: Bool) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[site.object]
-  let symbol = unit.symbols[site.symbol]
-  match symbol.place {
-    object.Absolute => Ok(symbol.value)
-    object.InSection(index) => section_address(resolution, layout, site.object, index, symbol, in_file)
-    object.InObject(owner, index) => section_address(resolution, layout, owner, index, symbol, in_file)
+  let table = unit.symbols
+  let name = table.names[site.symbol]
+  let value = table.values[site.symbol]
+  match object.symbol_place(table, site.symbol) {
+    object.Absolute => Ok(value)
+    object.InSection(index) => section_address(resolution, layout, site.object, index, name, value, in_file)
+    object.InObject(owner, index) => section_address(resolution, layout, owner, index, name, value, in_file)
     object.Undefined => Ok(0)
-    object.Common => Err(failure.unsupported(f"{unit.name}: common symbol {symbol.name} used as a definition"))
-    object.ChunkStart(name) => Ok(edges(layout, name)?.start)
-    object.ChunkEnd(name) => Ok(edges(layout, name)?.end)
-    object.ChunkSize(name) => {
-      let found = edges(layout, name)?
+    object.Common => Err(failure.unsupported(f"{unit.name}: common symbol {name} used as a definition"))
+    object.ChunkStart(chunk) => Ok(edges(layout, chunk)?.start)
+    object.ChunkEnd(chunk) => Ok(edges(layout, chunk)?.end)
+    object.ChunkSize(chunk) => {
+      let found = edges(layout, chunk)?
       Ok(found.end - found.start)
     }
     object.ImageStart => if layout.ordered { Ok(layout.ehdr_address) } else { Ok(image_start(layout).address) }
@@ -631,13 +634,13 @@ pure address_of(resolution: plan.Resolution, layout: plan.Layout, site: plan.Sit
     object.TextEnd => Ok(image_edge(layout, abi.SHF_EXECINSTR, false))
     object.DataEnd => Ok(image_edge(layout, 0, true))
     object.BssStart => Ok(bss_start(layout))
-    object.OrderSymbol(name) => placement.order_symbol(layout, name)
-    object.PhysChunkStart(name) => {
-      let found = edges(layout, name)?
+    object.OrderSymbol(chunk) => placement.order_symbol(layout, chunk)
+    object.PhysChunkStart(chunk) => {
+      let found = edges(layout, chunk)?
       Ok(placement.physical_address(layout, found.start))
     }
-    object.PhysChunkEnd(name) => {
-      let found = edges(layout, name)?
+    object.PhysChunkEnd(chunk) => {
+      let found = edges(layout, chunk)?
       Ok(placement.physical_address(layout, found.start) + (found.end - found.start))
     }
     object.TlsBlockStart => tls_block_start(layout)

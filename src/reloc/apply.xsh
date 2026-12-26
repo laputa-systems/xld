@@ -17,8 +17,6 @@ use src.reloc.tombstone
 use src.resolve.symbols
 use src.version.names as symnames
 
-type Ordered = {slot: Int, entry: object.Relocation}
-
 pure field_width(machine: request.Machine, kind: Int) -> Int? {
   match machine {
     request.Amd64 => amd64.width(kind)
@@ -72,8 +70,8 @@ pure frame(resolution: plan.Resolution, layout: plan.Layout, object_index: Int) 
 }
 
 # The address of the symbol a thread-local relocation names. A weak symbol that nothing defines has no thread-local address.
-pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
-  let site = symbols.definition(resolution, object_index, entry.symbol)?
+pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
+  let site = symbols.definition(resolution, object_index, symbol_index)?
   if site == null { return Ok(0) }
   arrange.symbol_address(resolution, layout, site)
 }
@@ -81,10 +79,10 @@ pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, objec
 # Whether a reference names a weak symbol that no definition or import reaches: its address is zero.
 pure unresolved_weak(resolution: plan.Resolution, object_index: Int, symbol_index: Int) -> Bool {
   let unit = resolution.objects[object_index]
-  if symbol_index < unit.first_global or symbol_index >= unit.symbols.len() { return false }
-  let symbol = unit.symbols[symbol_index]
-  if !(symbol.place is object.Undefined) or symbol.bind != abi.STB_WEAK { return false }
-  let name = symnames.symbol_key(symbol)
+  let table = unit.symbols
+  if symbol_index < unit.first_global or symbol_index >= object.symbol_count(table) { return false }
+  if !object.symbol_undefined(table, symbol_index) or object.symbol_bind(table, symbol_index) != abi.STB_WEAK { return false }
+  let name = symnames.symbol_key_at(table, symbol_index)
   name not in resolution.sites and name not in resolution.imports
 }
 
@@ -97,46 +95,47 @@ pure call_through_plt(machine: request.Machine, kind: Int) -> Bool {
 
 # The operand S: the symbol's address, its slot's address, the table's, the symbol's distance from the table, or its
 # distance from the thread pointer or the block's start.
-pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, entry: object.Relocation) -> Result[Int, failure.LinkError] {
+pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, kind: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[object_index]
-  let meaning = got.reference(unit.machine, entry.kind)
+  let table = unit.symbols
+  let meaning = got.reference(unit.machine, kind)
   if meaning is relocation.GotBase { return got.base(resolution, layout) }
   if meaning is relocation.TpOffset or meaning is relocation.DtpOffset {
-    let site = symbols.definition(resolution, object_index, entry.symbol)?
+    let site = symbols.definition(resolution, object_index, symbol_index)?
     let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.Exec
     if site == null {
       if dynamic or resolution.allow_undefined { return Ok(0) }
-      return Err(failure.unsupported(f"{unit.name}: thread-local reference to undefined weak symbol {unit.symbols[entry.symbol].name}"))
+      return Err(failure.unsupported(f"{unit.name}: thread-local reference to undefined weak symbol {table.names[symbol_index]}"))
     }
     let target = arrange.symbol_address(resolution, layout, site)?
     let thread_frame = frame(resolution, layout, object_index)?
     if meaning is relocation.TpOffset { return Ok(target - thread_frame.thread_pointer) }
     return Ok(target - thread_frame.block_start)
   }
-  if meaning is relocation.Descriptor { return got.descriptor_address(resolution, layout, object_index, entry.symbol) }
-  if meaning is relocation.ModuleSlot { return got.module_slot_address(resolution, layout, object_index, entry.symbol) }
-  if meaning is relocation.TlsGd { return got.tlsgd_address(resolution, layout, object_index, entry.symbol) }
+  if meaning is relocation.Descriptor { return got.descriptor_address(resolution, layout, object_index, symbol_index) }
+  if meaning is relocation.ModuleSlot { return got.module_slot_address(resolution, layout, object_index, symbol_index) }
+  if meaning is relocation.TlsGd { return got.tlsgd_address(resolution, layout, object_index, symbol_index) }
   var target = 0
   var through_plt = false
-  if call_through_plt(unit.machine, entry.kind) and entry.symbol >= unit.first_global {
-    let name = unit.symbols[entry.symbol].name
+  if call_through_plt(unit.machine, kind) and symbol_index >= unit.first_global {
+    let name = table.names[symbol_index]
     if let Ok(plt_site) = resolution.plt.get(name) {
       target = arrange.symbol_address(resolution, layout, plt_site)?
       through_plt = true
     }
   }
   if !through_plt {
-    let site = symbols.definition(resolution, object_index, entry.symbol)?
-    if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
+    let site = symbols.definition(resolution, object_index, symbol_index)?
+    if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, symbol_index) }
     if meaning is relocation.SlotOffset {
-      let slot = got.slot_address(resolution, layout, object_index, entry.symbol)?
+      let slot = got.slot_address(resolution, layout, object_index, symbol_index)?
       return Ok(slot - got.base(resolution, layout)?)
     }
-    if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, entry.symbol) }
+    if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, symbol_index) }
     if meaning is relocation.SymbolSize {
       if site == null { return Ok(0) }
       let chosen = site ?? plan.Site(object: 0, symbol: 0)
-      return Ok(resolution.objects[chosen.object].symbols[chosen.symbol].size)
+      return Ok(object.symbol_size(resolution.objects[chosen.object].symbols, chosen.symbol))
     }
     target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
   }
@@ -149,7 +148,7 @@ pure rewritten(resolution: plan.Resolution, layout: plan.Layout, object_index: I
   let unit = resolution.objects[object_index]
   let section = unit.sections[section_index]
   let entry = entries[index]
-  let target = if sequence.uses_symbol(unit.machine, entry.kind) { thread_local_target(resolution, layout, object_index, entry)? } else { 0 }
+  let target = if sequence.uses_symbol(unit.machine, entry.kind) { thread_local_target(resolution, layout, object_index, entry.symbol)? } else { 0 }
   match sequence.rewrite(unit.machine, section.data, entries, index, target, frame(resolution, layout, object_index)?) {
     Ok(patch) => Ok(patch)
     Err(sequence.Rejected.OutOfRange {..}) => Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: f"{unit.name}:({section.name}+{entry.offset}): relocation type {entry.kind}: offset from the thread pointer does not fit"))
@@ -169,77 +168,80 @@ const ARM64_LD64_GOT_LO12_NC = 312
 const ARM64_ADD_ABS_LO12_NC = 277
 const STT_GNU_IFUNC = 10
 
-pure linktime_site(resolution: plan.Resolution, object_index: Int, entry: object.Relocation) -> Result[plan.Site?, failure.LinkError] {
-  let site = symbols.definition(resolution, object_index, entry.symbol)?
+pure linktime_site(resolution: plan.Resolution, object_index: Int, symbol_index: Int) -> Result[plan.Site?, failure.LinkError] {
+  let site = symbols.definition(resolution, object_index, symbol_index)?
   if site == null { return Ok(null) }
   let chosen = site ?? plan.Site(object: 0, symbol: 0)
   let unit = resolution.objects[chosen.object]
-  let symbol = unit.symbols[chosen.symbol]
-  if symbol.kind == STT_GNU_IFUNC { return Ok(null) }
-  if symbol.place is object.Absolute and (resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.StaticPie) { return Ok(null) }
+  let table = unit.symbols
+  if object.symbol_kind(table, chosen.symbol) == STT_GNU_IFUNC { return Ok(null) }
+  if object.symbol_absolute(table, chosen.symbol) and (resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.StaticPie) { return Ok(null) }
   if resolution.output_kind == request.Shared {
-    let visible = symbol.visibility == 0 or symbol.visibility == 3
-    if (symbol.bind == abi.STB_GLOBAL or symbol.bind == abi.STB_WEAK) and visible { return Ok(null) }
+    let visibility = object.symbol_visibility(table, chosen.symbol)
+    let visible = visibility == 0 or visibility == 3
+    let bind = object.symbol_bind(table, chosen.symbol)
+    if (bind == abi.STB_GLOBAL or bind == abi.STB_WEAK) and visible { return Ok(null) }
   }
   if unit.name == "<linker>" {
-    match symbol.place {
-      object.InSection(section) => {
-        let name = unit.sections[section].name
-        if name == ".plt" or name == ".copyrel" or name == ".copyrel.rel.ro" { return Ok(null) }
-      }
-      else => ()
+    let section = object.symbol_in_section(table, chosen.symbol)
+    if section != null {
+      let name = unit.sections[section ?? 0].name
+      if name == ".plt" or name == ".copyrel" or name == ".copyrel.rel.ro" { return Ok(null) }
     }
   }
   Ok(site)
 }
 
-pure got_relaxation(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int, ordered: List[object.Relocation], position: Int) -> Result[RelaxPatch?, failure.LinkError] {
+pure got_relaxation(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int, table: object.RelocationColumns, slot: Int, next_slot: Int) -> Result[RelaxPatch?, failure.LinkError] {
   let unit = resolution.objects[object_index]
   let section = unit.sections[section_index]
-  let entry = ordered[position]
+  let kind = table.kinds[slot]
+  let offset = table.offsets[slot]
+  let symbol_index = table.symbols[slot]
+  let addend = table.addends[slot]
   let loaded = layout.addresses[object_index][section_index]
   if loaded == null { return Ok(null) }
   let base = loaded ?? 0
   match unit.machine {
     request.Amd64 => {
-      let kind = entry.kind
       if kind != 41 and kind != 42 and kind != 43 { return Ok(null) }
-      if entry.offset < 3 { return Ok(null) }
-      guard let site = linktime_site(resolution, object_index, entry)? else { return Ok(null) }
+      if offset < 3 { return Ok(null) }
+      guard let site = linktime_site(resolution, object_index, symbol_index)? else { return Ok(null) }
       let target = arrange.symbol_address(resolution, layout, site)?
-      let context = section.data.slice(entry.offset - 3, length: 3)
+      let context = section.data.slice(offset - 3, length: 3)
       let prefix = amd64.relax_got_prefix(kind, context)
       if prefix == null { return Ok(null) }
-      match encoded(request.Amd64, AMD64_PC32, b"\0\0\0\0", relocation.Operands(symbol: target, addend: entry.addend, place: base + entry.offset)) {
+      match encoded(request.Amd64, AMD64_PC32, b"\0\0\0\0", relocation.Operands(symbol: target, addend: addend, place: base + offset)) {
         Ok(disp) => {
           let length = amd64.relax_got_prefix_len(kind)
-          Ok(RelaxPatch(start: entry.offset - length, contents: bytes.concat([prefix ?? b"", disp]), absorbed: 0))
+          Ok(RelaxPatch(start: offset - length, contents: bytes.concat([prefix ?? b"", disp]), absorbed: 0))
         }
         Err(_) => Ok(null)
       }
     }
     request.Arm64 => {
       if !resolution.relax { return Ok(null) }
-      if entry.kind != ARM64_ADR_GOT_PAGE and entry.kind != ARM64_ADR_PREL_PG_HI21 { return Ok(null) }
-      if position + 1 >= ordered.len() { return Ok(null) }
-      let next = ordered[position + 1]
-      let paired_kind = if entry.kind == ARM64_ADR_GOT_PAGE { ARM64_LD64_GOT_LO12_NC } else { ARM64_ADD_ABS_LO12_NC }
-      if next.offset != entry.offset + 4 or next.kind != paired_kind or next.symbol != entry.symbol or next.addend != entry.addend { return Ok(null) }
-      if entry.kind == ARM64_ADR_GOT_PAGE and entry.addend != 0 { return Ok(null) }
-      if entry.offset + 8 > section.data.len() { return Ok(null) }
-      guard let site = linktime_site(resolution, object_index, entry)? else { return Ok(null) }
-      let target = arrange.symbol_address(resolution, layout, site)? + entry.addend
-      let high = section.data.slice(entry.offset, length: 4)
-      let low = section.data.slice(entry.offset + 4, length: 4)
-      let patched = if entry.kind == ARM64_ADR_GOT_PAGE {
-        arm64.relax_got_pair(high, low, target, base + entry.offset)
+      if kind != ARM64_ADR_GOT_PAGE and kind != ARM64_ADR_PREL_PG_HI21 { return Ok(null) }
+      if next_slot < 0 { return Ok(null) }
+      let next_offset = table.offsets[next_slot]
+      let next_kind = table.kinds[next_slot]
+      let paired_kind = if kind == ARM64_ADR_GOT_PAGE { ARM64_LD64_GOT_LO12_NC } else { ARM64_ADD_ABS_LO12_NC }
+      if next_offset != offset + 4 or next_kind != paired_kind or table.symbols[next_slot] != symbol_index or table.addends[next_slot] != addend { return Ok(null) }
+      if kind == ARM64_ADR_GOT_PAGE and addend != 0 { return Ok(null) }
+      if offset + 8 > section.data.len() { return Ok(null) }
+      guard let site = linktime_site(resolution, object_index, symbol_index)? else { return Ok(null) }
+      let target = arrange.symbol_address(resolution, layout, site)? + addend
+      let high = section.data.slice(offset, length: 4)
+      let low = section.data.slice(offset + 4, length: 4)
+      let patched = if kind == ARM64_ADR_GOT_PAGE {
+        arm64.relax_got_pair(high, low, target, base + offset)
       } else {
-        arm64.relax_address_pair(high, low, target, base + entry.offset)
+        arm64.relax_address_pair(high, low, target, base + offset)
       }
       match patched {
         Ok(replacement) => {
           if replacement == null { return Ok(null) }
-          Ok(RelaxPatch(start: entry.offset, contents: replacement ?? b"", absorbed: 1))
+          Ok(RelaxPatch(start: offset, contents: replacement ?? b"", absorbed: 1))
         }
         Err(_) => Ok(null)
       }
@@ -247,31 +249,43 @@ pure got_relaxation(resolution: plan.Resolution, layout: plan.Layout, object_ind
   }
 }
 
-pure rewrites_here(machine: request.Machine, output_kind: request.OutputKind, relax: Bool, data: Bytes, entry: object.Relocation) -> Bool {
-  if !sequence.rewrites(machine, data, entry) { return false }
+pure rewrites_here(machine: request.Machine, output_kind: request.OutputKind, relax: Bool, data: Bytes, kind: Int, offset: Int) -> Bool {
+  if !sequence.rewrites(machine, data, kind, offset) { return false }
   let dynamic = output_kind is request.Pie or output_kind is request.Shared or output_kind is request.Exec
   if !dynamic { return true }
-  entry.kind == AMD64_TLSLD and got.relaxes_tlsld(machine, output_kind, relax)
+  kind == AMD64_TLSLD and got.relaxes_tlsld(machine, output_kind, relax)
 }
 
 ## The final contents of a loaded input section that has file contents.
 export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int) -> Result[Bytes, failure.LinkError] {
   let unit = resolution.objects[object_index]
   let section = unit.sections[section_index]
-  let entries = unit.relocations[section_index]
-  if entries.is_empty() { return Ok(section.data) }
+  let table = unit.relocations[section_index]
+  let count = object.relocation_count(table)
+  if count == 0 { return Ok(section.data) }
   let loaded = layout.addresses[object_index][section_index]
   # A section that is in the file but not in memory has its offset in its output section as P.
   var base = loaded
   if base == null { base = layout.positions[object_index][section_index] }
   if base == null { return Err(failure.malformed(unit.name, f"relocations for section {section.name}, which is not in the output")) }
+  let offsets = table.offsets
+  let kinds = table.kinds
+  let reloc_symbols = table.symbols
+  let addends = table.addends
+  let sorted = ordered_by_offset(table)
+  let order = if sorted { [] } else { [index for index in range(count)] |> sort-by { |index| offsets[index] } }
+  var records: List[object.Relocation]? = null
   var parts: List[Bytes] = []
   var cursor = 0
-  let ordered = if ordered_by_offset(entries) { entries } else { entries |> sort-by .offset }
   var position = 0
-  while position < ordered.len() {
-    let entry = ordered[position]
-    let relaxed_got = if might_relax(unit.machine, resolution.relax, entry.kind) { got_relaxation(resolution, layout, object_index, section_index, ordered, position)? } else { null }
+  while position < count {
+    let slot = if sorted { position } else { order[position] }
+    let offset = offsets[slot]
+    let kind = kinds[slot]
+    let symbol_index = reloc_symbols[slot]
+    let addend = addends[slot]
+    let next_slot = if position + 1 >= count { -1 } else if sorted { position + 1 } else { order[position + 1] }
+    let relaxed_got = if might_relax(unit.machine, resolution.relax, kind) { got_relaxation(resolution, layout, object_index, section_index, table, slot, next_slot)? } else { null }
     if relaxed_got != null {
       let patch = relaxed_got ?? RelaxPatch(start: 0, contents: b"", absorbed: 0)
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
@@ -281,8 +295,16 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       position += 1 + patch.absorbed
       continue
     }
-    if relaxable_sequence(resolution, object_index, section, entry) or rewrites_here(unit.machine, resolution.output_kind, resolution.relax, section.data, entry) {
-      let patch = rewritten(resolution, layout, object_index, section_index, ordered, position)?
+    if relaxable_sequence(resolution, object_index, section, kind, offset, symbol_index) or rewrites_here(unit.machine, resolution.output_kind, resolution.relax, section.data, kind, offset) {
+      if records == null {
+        var loaded_records: List[object.Relocation] = []
+        for at in range(count) {
+          loaded_records += [object.relocation_at(table, if sorted { at } else { order[at] })]
+        }
+        records = loaded_records
+      }
+      let mapped = records ?? []
+      let patch = rewritten(resolution, layout, object_index, section_index, mapped, position)?
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
       if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
       parts += [section.data.slice(cursor, length: patch.start - cursor), patch.contents]
@@ -291,73 +313,73 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       continue
     }
     position += 1
-    let width = field_width(unit.machine, entry.kind)
-    if width == null { return Err(failure.unsupported(f"{unit.name}: relocation type {entry.kind} in {section.name}")) }
+    let width = field_width(unit.machine, kind)
+    if width == null { return Err(failure.unsupported(f"{unit.name}: relocation type {kind} in {section.name}")) }
     if width == 0 { continue }
-    if entry.offset < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
-    if entry.offset + width > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
+    if offset < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
+    if offset + width > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
     var target = 0
-    var addend = entry.addend
+    var entry_addend = addend
     if loaded != null {
-      target = operand(resolution, layout, object_index, entry)?
+      target = operand(resolution, layout, object_index, kind, symbol_index)?
     } else {
-      let symbol = unit.symbols[entry.symbol]
-      let dead_target = entry.symbol == 0 or (entry.symbol >= unit.first_global and symbol.discarded_from != null)
+      let symbol_table = unit.symbols
+      let dead_target = symbol_index == 0 or (symbol_index >= unit.first_global and object.symbol_discarded_from(symbol_table, symbol_index) != null)
       if dead_target {
         if tombstone.in_debug(section.name) {
-          let mark = tombstone.value(unit.machine, entry.kind, section.name)
+          let mark = tombstone.value(unit.machine, kind, section.name)
           if mark != null {
             target = mark
-            addend = 0
+            entry_addend = 0
           }
         }
       } else {
-        let site = symbols.definition(resolution, object_index, entry.symbol)?
+        let site = symbols.definition(resolution, object_index, symbol_index)?
         if site != null and tombstone.in_debug(section.name) and tombstone.is_dead(resolution, layout, site) {
           # Other relocation kinds take S as 0, as the donor does.
-          let mark = tombstone.value(unit.machine, entry.kind, section.name)
+          let mark = tombstone.value(unit.machine, kind, section.name)
           if mark != null {
             target = mark
-            addend = 0
+            entry_addend = 0
           }
         } else if site != null {
-          let meaning = got.reference(unit.machine, entry.kind)
+          let meaning = got.reference(unit.machine, kind)
           if meaning is relocation.SymbolSize {
             let chosen = site ?? plan.Site(object: 0, symbol: 0)
-            target = resolution.objects[chosen.object].symbols[chosen.symbol].size
+            target = object.symbol_size(resolution.objects[chosen.object].symbols, chosen.symbol)
           } else if meaning is relocation.TpOffset or meaning is relocation.DtpOffset {
             # A thread-local offset in debugging information is relative to the thread pointer or the block, as in code.
-            target = operand(resolution, layout, object_index, entry)?
+            target = operand(resolution, layout, object_index, kind, symbol_index)?
           } else {
             target = arrange.symbol_in_file(resolution, layout, site)?
           }
         }
       }
     }
-    let before = section.data.slice(entry.offset, length: width)
-    let operands = relocation.Operands(symbol: target, addend: addend, place: base + entry.offset, weak_undefined: unresolved_weak(resolution, object_index, entry.symbol))
-    let result = if loaded != null { with_thunk(layout, unit.machine, entry.kind, before, operands) } else { encoded(unit.machine, entry.kind, before, operands) }
+    let before = section.data.slice(offset, length: width)
+    let operands = relocation.Operands(symbol: target, addend: entry_addend, place: base + offset, weak_undefined: unresolved_weak(resolution, object_index, symbol_index))
+    let result = if loaded != null { with_thunk(layout, unit.machine, kind, before, operands) } else { encoded(unit.machine, kind, before, operands) }
     match result {
-      Ok(field) => { parts += [section.data.slice(cursor, length: entry.offset - cursor), field] }
+      Ok(field) => { parts += [section.data.slice(cursor, length: offset - cursor), field] }
       Err(problem) => {
-        let name = unit.symbols[entry.symbol].name
+        let name = unit.symbols.names[symbol_index]
         let detail = match problem {
-          relocation.EncodeError.OutOfRange {..} => f"relocation {relocation_name(unit.machine, entry.kind)} against {name} out of range: {problem.message}"
-          else => f"relocation type {entry.kind} against {name}: {problem.message}"
+          relocation.EncodeError.OutOfRange {..} => f"relocation {relocation_name(unit.machine, kind)} against {name} out of range: {problem.message}"
+          else => f"relocation type {kind} against {name}: {problem.message}"
         }
-        return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: f"{unit.name}:({section.name}): {detail}"))
+        return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: offset, message: f"{unit.name}:({section.name}): {detail}"))
       }
     }
-    cursor = entry.offset + width
+    cursor = offset + width
   }
   Ok(bytes.concat(parts + [section.data.slice(cursor)]))
 }
 
-pure ordered_by_offset(entries: List[object.Relocation]) -> Bool {
+pure ordered_by_offset(table: object.RelocationColumns) -> Bool {
   var previous = -1
-  for entry in entries {
-    if entry.offset < previous { return false }
-    previous = entry.offset
+  for offset in table.offsets {
+    if offset < previous { return false }
+    previous = offset
   }
   true
 }
@@ -369,11 +391,11 @@ pure might_relax(machine: request.Machine, relax: Bool, kind: Int) -> Bool {
   }
 }
 
-pure relaxable_sequence(resolution: plan.Resolution, object_index: Int, section: object.Section, entry: object.Relocation) -> Bool {
-  if !sequence.rewrites(resolution.objects[object_index].machine, section.data, entry) { return false }
+pure relaxable_sequence(resolution: plan.Resolution, object_index: Int, section: object.Section, kind: Int, offset: Int, symbol_index: Int) -> Bool {
+  if !sequence.rewrites(resolution.objects[object_index].machine, section.data, kind, offset) { return false }
   if !(resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.Exec) { return true }
   if resolution.output_kind is request.Exec {
-    match linktime_site(resolution, object_index, entry) {
+    match linktime_site(resolution, object_index, symbol_index) {
       Ok(site) => return site != null
       Err(_) => return false
     }
@@ -386,45 +408,60 @@ pure relaxable_sequence(resolution: plan.Resolution, object_index: Int, section:
 export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int) -> Result[List[Int], failure.LinkError] {
   let unit = resolution.objects[object_index]
   let section = unit.sections[section_index]
-  let entries = unit.relocations[section_index]
-  var kinds = [entry.kind for entry in entries]
-  var ordered: List[Ordered] = []
-  for slot, entry in entries { ordered += [Ordered(slot: slot, entry: entry)] }
-  let sorted = if ordered_by_offset(entries) { ordered } else { ordered |> sort-by { |item| item.entry.offset } }
-  let mapped = [item.entry for item in sorted]
+  let table = unit.relocations[section_index]
+  let count = object.relocation_count(table)
+  if count == 0 { return Ok([]) }
+  let offsets = table.offsets
+  let kinds = table.kinds
+  var result_kinds = table.kinds
+  let sorted = ordered_by_offset(table)
+  let order = if sorted { [index for index in range(count)] } else { [index for index in range(count)] |> sort-by { |index| offsets[index] } }
+  var records: List[object.Relocation]? = null
   var position = 0
-  while position < sorted.len() {
-    let entry = sorted[position].entry
-    if let origin = entry.source {
-      kinds[sorted[position].slot] = origin.kind
+  while position < count {
+    let slot = if sorted { position } else { order[position] }
+    let kind = kinds[slot]
+    let offset = offsets[slot]
+    let symbol_index = table.symbols[slot]
+    if let origin = object.relocation_source(table, slot) {
+      result_kinds[slot] = origin.kind
       position += 1
       continue
     }
-    if relaxable_sequence(resolution, object_index, section, entry) or rewrites_here(unit.machine, resolution.output_kind, resolution.relax, section.data, entry) {
+    if relaxable_sequence(resolution, object_index, section, kind, offset, symbol_index) or rewrites_here(unit.machine, resolution.output_kind, resolution.relax, section.data, kind, offset) {
+      if records == null {
+        var loaded_records: List[object.Relocation] = []
+        for at in range(count) {
+          loaded_records += [object.relocation_at(table, order[at])]
+        }
+        records = loaded_records
+      }
+      let mapped = records ?? []
       let patch = rewritten(resolution, layout, object_index, section_index, mapped, position)?
-      let replacements = sequence.emitted_kinds(unit.machine, mapped, position, patch.absorbed)
-      if position + 1 + patch.absorbed > sorted.len() { return Err(failure.malformed(unit.name, f"a relocation sequence in {section.name} lies outside the section")) }
-      for offset, kind in replacements { kinds[sorted[position + offset].slot] = kind }
+      let replacements = sequence.emitted_kinds(unit.machine, kind, patch.absorbed)
+      if position + 1 + patch.absorbed > count { return Err(failure.malformed(unit.name, f"a relocation sequence in {section.name} lies outside the section")) }
+      for offset, replacement in replacements { result_kinds[order[position + offset]] = replacement }
       position += 1 + patch.absorbed
       continue
     }
-    let relaxed_got = if might_relax(unit.machine, resolution.relax, entry.kind) { got_relaxation(resolution, layout, object_index, section_index, mapped, position)? } else { null }
+    let next_slot = if position + 1 >= count { -1 } else { order[position + 1] }
+    let relaxed_got = if might_relax(unit.machine, resolution.relax, kind) { got_relaxation(resolution, layout, object_index, section_index, table, slot, next_slot)? } else { null }
     if relaxed_got != null {
       let patch = relaxed_got ?? RelaxPatch(start: 0, contents: b"", absorbed: 0)
-      if position + 1 + patch.absorbed > sorted.len() { return Err(failure.malformed(unit.name, f"a relaxation in {section.name} lies outside the section")) }
+      if position + 1 + patch.absorbed > count { return Err(failure.malformed(unit.name, f"a relaxation in {section.name} lies outside the section")) }
       if unit.machine == request.Amd64 {
-        kinds[sorted[position].slot] = AMD64_PC32
-      } else if entry.kind == ARM64_ADR_GOT_PAGE {
-        kinds[sorted[position].slot] = ARM64_ADR_PREL_PG_HI21
-        kinds[sorted[position + 1].slot] = ARM64_ADD_ABS_LO12_NC
+        result_kinds[slot] = AMD64_PC32
+      } else if kind == ARM64_ADR_GOT_PAGE {
+        result_kinds[slot] = ARM64_ADR_PREL_PG_HI21
+        result_kinds[order[position + 1]] = ARM64_ADD_ABS_LO12_NC
       } else {
-        kinds[sorted[position].slot] = ARM64_NONE
-        kinds[sorted[position + 1].slot] = ARM64_ADR_PREL_LO21
+        result_kinds[slot] = ARM64_NONE
+        result_kinds[order[position + 1]] = ARM64_ADR_PREL_LO21
       }
       position += 1 + patch.absorbed
       continue
     }
     position += 1
   }
-  Ok(kinds)
+  Ok(result_kinds)
 }

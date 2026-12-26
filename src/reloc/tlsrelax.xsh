@@ -76,9 +76,9 @@ pure has(data: Bytes, start: Int, expected: List[Int]) -> Bool {
 
 pure imported(unit: object.Object, index: Int, sites: Map[plan.Site], imports: Map[Bool]) -> Bool {
   if index < unit.first_global { return false }
-  let symbol = unit.symbols[index]
-  if symbol.name in sites { return false }
-  symbol.name in imports
+  let name = unit.symbols.names[index]
+  if name in sites { return false }
+  name in imports
 }
 
 pure mode_of(unit: object.Object, symbol_index: Int, sites: Map[plan.Site], imports: Map[Bool], kind: request.OutputKind, z_dlopen: Bool) -> Int {
@@ -280,15 +280,16 @@ export pure relax(objects: List[object.Object], sites: Map[plan.Site], imports: 
     var relocations = unit.relocations
     for section_index, section in unit.sections {
       if section.kind == SHT_NULL or section.flags.word_and(SHF_ALLOC) == 0 { continue }
-      let entries = relocations[section_index]
-      if entries.is_empty() { continue }
+      let table = relocations[section_index]
+      if object.relocation_count(table) == 0 { continue }
+      let entries = object.relocations_of(table)
       let changes = match machine {
         request.Amd64 => amd64_changes(section, entries, unit, sites, imports, kind, z_dlopen)
         request.Arm64 => arm64_changes(section, entries, unit, sites, imports, kind, z_dlopen)
       }
       if changes.data != null {
         sections[section_index] = {...section, data: changes.data ?? b""}
-        relocations[section_index] = changes.entries
+        relocations[section_index] = object.columns_of_relocations(changes.entries)
       }
     }
     result += [{...unit, sections: sections, relocations: relocations}]

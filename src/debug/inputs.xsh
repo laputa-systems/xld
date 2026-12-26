@@ -37,12 +37,16 @@ pure public_name(name: Bytes, kind: Int) -> dwarf.NameRecord {
 
 pure read_relocations(unit: object.Object, section_index: Int) -> List[reader.Reloc] {
   var found: List[reader.Reloc] = []
-  for entry in unit.relocations[section_index] {
-    let symbol = unit.symbols[entry.symbol]
-    if let object.InSection(target) = symbol.place {
-      if target > 0 and target < unit.sections.len() {
-        found += [reader.Reloc(offset: entry.offset, shndx: target, value: w.add(symbol.value, entry.addend))]
-      }
+  let table = unit.relocations[section_index]
+  let offsets = table.offsets
+  let symbols = table.symbols
+  let addends = table.addends
+  let symbol_table = unit.symbols
+  for index in range(object.relocation_count(table)) {
+    let symbol_index = symbols[index]
+    let target = object.symbol_in_section(symbol_table, symbol_index)
+    if target != null and (target ?? 0) > 0 and (target ?? 0) < unit.sections.len() {
+      found += [reader.Reloc(offset: offsets[index], shndx: target ?? 0, value: w.add(symbol_table.values[symbol_index], addends[index]))]
     }
   }
   found |> sort-by .offset
@@ -73,11 +77,11 @@ export pure scan(objects: List[object.Object]) -> Result[Collected, failure.Link
       if section.name == ".debug_gnu_pubnames" {
         pubnames_at = section_index
         sections[section_index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
-        relocations[section_index] = []
+        relocations[section_index] = object.empty_relocations()
       } else if section.name == ".debug_gnu_pubtypes" {
         pubtypes_at = section_index
         sections[section_index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
-        relocations[section_index] = []
+        relocations[section_index] = object.empty_relocations()
       }
       if section.name == ".debug_info" and section.flags.word_and(abi.SHF_ALLOC) == 0 {
         info_indices += [section_index]

@@ -155,7 +155,7 @@ type Retained = {names: List[Str], data: Bytes}
 
 pure relocatable_part(machine: request.Machine, part: linker.Part) -> contract.Object {
   let null_section = contract.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
-  contract.Object(name: "<linker>", machine: machine, sections: [null_section] + part.sections, symbols: part.symbols, first_global: 0, relocations: [[]] + part.relocations)
+  contract.Object(name: "<linker>", machine: machine, sections: [null_section] + part.sections, symbols: contract.columns_of_symbols(part.symbols), first_global: 0, relocations: [contract.empty_relocations()] + [contract.columns_of_relocations(entries) for entries in part.relocations])
 }
 
 proc read_retained(path: Str) -> Result[Retained, failure.LinkError] {
@@ -397,7 +397,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   if dynamic_output {
     var provided_map: Map[contract.Symbol] = {}
     for symbol in provided.symbols { provided_map[symbol.name] = symbol }
-    let cie = dynamicout.cie_imports(framed.part.sections, framed.part.symbols, framed.part.relocations, objects, object_sites, provided_map, imports, kept_libraries, effective.output_kind)?
+    let cie = dynamicout.cie_imports(framed.part.sections, contract.columns_of_symbols(framed.part.symbols), [contract.columns_of_relocations(entries) for entries in framed.part.relocations], objects, object_sites, provided_map, imports, kept_libraries, effective.output_kind)?
     for name in cie.keys { plt_endbr[name] = true }
   }
   let linker_object = assemble.linker_object(objects, object_sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt, marked, import_index)?
@@ -416,15 +416,11 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   var plt_sites: Map[plan.Site] = {}
   let linker_index = resolved.objects.len() - 1
   let linker_unit = resolved.objects[linker_index]
-  for index in range(linker_unit.first_global, linker_unit.symbols.len()) {
-    let symbol = linker_unit.symbols[index]
-    match symbol.place {
-      contract.InSection(section) => {
-        if section < linker_unit.sections.len() and linker_unit.sections[section].name == ".plt" {
-          plt_sites[symbol.name] = plan.Site(object: linker_index, symbol: index)
-        }
-      }
-      else => ()
+  let linker_table = linker_unit.symbols
+  for index in range(linker_unit.first_global, contract.symbol_count(linker_table)) {
+    let section = contract.symbol_in_section(linker_table, index)
+    if section != null and (section ?? 0) < linker_unit.sections.len() and linker_unit.sections[section ?? 0].name == ".plt" {
+      plt_sites[linker_table.names[index]] = plan.Site(object: linker_index, symbol: index)
     }
   }
   var resolution = {...resolved, slots: dynamic_slots, imports: imports, plt: plt_sites, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized, relax: effective.relax}
@@ -506,12 +502,12 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   if dynamic_output {
     let kept_index = versioning.import_index(kept_libraries, objects)
     for unit in objects {
-      for index in range(unit.first_global, unit.symbols.len()) {
-        let symbol = unit.symbols[index]
-        if !(symbol.place is contract.Undefined) { continue }
-        let key = version_names.symbol_key(symbol)
+      let table = unit.symbols
+      for index in range(unit.first_global, contract.symbol_count(table)) {
+        if !contract.symbol_undefined(table, index) { continue }
+        let key = version_names.symbol_key_at(table, index)
         if key not in imports or key in import_names { continue }
-        let target = versioning.resolve_import_indexed(kept_index, version_names.raw(symbol))
+        let target = versioning.resolve_import_indexed(kept_index, version_names.raw_at(table, index))
         if target.library != null {
           let shown = match target.binding {
             vtable.Needed(_, version, _) => f"{target.name}@{version}"

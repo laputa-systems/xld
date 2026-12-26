@@ -57,16 +57,19 @@ pure is_root(section: object.Section) -> Bool {
 # The section that symbol `index` of an object stands for once names are resolved, or null.
 pure section_of(resolution: plan.Resolution, object_index: Int, index: Int) -> Ref? {
   let unit = resolution.objects[object_index]
+  let table = unit.symbols
   var owner = object_index
-  var symbol = unit.symbols[index]
+  var target_table = table
+  var target_index = index
   if index >= unit.first_global {
-    if let Ok(site) = resolution.sites.get(symbol.name) {
+    if let Ok(site) = resolution.sites.get(symnames.symbol_key_at(table, index)) {
       owner = site.object
-      symbol = resolution.objects[site.object].symbols[site.symbol]
+      target_table = resolution.objects[site.object].symbols
+      target_index = site.symbol
     }
   }
-  match symbol.place {
-    object.InSection(section) => Ref(object: owner, section: section)
+  if let section = object.symbol_in_section(target_table, target_index) { return Ref(object: owner, section: section) }
+  match object.symbol_place(target_table, target_index) {
     object.InObject(other, section) => if other < resolution.objects.len() { Ref(object: other, section: section) } else { null }
     else => null
   }
@@ -75,7 +78,7 @@ pure section_of(resolution: plan.Resolution, object_index: Int, index: Int) -> R
 # The sections named by __start_NAME or __stop_NAME that nothing defines.
 pure bounded(resolution: plan.Resolution, named: Map[List[Ref]], object_index: Int, index: Int) -> List[Ref] {
   let unit = resolution.objects[object_index]
-  let name = unit.symbols[index].name
+  let name = unit.symbols.names[index]
   if index < unit.first_global or name in resolution.sites { return [] }
   for prefix in [START, STOP] {
     if name.starts_with(prefix) { return named.get(name.byte_slice(prefix.byte_len())) ?? [] }
@@ -86,9 +89,11 @@ pure bounded(resolution: plan.Resolution, named: Map[List[Ref]], object_index: I
 # Where each record of an .eh_frame section starts, and whether it is a CIE.
 type Records = {starts: List[Int], cie: List[Bool], end: Int}
 
-pure bindable(symbol: object.Symbol) -> Bool {
-  if symbol.bind != abi.STB_GLOBAL and symbol.bind != abi.STB_WEAK { return false }
-  symbol.visibility != STV_INTERNAL and symbol.visibility != STV_HIDDEN
+pure bindable(table: object.SymbolColumns, index: Int) -> Bool {
+  let bind = object.symbol_bind(table, index)
+  if bind != abi.STB_GLOBAL and bind != abi.STB_WEAK { return false }
+  let visibility = object.symbol_visibility(table, index)
+  visibility != STV_INTERNAL and visibility != STV_HIDDEN
 }
 
 # The code section a __patchable_function_entries table belongs to, when it names one through sh_link.
@@ -131,32 +136,44 @@ pure record_at(found: Records, offset: Int) -> Int {
 pure frames_of(resolution: plan.Resolution, object_index: Int, section_index: Int, into: Frames) -> Result[Frames, failure.LinkError] {
   let unit = resolution.objects[object_index]
   let found = records(unit, unit.sections[section_index])?
-  let entries = unit.relocations[section_index]
+  let table = unit.relocations[section_index]
+  let count = object.relocation_count(table)
+  let offsets = table.offsets
+  let symbols = table.symbols
+  let symbol_table = unit.symbols
   var first_offset: List[Int] = [-1 for _ in found.starts]
-  for entry in entries {
-    let record = record_at(found, entry.offset)
-    if record >= 0 and !found.cie[record] and (first_offset[record] < 0 or entry.offset < first_offset[record]) { first_offset[record] = entry.offset }
+  for index in range(count) {
+    let offset = offsets[index]
+    let record = record_at(found, offset)
+    if record >= 0 and !found.cie[record] and (first_offset[record] < 0 or offset < first_offset[record]) { first_offset[record] = offset }
   }
   var roots = into.roots
   var later = into.later
   var root_names = into.root_names
   var later_names = into.later_names
-  for entry in entries {
-    let record = record_at(found, entry.offset)
-    let target = section_of(resolution, object_index, entry.symbol)
+  for index in range(count) {
+    let offset = offsets[index]
+    let symbol_index = symbols[index]
+    let record = record_at(found, offset)
+    let target = section_of(resolution, object_index, symbol_index)
     var name = ""
-    if entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
-      let key = symnames.symbol_key(unit.symbols[entry.symbol])
+    if symbol_index >= unit.first_global and symbol_index < object.symbol_count(symbol_table) {
+      let key = symnames.symbol_key_at(symbol_table, symbol_index)
       if key not in resolution.sites { name = key }
     }
     if record < 0 or found.cie[record] {
       if target != null { roots += [target] }
       if name != "" { root_names += [name] }
-    } else if entry.offset != first_offset[record] {
+    } else if offset != first_offset[record] {
       # The function is the FDE's first relocation. Without one, the record keeps nothing alive.
-      let function = entries |> where .offset == first_offset[record]
       var owner: Ref? = null
-      if !function.is_empty() { owner = section_of(resolution, object_index, function[0].symbol) }
+      var seen_function = false
+      for at in range(count) {
+        if !seen_function and offsets[at] == first_offset[record] {
+          owner = section_of(resolution, object_index, symbols[at])
+          seen_function = true
+        }
+      }
       if owner == null {
         if target != null { roots += [target] }
         if name != "" { root_names += [name] }
@@ -233,10 +250,10 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
     }
   } else if wanted.output_kind is request.Shared or wanted.export_dynamic or wanted.gc_keep_exported {
     for object_index, unit in objects {
-      for index in range(unit.first_global, unit.symbols.len()) {
-        let symbol = unit.symbols[index]
-        if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
-        if !bindable(symbol) { continue }
+      let table = unit.symbols
+      for index in range(unit.first_global, object.symbol_count(table)) {
+        if object.symbol_undefined(table, index) or object.symbol_common(table, index) or object.symbol_absolute(table, index) { continue }
+        if !bindable(table, index) { continue }
         let target = section_of(resolution, object_index, index)
         if target != null { roots += [target] }
       }
@@ -244,10 +261,10 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
   }
   if wanted.gc_keep_exported and exported != null {
     for object_index, unit in objects {
-      for index in range(unit.first_global, unit.symbols.len()) {
-        let symbol = unit.symbols[index]
-        if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
-        if !bindable(symbol) { continue }
+      let table = unit.symbols
+      for index in range(unit.first_global, object.symbol_count(table)) {
+        if object.symbol_undefined(table, index) or object.symbol_common(table, index) or object.symbol_absolute(table, index) { continue }
+        if !bindable(table, index) { continue }
         let target = section_of(resolution, object_index, index)
         if target != null { roots += [target] }
       }
@@ -270,14 +287,19 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
     var reached: List[Ref] = frames.later.get(slot) ?? []
     for name in frames.later_names.get(slot) ?? [] { marked[name] = true }
     let unit = objects[item.object]
-    for entry in unit.relocations[item.section] {
-      let target = section_of(resolution, item.object, entry.symbol)
+    let table = unit.relocations[item.section]
+    let entry_symbols = table.symbols
+    let symbol_table = unit.symbols
+    let symbol_count = object.symbol_count(symbol_table)
+    for index in range(object.relocation_count(table)) {
+      let symbol_index = entry_symbols[index]
+      let target = section_of(resolution, item.object, symbol_index)
       if target != null { reached += [target] }
-      if entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
-        let key = symnames.symbol_key(unit.symbols[entry.symbol])
+      if symbol_index >= unit.first_global and symbol_index < symbol_count {
+        let key = symnames.symbol_key_at(symbol_table, symbol_index)
         if key not in resolution.sites { marked[key] = true }
       }
-      reached += bounded(resolution, named, item.object, entry.symbol)
+      reached += bounded(resolution, named, item.object, symbol_index)
     }
     for target in reached {
       if !live[target.object][target.section] {
@@ -299,7 +321,7 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
       }
       removed += [f"{paths.label(unit.name)}:({section.name})"]
       sections[section_index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
-      relocations[section_index] = []
+      relocations[section_index] = object.empty_relocations()
     }
     kept += [{...unit, sections: sections, relocations: relocations}]
   }
