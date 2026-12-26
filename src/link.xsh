@@ -4,6 +4,7 @@ use src.contracts.failure
 use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
+use src.debug.compact as debug_compact
 use src.debug.dwarf
 use src.debug.index as debug_index
 use src.debug.inputs as debug_inputs
@@ -123,7 +124,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
-    Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
   ]
@@ -347,6 +347,14 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   let provided_result = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
   resolution = {...resolution, objects: provided_result.objects}
   warnings += provided_result.warnings
+  var debug_moved: List[debug_index.Moved] = []
+  if effective.compact_debug and !effective.oformat_binary and effective.z_sectionheader and !layout.ordered and !effective.emit_relocs {
+    let compacted = debug_compact.compact(resolution, layout)?
+    if compacted.changed {
+      layout = compacted.layout
+      debug_moved = compacted.moved
+    }
+  }
   var gdb_index_bytes: Bytes? = null
   if effective.gdb_index {
     let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
@@ -358,7 +366,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
       addr: image.section_bytes(resolution, layout, ".debug_addr")?,
       rnglists: image.section_bytes(resolution, layout, ".debug_rnglists")?,
     )
-    gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
+    gdb_index_bytes = debug_index.write_index(index, layout.positions, sections, debug_moved)?
   }
   let pie_kind = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.StaticPie
   # -Ttext-segment makes a PIE or static PIE a fixed-address ET_EXEC while keeping its PIE dynamic flags.
