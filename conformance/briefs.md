@@ -719,6 +719,10 @@ Measure against mold and lld on the workloads of `docs/qualification.md`, fix wh
 
 Split `XLD_TIMING`'s `emit` mark into `relocate`, `pack` and `emit`: `relocate` after every chunk's piece bytes (including `--emit-relocs` preparation) are computed, `pack` after chunk contents, compression, gaps and program headers are packed into runs at their offsets, and `emit` after the symbol table, section header table, file header and trailing bytes are serialized. `image.image` composes the three with identical bytes. `dev/perf-report.xsh` lists the new marks.
 
+## perf-substrate-adopt
+
+Needs an XSH release whose pin carries `bytes.read_le`/`read_be`/`read_signed`, `bytes.with_le`/`with_be`/`with_bytes` (in-place copy-on-write writes), `Path.name_bytes`/`basename_bytes`/`ext_bytes`/`with_ext_bytes`, `FsEntry.name_bytes` and shared/frozen list iteration (XSH master `12107b5fc`). Once `tools.toml` is bumped to that release and both lab images are rebuilt and the lab locks refrozen: replace `bytes.unpack_le`/`unpack_be` in the hot paths with the allocation-free `bytes.read_le`/`read_be` (start with `src/elf/fields.xsh` and `src/elf/object.xsh`'s relocation reader), use in-place `bytes.with_le`/`with_bytes` in `src/reloc/apply.xsh`'s `relocated` buffer construction where the bytes are uniquely owned, and use the byte-native `Path` accessors in `src/io/host_paths.xsh`. Keep output bytes identical (the ratchet's output SHA-256 must not move), add `tests/elf/fields_test.xsh`, re-run `make check`, the native scores on both processors and `make perf --record` on both hosts, and record the per-phase deltas against the `ceb66f6` baseline in `docs/performance.md` and `conformance/perf.tsv`.
+
 ## crabc-static
 
 Qualify the crabc static sysroot the owner names. Blocked: no artifact is pinned.
