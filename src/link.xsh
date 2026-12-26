@@ -117,7 +117,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
-    Refusal(asked: wanted.allow_shlib_undefined == false, option: "--no-allow-shlib-undefined"),
     Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
@@ -225,7 +224,12 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   for message in segs.execstack_warnings(effective, objects) {
     if effective.no_warnings { } else if effective.fatal_warnings { errors += [message] } else { warnings += [message] }
   }
-  let repeated = symbols.duplicates(objects)
+  if effective.warn_common {
+    for message in symbols.common_warnings(objects, demangle_enabled: effective.demangle) {
+      if effective.no_warnings { } else if effective.fatal_warnings { errors += [message] } else { warnings += [message] }
+    }
+  }
+  let repeated = symbols.duplicates(objects, demangle_enabled: effective.demangle)
   if !repeated.is_empty() and !effective.allow_multiple_definition {
     if effective.noinhibit_exec { warnings += repeated } else { return Err(failure.LinkError.Report(lines: repeated)) }
   }
@@ -240,7 +244,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   }
   var removed: List[Str] = []
   if effective.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple)?, {...effective, undefined: defsym.references(effective)})?
+    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
   }
@@ -271,13 +275,52 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null, effective.start_stop)
-  let object_sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
+  let object_sites = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?.sites
   let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries)
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
-  let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
+  let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
+  var seen_shlibs: Map[Bool] = {}
+  var shlibs: List[unresolved.ShlibFile] = []
+  for input in loaded.libraries {
+    let soname = versioning.library_name(input)
+    if soname in seen_shlibs { continue }
+    seen_shlibs[soname] = true
+    var entries: List[unresolved.ShlibSymbol] = []
+    for item in input.library.symbols {
+      entries += [unresolved.ShlibSymbol(name: item.name, version: item.version, default_version: item.default_version, undefined: item.undefined, bind: item.bind, visibility: item.visibility)]
+    }
+    shlibs += [unresolved.ShlibFile(name: input.path, soname: soname, needed: input.library.needed, symbols: entries)]
+  }
+  let shlib_errors = unresolved.shlib_undefined(objects, defined.sites, shlibs, effective)
+  if !shlib_errors.is_empty() {
+    if effective.noinhibit_exec {
+      warnings += shlib_errors
+    } else {
+      return Err(failure.LinkError.Report(lines: shlib_errors))
+    }
+  }
+  var type_foreign: List[symbols.ForeignFile] = []
+  for input in kept_libraries {
+    type_foreign += [symbols.ForeignFile(name: input.path, symbols: [symbols.ForeignSymbol(name: item.name, kind: item.kind) for item in input.library.symbols])]
+  }
+  let type_warnings = symbols.type_mismatches(objects, type_foreign, defined.sites, demangle_enabled: effective.demangle)
+  if !type_warnings.is_empty() {
+    if effective.no_warnings {
+      ()
+    } else if effective.fatal_warnings {
+      return Err(failure.LinkError.Report(lines: type_warnings))
+    } else {
+      warnings += type_warnings
+    }
+  }
   objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
   objects = symbols.merge_visibility(objects)
+  var no_objects: List[contract.Object] = []
+  var foreign: Map[Bool] = {}
+  if dynamic_output { foreign = dynamicout.external_names(no_objects, kept_libraries, effective.output_kind) }
+  let discarded = unresolved.discarded_comdat(objects, defined.sites, foreign, effective)
+  if !discarded.is_empty() { return Err(failure.LinkError.Report(lines: discarded)) }
   let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
   if !applied.warnings.is_empty() {
     if effective.no_warnings {
@@ -291,13 +334,13 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   let dynamic_slots = got.slots(objects, machine, dynamic_output, got.relaxes_tlsld(machine, effective.output_kind, effective.relax))
   let plt_bti = machine is request.Arm64 and property.arm64_bti(properties.entries)
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt)?
-  let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
+  let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)
   if !required.errors.is_empty() { return Err(failure.LinkError.Report(lines: required.errors)) }
   warnings += required.warnings
-  let undefined = unresolved.references(resolved, effective, missing)
+  let undefined = unresolved.references(resolved, effective, missing, foreign)
   if !undefined.errors.is_empty() { return Err(failure.LinkError.Report(lines: undefined.errors)) }
   warnings += undefined.warnings
   let tolerate = !(missing is unresolved.MissingError) or effective.noinhibit_exec
