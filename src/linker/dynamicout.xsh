@@ -90,7 +90,8 @@ pure is_function(symbol: object.Symbol) -> Bool {
   symbol.kind == STT_FUNC or symbol.kind == STT_GNU_IFUNC
 }
 
-pure bindable(symbol: object.Symbol) -> Bool {
+## Whether a symbol's binding and visibility allow another module to bind it.
+export pure bindable(symbol: object.Symbol) -> Bool {
   let globally_visible = symbol.visibility == 0 or symbol.visibility == STV_PROTECTED
   (symbol.bind == abi.STB_GLOBAL or symbol.bind == abi.STB_WEAK) and globally_visible
 }
@@ -111,7 +112,8 @@ pure is_protected(symbol: object.Symbol, wanted: request.Request) -> Bool {
   symbol.visibility == STV_PROTECTED or protected_by_bsymbolic(symbol, wanted)
 }
 
-pure preemptible(symbol: object.Symbol, wanted: request.Request, applied: versioning.Applied?, name: Str) -> Bool {
+## Whether a definition can be interposed by another module at run time.
+export pure preemptible(symbol: object.Symbol, wanted: request.Request, applied: versioning.Applied?, name: Str) -> Bool {
   if !bindable(symbol) { return false }
   var listed = false
   if let settings = applied {
@@ -126,6 +128,14 @@ pure preemptible(symbol: object.Symbol, wanted: request.Request, applied: versio
   !is_protected(symbol, wanted) or listed
 }
 
+## Whether a defined symbol is visible to other modules in this output.
+export pure exported_symbol(symbol: object.Symbol, kind: request.OutputKind, applied: versioning.Applied?, name: Str) -> Bool {
+  if !bindable(symbol) { return false }
+  if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { return false }
+  if let settings = applied { return settings.exported.get(name) ?? false }
+  kind == request.Shared
+}
+
 type Export = {name: Str, symbol: object.Symbol, binding: vtable.Binding? = null}
 
 pure exports_of(objects: List[object.Object], sites: Map[plan.Site], wanted: request.Request, applied: versioning.Applied?, kind: request.OutputKind) -> List[Export] {
@@ -137,9 +147,7 @@ pure exports_of(objects: List[object.Object], sites: Map[plan.Site], wanted: req
       if symbol.place is object.Undefined or symbol.place is object.Common or symbol.place is object.Absolute { continue }
       if let Ok(site) = sites.get(symbol.name) {
         if site.object != object_index or site.symbol != index { continue }
-        var take = kind == request.Shared
-        if let settings = applied { take = settings.exported.get(symbol.name) ?? false }
-        if take { result += [Export(name: symbol.name, symbol: symbol)] }
+        if exported_symbol(symbol, kind, applied, symbol.name) { result += [Export(name: symbol.name, symbol: symbol)] }
       }
     }
   }

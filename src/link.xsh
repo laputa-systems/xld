@@ -241,7 +241,12 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   }
   var groups: List[icf.Group] = []
   if effective.icf != request.IcfOff {
-    let folded = icf.fold(objects, effective)?
+    var applied: versioning.Applied? = null
+    if effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.Exec {
+      let sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
+      applied = versioning.apply(objects, sites, loaded.libraries, effective, version_sources)?
+    }
+    let folded = icf.fold(objects, effective, applied: applied)?
     objects = folded.objects
     groups = folded.groups
   }
