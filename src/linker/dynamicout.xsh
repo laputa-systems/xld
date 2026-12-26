@@ -103,16 +103,25 @@ pure protected_by_bsymbolic(symbol: object.Symbol, wanted: request.Request) -> B
   }
 }
 
+# A protected definition, by visibility or -Bsymbolic, is exported but bound locally: a reference inside the defining
+# module keeps its own address, so the loader never interposes it.
+pure is_protected(symbol: object.Symbol, wanted: request.Request) -> Bool {
+  symbol.visibility == STV_PROTECTED or protected_by_bsymbolic(symbol, wanted)
+}
+
 pure preemptible(symbol: object.Symbol, wanted: request.Request, applied: versioning.Applied?, name: Str) -> Bool {
   if !bindable(symbol) { return false }
+  var listed = false
   if let settings = applied {
+    if settings.localized.get(name) ?? false { return false }
+    listed = settings.listed.get(name) ?? false
     if let Ok(exported) = settings.exported.get(name) {
       if !exported { return false }
-      if protected_by_bsymbolic(symbol, wanted) and !(settings.listed.get(name) ?? false) { return false }
+      if is_protected(symbol, wanted) and !listed { return false }
       return true
     }
   }
-  !protected_by_bsymbolic(symbol, wanted)
+  !is_protected(symbol, wanted) or listed
 }
 
 type Export = {name: Str, symbol: object.Symbol, binding: vtable.Binding? = null}
@@ -1124,6 +1133,11 @@ pure build_rela_plt(machine: request.Machine, names: List[Str], gotplt_index: In
   ))
 }
 
+# Whether a symbol name is one of the linker-defined section boundaries that -z start-stop-visibility=protected exports.
+pure boundary_name(name: Str) -> Bool {
+  name.starts_with("__start_") or name.starts_with("__stop_")
+}
+
 ## The .interp section that names the program interpreter at path.
 export pure interpreter(path: Str) -> linker.Part {
   let data = bytes.concat([bytes.from_text(path), b"\0"])
@@ -1133,8 +1147,10 @@ export pure interpreter(path: Str) -> linker.Part {
   )
 }
 
-## The parts to add after the base linker object for a dynamic PIE or shared library. objects.len() is the final linker
-## object's index, and the base object's section indices stay the same in the joined object.
+## The parts to add after the base linker object for a dynamic PIE, shared library or exporting executable.
+## objects.len() is the final linker object's index, and the base object's section indices stay the same in the joined
+## object. extra holds the linker's own definitions that can become dynamic symbols: --defsym aliases, PROVIDE symbols,
+## common storage and the boundary symbols.
 export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], applied: versioning.Applied? = null, extra: List[object.Symbol] = [], plt_bti: Bool = false, plt_pac: Bool = false) -> Result[List[linker.Part], failure.LinkError] {
   let kind = wanted.output_kind
   let objects_len = objects.len()
@@ -1143,6 +1159,30 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   var extra_map: Map[object.Symbol] = {}
   for symbol in extra { extra_map[symbol.name] = symbol }
   let plan = plan_imports(objects, sites, extra_map, import_set, libraries, machine, wanted)?
+  var exports = exports_of(objects, sites, wanted, applied, kind)
+  var seen: Map[Bool] = {}
+  for item in exports { seen[item.name] = true }
+  if kind == request.Exec {
+    for entry in plan.exports {
+      if entry.name in seen { continue }
+      seen[entry.name] = true
+      exports += [entry]
+    }
+  }
+  for symbol in extra {
+    if !bindable(symbol) or symbol.place is object.Undefined or symbol.place is object.Common { continue }
+    var take = kind == request.Shared or wanted.export_dynamic
+    if wanted.dynamic_list_data and !is_function(symbol) { take = true }
+    if wanted.z_start_stop_visibility_protected and boundary_name(symbol.name) { take = true }
+    if let settings = applied {
+      if settings.listed.get(symbol.name) ?? false { take = true }
+      if settings.localized.get(symbol.name) ?? false { take = false }
+    }
+    if !take { continue }
+    if symbol.name in seen { continue }
+    seen[symbol.name] = true
+    exports += [Export(name: symbol.name, symbol: symbol)]
+  }
   var names: List[Str] = []
   for raw in plt_names(objects, sites, extra_map, import_set, machine, kind, wanted, applied) {
     let name = plan.alias_of.get(raw) ?? raw
@@ -1156,30 +1196,6 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   while object_index < objects_len {
     scan = scan_objects(scan, objects, object_index, machine, kind, sites, import_set, plan.promoted, extra_map, slots, got_index, objects_len, wanted, applied)?
     object_index += 1
-  }
-  var exports: List[Export] = []
-  if kind == request.Shared or kind == request.Pie or kind == request.Exec {
-    exports = exports_of(objects, sites, wanted, applied, kind)
-    var seen: Map[Bool] = {}
-    for item in exports { seen[item.name] = true }
-    if kind == request.Exec {
-      for entry in plan.exports {
-        if entry.name in seen { continue }
-        seen[entry.name] = true
-        exports += [entry]
-      }
-    }
-    for symbol in extra {
-      if !bindable(symbol) or symbol.place is object.Undefined or symbol.place is object.Common { continue }
-      var take = kind == request.Shared or wanted.export_dynamic
-      if let settings = applied {
-        if settings.listed.get(symbol.name) ?? false { take = true }
-      }
-      if !take { continue }
-      if symbol.name in seen { continue }
-      seen[symbol.name] = true
-      exports += [Export(name: symbol.name, symbol: symbol)]
-    }
   }
   var exported_names: Map[Bool] = {}
   for entry in exports { exported_names[entry.name] = true }

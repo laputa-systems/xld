@@ -61,14 +61,17 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
 export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, merged: linker.Part, frames: linker.Part, properties: linker.Part, wanted: request.Request, libraries: List[inputs.DynamicInput] = [], slots: Map[Int] = {}, applied: versioning.Applied? = null, provided: linker.Part = linker.Part(sections: [], symbols: [], relocations: []), plt_bti: Bool = false, plt_pac: Bool = false) -> Result[object.Object, failure.LinkError] {
   let dynamic = wanted.output_kind is request.Pie or wanted.output_kind is request.Shared or wanted.output_kind is request.Exec
   let got_part = got.part(objects, sites, machine, dynamic)
-  let edges = boundaries.part(objects + [defsym.target_references(wanted.defsyms, machine)], sites, wanted.physical_image_base != null, true)
+  let edges = boundaries.part(objects + [defsym.target_references(wanted.defsyms, machine)], sites, wanted.physical_image_base != null, true, wanted.start_stop, wanted.z_start_stop_visibility_protected)
   let defined_edges = edges.symbols + [symbol for symbol in got_part.symbols if symbol.name != "" and !(symbol.place is object.Undefined)]
   let aliases = defsym.part(objects, sites, defined_edges, wanted.defsyms)?
+  let commons_part = commons.part(objects, sites)
+  let exports_requested = wanted.export_dynamic or !wanted.dynamic_list.is_empty() or wanted.dynamic_list_data
+  let dynamic_tables = dynamic or (wanted.output_kind is request.Static and exports_requested)
   let parts = [
     merged,
     frames,
     properties,
-    commons.part(objects, sites),
+    commons_part,
     buildid.part(wanted.build_id),
     defsym.unshadowed(edges, aliases),
     got_part,
@@ -77,11 +80,12 @@ export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], m
     provided,
   ]
   if wanted.output_kind == request.StaticPie { return Ok(join(parts + staticpie.parts(objects, join(parts, machine), sites, machine, wanted)?, machine)) }
-  if !dynamic {
+  if !dynamic_tables {
     let linker_path = wanted.dynamic_linker ?? ""
     if linker_path != "" { return Ok(join(parts + [dynamicout.interpreter(linker_path)], machine)) }
     return Ok(join(parts, machine))
   }
   let base = join(parts, machine)
-  Ok(join(parts + dynamicout.parts(objects, base, sites, machine, wanted, libraries, slots, applied, aliases.symbols + provided.symbols, plt_bti, plt_pac)?, machine))
+  let extra = aliases.symbols + provided.symbols + commons_part.symbols + edges.symbols
+  Ok(join(parts + dynamicout.parts(objects, base, sites, machine, wanted, libraries, slots, applied, extra, plt_bti, plt_pac)?, machine))
 }

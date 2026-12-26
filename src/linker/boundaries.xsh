@@ -4,9 +4,11 @@ use src.contracts.abi
 use src.contracts.linker
 use src.contracts.object
 use src.contracts.plan
+use src.elf.names
 use src.layout.initfini
 
 const STV_HIDDEN = 2
+const MERGED_NAMES = [".text", ".rodata", ".data", ".bss", ".tdata", ".tbss"]
 
 # The linker-defined names an input may not replace except when no input defines them: end, etext, edata, __dso_handle.
 const CONDITIONAL_NAMES = ["end", "etext", "edata", "__dso_handle"]
@@ -21,6 +23,40 @@ const ALWAYS_NAMES = [
 ## Whether a section name is a C identifier, so that `__start_NAME` and `__stop_NAME` can bound it.
 export pure is_identifier(name: Str) -> Bool {
   rx"^[A-Za-z_][A-Za-z0-9_]*$".matches(name)
+}
+
+pure merged_name(name: Str) -> Str {
+  if name == ".data.rel.ro" or name.starts_with(".data.rel.ro.") { return ".data.rel.ro" }
+  for base in MERGED_NAMES {
+    if name == base or name.starts_with(base + ".") { return base }
+  }
+  name
+}
+
+# The suffix of __start_NAME and __stop_NAME for an output section, or null when it gets none. A C identifier is used
+# as is; with --start-stop a section name loses its leading dot and each byte that is not a letter or digit becomes _.
+pure start_stop_suffix(name: Str, start_stop: Bool) -> Str? {
+  if is_identifier(name) { return name }
+  if !start_stop { return null }
+  let bare = names.encode(name)
+  var start = 0
+  if bare.len() > 0 and (bare.byte_at(0) ?? 0) == 46 { start = 1 }
+  var out: List[Int] = []
+  for index in range(start, bare.len()) {
+    let byte = bare.byte_at(index) ?? 0
+    if (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) {
+      out += [byte]
+    } else {
+      out += [95]
+    }
+  }
+  match bytes.from_ints(out) {
+    Ok(data) => match data.utf8() {
+      Ok(text) => text
+      Err(_) => ""
+    }
+    Err(_) => ""
+  }
 }
 
 pure boundary(name: Str, section_names: Map[Bool]) -> object.Place? {
@@ -99,9 +135,18 @@ pure physical_boundary(name: Str, section_names: Map[Bool], physical: Bool) -> o
 }
 
 # Whether a synthetic symbol of this name overrides an input definition, as the donor's internal object takes priority.
-pure always_synthetic(name: Str, section_names: Map[Bool], physical: Bool) -> Bool {
+pure always_synthetic(name: Str, section_names: Map[Bool], physical: Bool, start_stop: Bool = false) -> Bool {
   if name in CONDITIONAL_NAMES { return false }
   if name in ALWAYS_NAMES or boundary(name, section_names) != null or physical_boundary(name, section_names, physical) != null { return true }
+  if start_stop {
+    for prefix in ["__start_", "__stop_"] {
+      if !name.starts_with(prefix) { continue }
+      let suffix = name.byte_slice(prefix.byte_len())
+      for {key: section} in section_names {
+        if start_stop_suffix(section, start_stop) == suffix { return true }
+      }
+    }
+  }
   for array in [abi.SHT_INIT_ARRAY, abi.SHT_FINI_ARRAY, abi.SHT_PREINIT_ARRAY] {
     let stem = initfini.name_of(array).byte_slice(1)
     if name == f"__{stem}_start" or name == f"__{stem}_end" { return true }
@@ -114,7 +159,7 @@ pure table(objects: List[object.Object]) -> Map[Bool] {
   for unit in objects {
     for section in unit.sections {
       if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
-      if is_identifier(section.name) { section_names[section.name] = true }
+      if is_identifier(section.name) { section_names[merged_name(section.name)] = true }
     }
   }
   section_names
@@ -122,7 +167,7 @@ pure table(objects: List[object.Object]) -> Map[Bool] {
 
 ## Turns input definitions of synthetic symbols that the donor's internal object overrides into references, so the
 ## linker object's definition wins without a duplicate. end, etext, edata and __dso_handle keep an input definition.
-export pure overridden(objects: List[object.Object], physical: Bool = false) -> List[object.Object] {
+export pure overridden(objects: List[object.Object], physical: Bool = false, start_stop: Bool = false) -> List[object.Object] {
   let section_names = table(objects)
   var result: List[object.Object] = []
   for unit in objects {
@@ -131,7 +176,7 @@ export pure overridden(objects: List[object.Object], physical: Bool = false) -> 
     for index in range(unit.first_global, symbols.len()) {
       let symbol = symbols[index]
       if symbol.place is object.Undefined { continue }
-      if !always_synthetic(symbol.name, section_names, physical) { continue }
+      if !always_synthetic(symbol.name, section_names, physical, start_stop) { continue }
       symbols[index] = {...symbol, value: 0, size: 0, bind: abi.STB_GLOBAL, place: object.Undefined}
       changed = true
     }
@@ -140,8 +185,23 @@ export pure overridden(objects: List[object.Object], physical: Bool = false) -> 
   result
 }
 
-pure synthetic(name: Str, place: object.Place) -> object.Symbol {
-  object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: STV_HIDDEN, place: place)
+pure synthetic(name: Str, place: object.Place, visibility: Int = STV_HIDDEN) -> object.Symbol {
+  object.Symbol(name: name, value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: visibility, place: place)
+}
+
+pure section_names_in_order(objects: List[object.Object]) -> List[Str] {
+  var names: List[Str] = []
+  var seen: Map[Bool] = {}
+  for unit in objects {
+    for section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
+      let name = merged_name(section.name)
+      if name in seen { continue }
+      seen[name] = true
+      names += [name]
+    }
+  }
+  names
 }
 
 pure boundaries_in_order(objects: List[object.Object]) -> List[Str] {
@@ -176,20 +236,23 @@ pure physical_in_order(objects: List[object.Object]) -> List[Str] {
   names
 }
 
-## Defines each boundary symbol that an input refers to and none defines. With physical, also defines the physical
-## start and stop symbols of every allocated section with an identifier name, as --physical-image-base does. With
-## complete, also defines every standard synthetic symbol, including unreferenced ones, as the donor emits.
-export pure part(objects: List[object.Object], sites: Map[plan.Site], physical: Bool = false, complete: Bool = false) -> linker.Part {
+## Defines each boundary symbol, for every section that has a C identifier name or, with --start-stop, a sanitized
+## one; protected makes the boundary symbols exported with default visibility instead of hidden. With physical, also
+## defines the physical start and stop symbols of every allocated section with an identifier name, as
+## --physical-image-base does. With complete, also defines every standard synthetic symbol, including unreferenced
+## ones, as the donor emits.
+export pure part(objects: List[object.Object], sites: Map[plan.Site], physical: Bool = false, complete: Bool = false, start_stop: Bool = false, protected: Bool = false) -> linker.Part {
   var section_names: Map[Bool] = {}
   var arrays: Map[Bool] = {}
   for unit in objects {
     for section in unit.sections {
       if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
-      section_names[section.name] = true
+      section_names[merged_name(section.name)] = true
       let array = initfini.output_name(section.name, section.kind)
       if array != null { arrays[array] = true }
     }
   }
+  let boundary_visibility = if protected { 0 } else { STV_HIDDEN }
   var symbols: List[object.Symbol] = []
   var seen: Map[Bool] = {}
   if physical {
@@ -210,22 +273,22 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site], physical: 
       if symbol.name in seen { continue }
       if symbol.place is object.Undefined {
         if symbol.name in sites { continue }
-      } else if !complete or !always_synthetic(symbol.name, section_names, physical) {
+      } else if !complete or !always_synthetic(symbol.name, section_names, physical, start_stop) {
         continue
       }
-      if symbol.name in sites and !always_synthetic(symbol.name, section_names, physical) { continue }
-      seen[symbol.name] = true
+      if symbol.name in sites and !always_synthetic(symbol.name, section_names, physical, start_stop) { continue }
       let fixed = standard(symbol.name, arrays)
       let place = if fixed != null { fixed } else { boundary(symbol.name, section_names) }
       if place != null {
-        symbols += [synthetic(symbol.name, place)]
+        seen[symbol.name] = true
+        symbols += [synthetic(symbol.name, place, if fixed == null { boundary_visibility } else { STV_HIDDEN })]
       }
     }
   }
   if complete {
     for name in ALWAYS_NAMES + CONDITIONAL_NAMES {
       if name in seen { continue }
-      if name in sites and !always_synthetic(name, section_names, physical) { continue }
+      if name in sites and !always_synthetic(name, section_names, physical, start_stop) { continue }
       let fixed = standard(name, arrays)
       if fixed != null {
         seen[name] = true
@@ -237,7 +300,20 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site], physical: 
       let place = boundary(name, section_names)
       if place != null {
         seen[name] = true
-        symbols += [synthetic(name, place)]
+        symbols += [synthetic(name, place, boundary_visibility)]
+      }
+    }
+    if start_stop {
+      for name in section_names_in_order(objects) {
+        let suffix = start_stop_suffix(name, start_stop)
+        if suffix == null { continue }
+        for prefix in ["__start_", "__stop_"] {
+          let symbol_name = prefix + (suffix ?? "")
+          if symbol_name in seen or symbol_name in sites { continue }
+          seen[symbol_name] = true
+          let place = if prefix == "__start_" { object.ChunkStart(name) } else { object.ChunkEnd(name) }
+          symbols += [synthetic(symbol_name, place, boundary_visibility)]
+        }
       }
     }
     if physical {
