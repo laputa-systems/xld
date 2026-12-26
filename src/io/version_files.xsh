@@ -3,9 +3,11 @@
 
 use src.contracts.failure
 use src.contracts.request
+use src.io.rooting
 use src.io.scripts
 use src.linker.versioning
 use src.version.assign
+use src.report.diagnostics
 use src.version.versions
 
 proc decoded(path: Str, data: Bytes) -> Result[Str, failure.LinkError] {
@@ -18,9 +20,11 @@ proc decoded(path: Str, data: Bytes) -> Result[Str, failure.LinkError] {
 # The donor opens a version script as given, then searches the library paths for it with a leading slash stripped.
 proc read_version_script(path: Str, wanted: request.Request) -> Result[Str, failure.LinkError] {
   let stripped = if path.starts_with("/") { path.byte_slice(1) } else { path }
-  var candidates: List[Str] = [path]
+  let chroot = wanted.chroot ?? ""
+  var candidates: List[Str] = [rooting.under(chroot, path)]
   for directory in wanted.library_paths {
-    candidates += [if directory.is_empty() { stripped } else { f"{directory}/{stripped}" }]
+    let joined = if directory.is_empty() { stripped } else { f"{directory}/{stripped}" }
+    candidates += [rooting.under(chroot, joined)]
   }
   for candidate in candidates {
     match fp"{candidate}".read_bytes() {
@@ -34,7 +38,7 @@ proc read_version_script(path: Str, wanted: request.Request) -> Result[Str, fail
 proc read_dynamic_list(path: Str) -> Result[Str, failure.LinkError] {
   match fp"{path}".read_bytes() {
     Ok(data) => decoded(path, data)
-    Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {error.message}"))
+    Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {diagnostics.reason(error.message)}"))
   }
 }
 

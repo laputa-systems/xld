@@ -5,6 +5,7 @@
 use src.contracts.failure
 use src.contracts.request
 use src.elf.fields
+use src.io.rooting
 use src.script.expr
 use src.script.parse
 use src.script.tokens
@@ -81,22 +82,25 @@ pure not_found(script: Str, line: Int, name: Str) -> failure.LinkError {
 # is next to the script and then as given, then under each library directory.
 proc locate(script: Str, member: parse.Member, wanted: request.Request) -> Result[Target, failure.LinkError] {
   let sysroot = wanted.sysroot ?? ""
+  let chroot = wanted.chroot ?? ""
   match member.source {
     parse.Library(name) => Ok(Searched(name))
-    parse.Sysroot(rest) => Ok(Opened(sysroot + rest))
+    parse.Sysroot(rest) => Ok(Opened(rooting.under(chroot, sysroot + rest)))
     parse.File(name) => {
       let absolute = name.starts_with("/")
-      if absolute and in_sysroot(script, sysroot) { return Ok(Opened(sysroot + name)) }
+      if absolute and in_sysroot(script, sysroot) { return Ok(Opened(rooting.under(chroot, sysroot + name))) }
       if !absolute {
         let parent = fp"{script}".parent().display()
         let beside = if parent.is_empty() { name } else { fp"{parent}/{name}".normalize().display() }
         if usable(beside, wanted.machine) { return Ok(Opened(beside)) }
       }
-      if usable(name, wanted.machine) { return Ok(Opened(name)) }
+      let direct = rooting.under(chroot, name)
+      if usable(direct, wanted.machine) { return Ok(Opened(direct)) }
       for directory in wanted.library_paths {
         let relative = if absolute { name.byte_slice(1) } else { name }
         let candidate = if directory.is_empty() { relative } else { f"{directory}/{relative}" }
-        if usable(candidate, wanted.machine) { return Ok(Opened(candidate)) }
+        let host = rooting.under(chroot, candidate)
+        if usable(host, wanted.machine) { return Ok(Opened(host)) }
       }
       Err(not_found(script, member.line, name))
     }

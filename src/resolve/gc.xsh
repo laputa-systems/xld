@@ -11,6 +11,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.elf.fields
 use src.linker.boundaries
+use src.report.paths
 use src.resolve.unresolved
 
 ## The objects with their unreachable sections discarded, and one `FILE:(SECTION)` line for each of them in input order.
@@ -213,7 +214,7 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request) -> Res
     var relocations = unit.relocations
     for section_index, section in unit.sections {
       if live[object_index][section_index] { continue }
-      removed += [f"{unit.name}:({section.name})"]
+      removed += [f"{paths.label(unit.name)}:({section.name})"]
       sections[section_index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
       relocations[section_index] = []
     }

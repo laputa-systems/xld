@@ -55,6 +55,34 @@ test a_comment_starting_with_rustc_marks_a_rust_object {
   assert !(parse(build.file({...spec, sections: spec.sections + [other]}))?.is_rust)
 }
 
+pure crel_section(data: Bytes) -> build.Section {
+  build.Section(name: b".rela.text", kind: 1073741844, flags: 64, align: 8, link: 5, info: 1, data: data)
+}
+
+test reads_a_crel_relocation_table {
+  let spec = build.sample_spec(false)
+  let unit = parse(build.file(replaced(spec, 1, crel_section(b"\x0c\x27\x03\x04\x7c"))))?
+  assert unit.relocations[1] == [object.Relocation(offset: 4, kind: 4, symbol: 3, addend: -4)]
+  assert unit.sections[2].kind == abi.SHT_RELA
+}
+
+test refuses_crel_defects {
+  let spec = build.sample_spec(false)
+  assert refuses(build.file(replaced(spec, 1, crel_section(b""))), "the CREL header is empty")
+  assert refuses(build.file(replaced(spec, 1, crel_section(b"\x0c"))), "a CREL record is truncated")
+  assert refuses(build.file(replaced(spec, 1, crel_section(b"\x0c\x03\x80"))), "symbol delta of CREL relocation 0 is truncated")
+  assert refuses(build.file(replaced(spec, 1, crel_section(b"\x0c\x03\xe3\x00\x00"))), "relocation 0 names symbol 99")
+  assert refuses(build.file(replaced(spec, 1, crel_section(b"\x0c\x88\x01"))), "relocation 0 lies outside its section")
+}
+
+test every_truncation_of_a_crel_table_is_handled {
+  let spec = build.sample_spec(false)
+  let data = b"\x0c\x27\x03\x04\x7c"
+  for cut in range(data.len()) {
+    let _ = parse(build.file(replaced(spec, 1, crel_section(data.slice(0, length: cut)))))
+  }
+}
+
 test reads_a_comdat_group {
   let unit = parse(build.file(build.sample_spec(false)))?
   assert unit.groups == [object.Group(signature: "main", comdat: true, members: [1, 2])]

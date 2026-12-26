@@ -243,6 +243,7 @@ test a_static_pie_is_laid_out_from_zero_with_the_relro_region_first_and_page_ali
       let got = chunk_named(layout, ".got")
       let plain = chunk_named(layout, ".data")
       assert relro.address == first.address
+      assert relro.file_size <= relro.memory_size
       assert dynamic.address >= relro.address
       assert (relro.address + relro.memory_size) % PAGE == 0
       assert got.address + got.size <= relro.address + relro.memory_size
