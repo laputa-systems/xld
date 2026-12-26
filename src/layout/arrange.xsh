@@ -314,7 +314,20 @@ pure build_segments(chunks: List[plan.Chunk], headers: Int, base: Int, policy: s
   if interp != null { result += [interp ?? empty_segment(abi.PT_INTERP)] }
   let loadable = [chunk for chunk in chunks if chunk.flags.word_and(abi.SHF_ALLOC) != 0 and !is_tbss(chunk.kind, chunk.flags)]
   result += notes.segments(loadable, segs.note_flags(policy))
-  result += load_segments(chunks, headers, base, policy)
+  var loads = load_segments(chunks, headers, base, policy)
+  # The RELRO region is made read-only a page at a time, so the load that carries it must map through its page-aligned
+  # end even when the last section there is zero-filled and the next segment begins on the following page.
+  if relro_start != null and relro_end != null {
+    let start = relro_start ?? 0
+    let end = relro_end ?? 0
+    for index, segment in loads {
+      if segment.kind == abi.PT_LOAD and segment.address <= start and start < segment.address + segment.memory_size {
+        let reach = end - segment.address
+        if reach > segment.memory_size { loads[index] = {...segment, memory_size: reach} }
+      }
+    }
+  }
+  result += loads
   if dynamic != null { result += [dynamic ?? empty_segment(abi.PT_DYNAMIC)] }
   if first_thread_local >= 0 { result += [template_segment(chunks, policy.page)] }
   if table != null { result += [table ?? empty_segment(abi.PT_GNU_EH_FRAME)] }
