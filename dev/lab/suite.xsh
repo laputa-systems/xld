@@ -5,7 +5,9 @@
 type Case = {id: Str, machine: Str, script: Path, ladder: Bool}
 type Outcome = {id: Str, machine: Str, mode: Str, status: Str, sha256: Str, detail: Str}
 
-const CASE_SECONDS = 120
+# A donor case that takes under a minute alone (donor/exception compiles a dozen C++ variants) exceeded 120 s
+# when eight cases shared a loaded host; the cap guards hangs, not speed.
+const CASE_SECONDS = 300
 
 proc host_machine() -> Str {
   run.text uname -m |> trim()

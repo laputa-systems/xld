@@ -167,12 +167,27 @@ test arm64_slot_must_be_aligned {
   assert show(plt.header(.Arm64, 4096, 8196)) == "malformed"
 }
 
-test bti_landing_pad_is_refused_by_name {
-  match plt.entry(.Arm64, 4096, 8192, 0, true) {
-    Err(failure.LinkError.Unsupported {feature, ..}) => assert feature == "bti landing pad in a PLT entry"
-    else => assert false, "accepted"
-  }
-  assert show(plt.got_entry(.Arm64, 4096, 8192, true)) == "unsupported"
+test arm64_bti_and_pac_entries_keep_the_wide_form {
+  assert plt.entry_size(.Arm64, false, false) == 16
+  assert plt.entry_size(.Arm64, true, false) == 24
+  assert plt.entry_size(.Arm64, false, true) == 24
+  assert plt.entry_size(.Amd64, true, true) == 16
+  let landing = plt.entry(.Arm64, 4096, 8192, 0, true)?
+  assert landing.len() == 24
+  assert landing.hex().starts_with("5f2403d5")
+  assert word_at(landing, 4) != 0
+  let pac = plt.entry(.Arm64, 4096, 8192, 0, false, true)?
+  assert pac.len() == 24
+  assert word_at(pac, 12) == 3573752223
+  assert word_at(pac, 16) == 3592356384
+  let both = plt.entry(.Arm64, 4096, 8192, 0, true, true)?
+  assert both.len() == 24
+  assert both.hex().starts_with("5f2403d5")
+  assert word_at(both, 16) == 3573752223
+  assert word_at(both, 20) == 3592356384
+  let got = plt.got_entry(.Arm64, 4096, 8192, true)?
+  assert got.len() == 16
+  assert got.hex().starts_with("5f2403d5")
 }
 
 test addresses_must_be_in_the_address_space {

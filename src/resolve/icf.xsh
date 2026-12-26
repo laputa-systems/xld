@@ -12,6 +12,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.linker.boundaries
 use src.linker.ehframe
+use src.report.paths
 use src.resolve.symbols
 
 const SHT_LLVM_ADDRSIG = 1879002115
@@ -346,7 +347,7 @@ pure refine(keys: List[Str], edges: List[List[Int]]) -> List[Int] {
 
 pure display(objects: List[object.Object], r: Ref) -> Str {
   let unit = objects[r.object]
-  f"{unit.name}:({unit.sections[r.section].name})"
+  f"{paths.label(unit.name)}:({unit.sections[r.section].name})"
 }
 
 ## Folds identical sections of objects according to wanted.icf. The leader of each group is the first in input order

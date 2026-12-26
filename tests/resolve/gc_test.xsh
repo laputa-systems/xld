@@ -162,3 +162,10 @@ test a_broken_eh_frame_is_malformed {
     else => false
   }
 }
+
+test removed_lines_normalize_the_file_path {
+  let sections = [null_section(), code(".text.main"), code(".text.dead")]
+  let obj = unit("dir/../a.o", sections, [global("_start", object.InSection(1))], [[], [], []])
+  let result = collect([obj], "_start")?
+  assert result.removed == ["a.o:(.text.dead)"]
+}

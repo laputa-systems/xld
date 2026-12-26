@@ -99,6 +99,10 @@ export const PT_GNU_STACK = 1685382481
 export const PT_GNU_RELRO = 1685382482
 ## The `.note.gnu.property` section.
 export const PT_GNU_PROPERTY = 1685382483
+## Random data seeded by a loader.
+export const PT_OPENBSD_RANDOMIZE = 1705237478
+## AArch64 processor attributes.
+export const SHT_AARCH64_ATTRIBUTES = 1879048195
 ## Executable segment.
 export const PF_X = 1
 ## Writable segment.
