@@ -90,7 +90,7 @@ pure survey(objects: List[object.Object]) -> Result[Survey, failure.LinkError] {
     }
     if at.len() != unit.groups.len() { return Err(failure.malformed(unit.name, "the group sections do not match the groups read")) }
     for number, group in unit.groups {
-      if group.comdat {
+      if group.comdat and !group.signature.starts_with("wm4.") {
         if group.signature in seen {
           dead[owner][at[number]] = true
           for member in group.members { dead[owner][member] = true }

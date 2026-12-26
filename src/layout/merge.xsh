@@ -6,6 +6,7 @@ use src.contracts.failure
 use src.contracts.linker
 use src.contracts.object
 use src.contracts.request
+use src.layout.debug_sort
 
 ## The input objects with their merged sections discarded, and the sections that replace them. part.sections[k] is
 ## section FIRST_SECTION + k of the linker's object, which is objects[objects.len()]: join the part first.
@@ -32,6 +33,8 @@ type Entries = {
   data: List[Bytes],
   group_of: List[Int],
   align: List[Int],
+  members: List[List[Int]],
+  near: List[Bool],
 }
 
 # The distance from a PC-relative field's address to the end of the instruction, which the compiler folds into the
@@ -111,6 +114,7 @@ pure zeros(count: Int) -> Result[Bytes, failure.LinkError] {
 # Splits every mergeable section into entries and numbers the distinct ones in order of first appearance. A non-null
 # comment adds its NUL-terminated text to the .comment section, creating that section when no input has one.
 pure collect(objects: List[object.Object], comment: Str?) -> Entries {
+  let dwarf32 = debug_sort.classes(objects)
   var groups: List[Group] = []
   var group_ids: Map[Int] = {}
   var splits: Map[Split] = {}
@@ -118,6 +122,8 @@ pure collect(objects: List[object.Object], comment: Str?) -> Entries {
   var data: List[Bytes] = []
   var group_of: List[Int] = []
   var align: List[Int] = []
+  var members: List[List[Int]] = []
+  var near: List[Bool] = []
   for object_index, unit in objects {
     for index, section in unit.sections {
       if !is_candidate(unit, index) { continue }
@@ -129,6 +135,7 @@ pure collect(objects: List[object.Object], comment: Str?) -> Entries {
         group = groups.len()
         group_ids[key] = group
         groups += [Group(name: group_name(section), kind: section.kind, flags: section.flags, entry_size: section.entry_size, align: 1, size: 0)]
+        members += [[]]
       }
       var entries: List[Int] = []
       for position, start in starts {
@@ -142,8 +149,11 @@ pure collect(objects: List[object.Object], comment: Str?) -> Entries {
           data += [content]
           group_of += [group]
           align += [section.align]
-        } else if section.align > align[entry] {
-          align[entry] = section.align
+          members[group] += [entry]
+          near += [dwarf32[object_index]]
+        } else {
+          if section.align > align[entry] { align[entry] = section.align }
+          if dwarf32[object_index] { near[entry] = true }
         }
         entries += [entry]
       }
@@ -159,6 +169,7 @@ pure collect(objects: List[object.Object], comment: Str?) -> Entries {
     if group < 0 {
       group = groups.len()
       groups += [Group(name: ".comment", kind: abi.SHT_PROGBITS, flags: abi.SHF_MERGE + abi.SHF_STRINGS, entry_size: 1, align: 1, size: 0)]
+      members += [[]]
     }
     let content = bytes.concat([bytes.from_text(text), b"\0"])
     let entry_key = f"{group} {content.hex()}"
@@ -169,24 +180,40 @@ pure collect(objects: List[object.Object], comment: Str?) -> Entries {
       data += [content]
       group_of += [group]
       align += [1]
+      members[group] += [entry]
+      near += [false]
     }
   }
-  Entries(groups: groups, splits: splits, data: data, group_of: group_of, align: align)
+  Entries(groups: groups, splits: splits, data: data, group_of: group_of, align: align, members: members, near: near)
 }
 
-pure lay_out(found: Entries) -> Result[Laid, failure.LinkError] {
+pure measured(found: Entries, entries: List[Int]) -> Int {
+  var size = 0
+  for entry in entries {
+    size = aligned(size, found.align[entry]) + found.data[entry].len()
+  }
+  size
+}
+
+pure lay_out(found: Entries, sort: Bool, force: Bool) -> Result[Laid, failure.LinkError] {
   var groups = found.groups
-  var offsets: List[Int] = []
+  var offsets = [0 for _ in found.data]
   var pieces: List[List[Bytes]] = [[] for _ in groups]
-  for entry, content in found.data {
-    let group = found.group_of[entry]
-    let before = groups[group].size
-    let at = aligned(before, found.align[entry])
-    if at > before { pieces[group] += [zeros(at - before)?] }
-    pieces[group] += [content]
-    offsets += [at]
-    groups[group].size = at + content.len()
-    if found.align[entry] > groups[group].align { groups[group].align = found.align[entry] }
+  for index, group in groups {
+    var entries = found.members[index]
+    if sort and debug_sort.merged_eligible(group.name, group.flags, force, measured(found, entries)) {
+      entries = [entry for entry in entries if found.near[entry]] + [entry for entry in entries if !found.near[entry]]
+    }
+    for entry in entries {
+      let content = found.data[entry]
+      let before = groups[index].size
+      let at = aligned(before, found.align[entry])
+      if at > before { pieces[index] += [zeros(at - before)?] }
+      pieces[index] += [content]
+      offsets[entry] = at
+      groups[index].size = at + content.len()
+      if found.align[entry] > groups[index].align { groups[index].align = found.align[entry] }
+    }
   }
   var sections: List[object.Section] = []
   for index, group in groups {
@@ -309,10 +336,10 @@ export pure fragment_at(unit: object.Object, index: Int, offset: Int) -> Fragmen
 ## Merges the equal entries of mergeable sections across all objects, keeping the first of each in input order.
 ## A section is left alone when it has relocations, is not loaded, or does not split into whole entries. A non-null
 ## comment is added to the merged .comment section.
-export pure merge(objects: List[object.Object], comment: Str? = null) -> Result[Merged, failure.LinkError] {
+export pure merge(objects: List[object.Object], comment: Str? = null, sort_debug: Bool = false) -> Result[Merged, failure.LinkError] {
   let found = collect(objects, comment)
   if found.groups.is_empty() { return Ok(Merged(objects: objects, part: linker.Part(sections: [], symbols: [], relocations: []))) }
-  let laid = lay_out(found)?
+  let laid = lay_out(found, sort_debug and debug_sort.mixed(objects), sort_debug)?
   var rewritten: List[object.Object] = []
   for index, unit in objects { rewritten += [rewrite(unit, index, objects.len(), found, laid.offsets)?] }
   Ok(Merged(objects: rewritten, part: linker.Part(sections: laid.sections, symbols: [], relocations: [[] for _ in laid.sections])))

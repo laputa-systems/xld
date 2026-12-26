@@ -5,6 +5,7 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
+use src.layout.debug_sort
 use src.layout.initfini
 use src.layout.names
 use src.layout.notes
@@ -124,7 +125,7 @@ pure sort_key(chunk: plan.Chunk, pie: Bool, bind_now: Bool) -> Int {
   base * 16 + tie
 }
 
-pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: placement.Prepared, order_regular: Bool, binary: Bool) -> Result[List[plan.Chunk], failure.LinkError] {
+pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: placement.Prepared, order_regular: Bool, binary: Bool, sort_debug: Bool = false) -> Result[List[plan.Chunk], failure.LinkError] {
   var chunks: List[plan.Chunk] = []
   var known: Map[Int] = {}
   for object_index, unit in objects {
@@ -154,7 +155,7 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
     }
   }
   let aligned = placement.section_aligned(chunks, prepared)
-  let ordered = placement.ordered_members(aligned, objects, prepared)
+  let ordered = debug_sort.sort_chunks(placement.ordered_members(aligned, objects, prepared), objects, sort_debug)
   if !order_regular { return Ok(ordered) }
   let code = [chunk for chunk in ordered if rank(chunk.kind, chunk.flags) == 1] |> sort-by { |chunk| chunk.name }
   var named: List[plan.Chunk] = []
@@ -207,14 +208,14 @@ pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment {
 ## Lays out an output. Segments with different permissions never share a page. Thread-local sections form a PT_TLS segment
 ## inside the data segment. A position-independent output has base address 0, and its RELRO region (see
 ## src/layout/relro.xsh) comes first among the writable sections and ends on a page boundary.
-export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind = request.Static, bind_now: Bool = false, options: segs.Options = segs.Options(), settings: placement.Settings = placement.Settings()) -> Result[plan.Layout, failure.LinkError] {
+export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind = request.Static, bind_now: Bool = false, options: segs.Options = segs.Options(), settings: placement.Settings = placement.Settings(), sort_debug: Bool = false) -> Result[plan.Layout, failure.LinkError] {
   let prepared = placement.prepare(settings)?
   let policy = segs.policy(machine, options)?
   let page = policy.page
   let pie = relro.position_independent(kind)
   let ordered = pie or kind == request.Exec
   let base = placement.base_address(prepared, kind, page)?
-  var chunks = gather(resolution.objects, ordered, bind_now, prepared, prepared.section_order.is_empty(), policy.binary)?
+  var chunks = gather(resolution.objects, ordered, bind_now, prepared, prepared.section_order.is_empty(), policy.binary, sort_debug)?
   if chunks.len() + 4 > abi.MOST_OUTPUT_SECTIONS {
     return Err(failure.unsupported(f"too many output sections: {chunks.len() + 4}"))
   }
