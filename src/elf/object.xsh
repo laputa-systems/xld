@@ -20,8 +20,7 @@ const SYMBOL_SIZE = 24
 const RELA_SIZE = 24
 const GRP_COMDAT = 1
 const SHT_CREL = 1073741844
-const LARGEST = 9223372036854775807
-const UINT32 = 4294967295
+const U32_MAX = 4294967295
 
 pure slice_of(name: Str, data: Bytes, offset: Int, size: Int, what: Str) -> Result[Bytes, failure.LinkError] {
   if offset < 0 or size < 0 or offset > data.len() or size > data.len() - offset {
@@ -109,111 +108,6 @@ pure read_symbols(name: Str, table: Bytes, strings: Bytes, section_count: Int, e
   Ok(symbols)
 }
 
-type Leb = {value: Int, next: Int}
-
-pure uleb(name: Str, data: Bytes, at: Int) -> Result[Leb, failure.LinkError] {
-  var value = 0
-  var shift = 0
-  var cursor = at
-  var done = false
-  var count = 0
-  while !done {
-    if count >= 10 or cursor >= data.len() { return Err(failure.malformed(name, "a CREL value is truncated")) }
-    let byte = data.byte_at(cursor) ?? 0
-    cursor += 1
-    count += 1
-    let payload = byte.word_and(127)
-    if shift >= 63 {
-      if payload > 1 { return Err(failure.malformed(name, "a CREL value overflows")) }
-      value = value.word_or(payload.word_shl(63))
-    } else {
-      value = value.word_or(payload.word_shl(shift))
-    }
-    if byte.word_and(128) == 0 { done = true } else { shift += 7 }
-  }
-  Ok(Leb(value: value, next: cursor))
-}
-
-pure sleb(name: Str, data: Bytes, at: Int) -> Result[Leb, failure.LinkError] {
-  var value = 0
-  var shift = 0
-  var cursor = at
-  var done = false
-  var count = 0
-  var byte = 0
-  while !done {
-    if count >= 10 or cursor >= data.len() { return Err(failure.malformed(name, "a CREL value is truncated")) }
-    byte = data.byte_at(cursor) ?? 0
-    cursor += 1
-    count += 1
-    let payload = byte.word_and(127)
-    if shift >= 63 {
-      value = value.word_or(payload.word_and(1).word_shl(63))
-    } else {
-      value = value.word_or(payload.word_shl(shift))
-    }
-    shift += 7
-    if byte.word_and(128) == 0 { done = true }
-  }
-  if shift < 64 and byte.word_and(64) != 0 { value = value - (1.word_shl(shift)) }
-  Ok(Leb(value: value, next: cursor))
-}
-
-pure decode_crel(name: Str, data: Bytes, symbol_count: Int, target_size: Int) -> Result[List[object.Relocation], failure.LinkError] {
-  let header = uleb(name, data, 0)?
-  let is_rela = header.value.word_and(4) != 0
-  let scale = header.value.word_and(3)
-  let count = header.value.word_shr(3)
-  if count < 0 or count > data.len() { return Err(failure.malformed(name, f"a CREL table claims {count} relocations")) }
-  var entries: List[object.Relocation] = []
-  var cursor = header.next
-  var offset = 0
-  var symbol = 0
-  var kind = 0
-  var addend = 0
-  let nflags = if is_rela { 3 } else { 2 }
-  for _ in range(count) {
-    if cursor >= data.len() { return Err(failure.malformed(name, "a CREL table ends early")) }
-    let flags = data.byte_at(cursor) ?? 0
-    cursor += 1
-    var delta = 0
-    if flags.word_and(128) != 0 {
-      let leb = uleb(name, data, cursor)?
-      cursor = leb.next
-      if leb.value > (LARGEST.word_shr(7 - nflags)) { return Err(failure.malformed(name, "a CREL offset delta overflows")) }
-      delta = leb.value.word_shl(7 - nflags).word_or(flags.word_and(127).word_shr(nflags))
-    } else {
-      delta = flags.word_shr(nflags)
-    }
-    if scale > 0 {
-      if delta > (LARGEST.word_shr(scale)) { return Err(failure.malformed(name, "a CREL offset overflows")) }
-      delta = delta.word_shl(scale)
-    }
-    if offset > LARGEST - delta { return Err(failure.malformed(name, "a CREL offset overflows")) }
-    offset += delta
-    if flags.word_and(1) != 0 {
-      let leb = sleb(name, data, cursor)?
-      cursor = leb.next
-      symbol += leb.value
-    }
-    if flags.word_and(2) != 0 {
-      let leb = sleb(name, data, cursor)?
-      cursor = leb.next
-      kind += leb.value
-    }
-    if is_rela and flags.word_and(4) != 0 {
-      let leb = sleb(name, data, cursor)?
-      cursor = leb.next
-      addend += leb.value
-    }
-    if symbol < 0 or symbol > UINT32 or symbol >= symbol_count { return Err(failure.malformed(name, "a CREL relocation names a missing symbol")) }
-    if kind < 0 or kind > UINT32 { return Err(failure.malformed(name, "a CREL relocation has an invalid type")) }
-    if offset > target_size { return Err(failure.malformed(name, "a CREL relocation lies outside its section")) }
-    entries += [object.Relocation(offset: offset, kind: kind, symbol: symbol, addend: addend)]
-  }
-  Ok(entries)
-}
-
 pure read_relocations(name: Str, table: Bytes, symbol_count: Int, target_size: Int) -> Result[List[object.Relocation], failure.LinkError] {
   if table.len() % RELA_SIZE != 0 { return Err(failure.malformed(name, "relocation table size is not a multiple of 24")) }
   var entries: List[object.Relocation] = []
@@ -228,6 +122,130 @@ pure read_relocations(name: Str, table: Bytes, symbol_count: Int, target_size: I
     if entry.symbol >= symbol_count { return Err(failure.malformed(name, f"relocation {index} names symbol {entry.symbol}")) }
     if entry.offset < 0 or entry.offset > target_size { return Err(failure.malformed(name, f"relocation {index} lies outside its section")) }
     entries += [entry]
+  }
+  Ok(entries)
+}
+
+# A decoded LEB128 value and the position after it.
+type Leb = {value: Int, next: Int}
+
+pure crel_uleb(name: Str, table: Bytes, at: Int, what: Str) -> Result[Leb, failure.LinkError] {
+  var value = 0
+  var position = at
+  var shift = 0
+  var count = 0
+  loop {
+    let byte = table.byte_at(position)
+    if byte == null { return Err(failure.malformed(name, f"{what} is truncated")) }
+    let octet = byte ?? 0
+    position += 1
+    count += 1
+    if count > 10 { return Err(failure.malformed(name, f"{what} is too long")) }
+    if shift < 64 { value = value.word_or(octet.word_and(127).word_shl(shift)) }
+    shift += 7
+    if octet.word_and(128) == 0 { return Ok(Leb(value: value, next: position)) }
+  }
+  Err(failure.malformed(name, f"{what} is truncated"))
+}
+
+pure crel_sleb(name: Str, table: Bytes, at: Int, what: Str) -> Result[Leb, failure.LinkError] {
+  var value = 0
+  var position = at
+  var shift = 0
+  var count = 0
+  loop {
+    let byte = table.byte_at(position)
+    if byte == null { return Err(failure.malformed(name, f"{what} is truncated")) }
+    let octet = byte ?? 0
+    position += 1
+    count += 1
+    if count > 10 { return Err(failure.malformed(name, f"{what} is too long")) }
+    if shift < 64 { value = value.word_or(octet.word_and(127).word_shl(shift)) }
+    shift += 7
+    if octet.word_and(128) == 0 {
+      if shift < 64 {
+        let missing = 64 - shift
+        return Ok(Leb(value: value.word_shl(missing).word_sar(missing), next: position))
+      }
+      return Ok(Leb(value: value, next: position))
+    }
+  }
+  Err(failure.malformed(name, f"{what} is truncated"))
+}
+
+# Smallest and largest signed 64-bit integers, as value-bit patterns.
+const I64_MIN = -9223372036854775807 - 1
+const I64_MAX = 9223372036854775807
+
+pure add_signed(a: Int, b: Int) -> Int? {
+  if b > 0 and a > I64_MAX - b { return null }
+  if b < 0 and a < I64_MIN - b { return null }
+  a + b
+}
+
+# Decodes a SHT_CREL table into ordinary relocation entries. Nothing in table is trusted.
+pure read_crel(name: Str, table: Bytes, symbol_count: Int, target_size: Int, limit: Int) -> Result[List[object.Relocation], failure.LinkError] {
+  if table.is_empty() { return Err(failure.malformed(name, "the CREL header is empty")) }
+  let header = crel_uleb(name, table, 0, "the CREL header")?
+  if header.value < 0 { return Err(failure.malformed(name, "the CREL header is too large")) }
+  let remaining = header.value.word_shr(3)
+  let scale = header.value.word_and(3)
+  let has_addends = header.value.word_and(4) != 0
+  let flags_count = if has_addends { 3 } else { 2 }
+  if remaining > limit { return Err(failure.LinkError.Limit(limit: "relocations", message: f"{name}: too many relocations")) }
+  if remaining > table.len() - header.next { return Err(failure.malformed(name, "a CREL record is truncated")) }
+  var position = header.next
+  var offset = 0
+  var kind = 0
+  var symbol = 0
+  var addend = 0
+  var entries: List[object.Relocation] = []
+  for index in range(remaining) {
+    let byte = table.byte_at(position)
+    if byte == null { return Err(failure.malformed(name, f"CREL relocation {index} is truncated")) }
+    let flags = byte ?? 0
+    position += 1
+    var delta = 0
+    if flags.word_and(128) != 0 {
+      let wide = crel_uleb(name, table, position, f"the offset of CREL relocation {index}")?
+      position = wide.next
+      if wide.value < 0 { return Err(failure.malformed(name, f"relocation {index} is out of range")) }
+      let shifted = wide.value.word_shl(7 - flags_count)
+      if shifted < 0 { return Err(failure.malformed(name, f"relocation {index} is out of range")) }
+      delta = shifted.word_or(flags.word_and(127).word_shr(flags_count))
+    } else {
+      delta = flags.word_shr(flags_count)
+    }
+    let step = delta.word_shl(scale)
+    if delta < 0 or step < 0 or offset > target_size - step {
+      return Err(failure.malformed(name, f"relocation {index} lies outside its section"))
+    }
+    offset += step
+    if flags.word_and(1) != 0 {
+      let part = crel_sleb(name, table, position, f"the symbol delta of CREL relocation {index}")?
+      position = part.next
+      if part.value < -U32_MAX or part.value > U32_MAX { return Err(failure.malformed(name, f"relocation {index} names symbol out of range")) }
+      let next = symbol + part.value
+      if next < 0 or next > U32_MAX { return Err(failure.malformed(name, f"relocation {index} names symbol out of range")) }
+      symbol = next
+    }
+    if flags.word_and(2) != 0 {
+      let part = crel_sleb(name, table, position, f"the type delta of CREL relocation {index}")?
+      position = part.next
+      if part.value < -U32_MAX or part.value > U32_MAX { return Err(failure.malformed(name, f"relocation {index} has a type out of range")) }
+      let next = kind + part.value
+      if next < 0 or next > U32_MAX { return Err(failure.malformed(name, f"relocation {index} has a type out of range")) }
+      kind = next
+    }
+    if has_addends and flags.word_and(4) != 0 {
+      let part = crel_sleb(name, table, position, f"the addend delta of CREL relocation {index}")?
+      position = part.next
+      let next = add_signed(addend, part.value)
+      if next == null { return Err(failure.malformed(name, f"relocation {index} has an addend out of range")) }
+      addend = next ?? 0
+    }
+    if symbol >= symbol_count { return Err(failure.malformed(name, f"relocation {index} names symbol {symbol}")) }
+    entries += [object.Relocation(offset: offset, kind: kind, symbol: symbol, addend: addend)]
   }
   Ok(entries)
 }
@@ -378,7 +396,8 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
     if section.kind == SHT_CREL {
       if section.info >= count { return Err(failure.malformed(name, "a relocation section names a missing section")) }
       if section.link != symbol_table { return Err(failure.malformed(name, "a relocation section names a missing symbol table")) }
-      relocations[section.info] = relocations[section.info] + decode_crel(name, section.data, symbols.len(), sections[section.info].size)?
+      relocations[section.info] = relocations[section.info] + read_crel(name, section.data, symbols.len(), sections[section.info].size, limits.relocations)?
+      sections[index] = {...section, kind: abi.SHT_RELA}
       continue
     }
     if section.kind != abi.SHT_RELA { continue }
@@ -386,12 +405,6 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
     if section.link != symbol_table { return Err(failure.malformed(name, "a relocation section names a missing symbol table")) }
     if section.size / RELA_SIZE > limits.relocations { return Err(failure.LinkError.Limit(limit: "relocations", message: f"{name}: too many relocations")) }
     relocations[section.info] = relocations[section.info] + read_relocations(name, section.data, symbols.len(), sections[section.info].size)?
-  }
-  for index in range(sections.len()) {
-    let section = sections[index]
-    if section.kind == SHT_CREL {
-      sections[index] = {...section, kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""}
-    }
   }
   Ok(object.Object(name: name, machine: machine, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations, groups: groups))
 }

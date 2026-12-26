@@ -11,8 +11,11 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.request
 use src.emit.compressed
+use src.emit.digest
 use src.emit.pack
 use src.emit.strtab
+use src.linker.buildid
+use src.linker.packagemeta
 use src.layout.names
 use src.layout.placement
 use src.version.names as symnames
@@ -199,12 +202,12 @@ pure shifted(unit: object.Object, symbol: object.Symbol, offset: Int) -> Result[
 }
 
 # The local symbols. Output symbol 0 is null and 1..N are the section symbols, so the first local symbol is N + 1.
-pure local_symbols(objects: List[object.Object], placed: Placed) -> Result[Locals, failure.LinkError] {
+pure local_symbols(objects: List[object.Object], placed: Placed, lead: Int) -> Result[Locals, failure.LinkError] {
   var entries: List[Entry] = []
   var index: List[Int] = []
   var shift: List[Int] = []
   var starts: List[Int] = []
-  let base = 1 + placed.outs.len()
+  let base = 1 + lead + placed.outs.len()
   let spots = placed.spots
   let spot_starts = placed.starts
   for owner, unit in objects {
@@ -222,14 +225,14 @@ pure local_symbols(objects: List[object.Object], placed: Placed) -> Result[Local
           object.InSection(section) => {
             let spot = spots[spot_starts[owner] + section]
             if spot.out >= 0 {
-              index[row_start + number] = spot.out + 1
+              index[row_start + number] = lead + spot.out + 1
               shift[row_start + number] = spot.offset
             }
           }
           object.InObject(other, section) => {
             let spot = spots[spot_starts[other] + section]
             if spot.out >= 0 {
-              index[row_start + number] = spot.out + 1
+              index[row_start + number] = lead + spot.out + 1
               shift[row_start + number] = spot.offset
             }
           }
@@ -243,7 +246,7 @@ pure local_symbols(objects: List[object.Object], placed: Placed) -> Result[Local
         object.InSection(section) => {
           let spot = spots[spot_starts[owner] + section]
           if spot.out >= 0 {
-            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
+            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
           } else if unit.sections[section].kind == abi.SHT_GROUP {
             entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: 0, size: symbol.size, section: false)
           }
@@ -251,7 +254,7 @@ pure local_symbols(objects: List[object.Object], placed: Placed) -> Result[Local
         object.InObject(other, section) => {
           let spot = spots[spot_starts[other] + section]
           if spot.out >= 0 {
-            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
+            entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true)
           }
         }
         object.Absolute => { entry = Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size, section: false) }
@@ -339,7 +342,7 @@ pure merged(known: Global, wanted: Global) -> Result[Global, failure.LinkError] 
   Ok({...known, display: display, kind: if known.kind == 0 { wanted.kind } else { known.kind }, visibility: visibility, all_weak: weak})
 }
 
-pure global_symbols(objects: List[object.Object], placed: Placed, first: Int) -> Result[Globals, failure.LinkError] {
+pure global_symbols(objects: List[object.Object], placed: Placed, first: Int, lead: Int) -> Result[Globals, failure.LinkError] {
   var entries: List[Global] = []
   var index: Map[Int] = {}
   let spots = placed.spots
@@ -358,13 +361,13 @@ pure global_symbols(objects: List[object.Object], placed: Placed, first: Int) ->
         object.InSection(section) => {
           let spot = spots[base + section]
           if spot.out >= 0 {
-            wanted = {...empty, state: definition_state(symbol), shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true}
+            wanted = {...empty, state: definition_state(symbol), shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true}
           }
         }
         object.InObject(other, section) => {
           let spot = spots[starts[other] + section]
           if spot.out >= 0 {
-            wanted = {...empty, state: definition_state(symbol), shndx: spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true}
+            wanted = {...empty, state: definition_state(symbol), shndx: lead + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size, section: true}
           }
         }
         else => { return Err(failure.unsupported(f"{unit.name}: symbol {symbol.name} placed by a pass")) }
@@ -388,6 +391,21 @@ pure global_entry(item: Global) -> Entry {
 
 pure needs_xindex(entry: Entry) -> Bool {
   entry.section and entry.shndx >= abi.SHN_LORESERVE
+}
+
+pure synthetic(section: object.Section) -> Final {
+  Final(name: section.name, kind: section.kind, flags: section.flags, align: section.align, link: 0, info: 0, entry_size: 0, size: section.size, data: section.data)
+}
+
+# The file offset of the first synthetic section with the wanted name.
+pure prefix_offset(sections: List[Final], want: Str) -> Int {
+  var cursor = HEADER_SIZE
+  for section in sections {
+    let start = aligned(cursor, section.align)
+    if section.name == want { return start }
+    if section.kind != abi.SHT_NOBITS { cursor = start + section.data.len() }
+  }
+  -1
 }
 
 pure encode_symbol(entry: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
@@ -510,20 +528,25 @@ pure write(machine: request.Machine, sections: List[Final], limits: request.Limi
 }
 
 ## Combines objects that are all for machine into the bytes of one relocatable object. The same objects give the same bytes.
-export pure combine(objects: List[object.Object], machine: request.Machine, limits: request.Limits, compression: request.DebugCompression = request.DebugPlain, merge_sections: Bool = false, prepared: placement.Prepared? = null) -> Result[Bytes, failure.LinkError] {
+export pure combine(objects: List[object.Object], machine: request.Machine, limits: request.Limits, compression: request.DebugCompression = request.DebugPlain, build_id: request.BuildId = request.NoId, package_metadata: Bytes? = null, random: Bytes = b"", merge_sections: Bool = false, prepared: placement.Prepared? = null) -> Result[Bytes, failure.LinkError] {
   let layout_prepared = prepared ?? placement.Prepared()
   let found = survey(objects)?
   let placed = place_sections(objects, found, machine, limits, merge_sections, layout_prepared)?
-  let locals = local_symbols(objects, placed)?
+  # The synthetic notes lead the file: the build id first, then the package metadata.
+  var prefix: List[Final] = []
+  for section in buildid.part(build_id).sections { prefix += [synthetic(section)] }
+  for section in packagemeta.part(package_metadata).sections { prefix += [synthetic(section)] }
+  let lead = prefix.len()
+  let locals = local_symbols(objects, placed, lead)?
   check_tls(objects)?
-  let globals = global_symbols(objects, placed, 1 + placed.outs.len() + locals.entries.len())?
+  let globals = global_symbols(objects, placed, 1 + lead + placed.outs.len() + locals.entries.len(), lead)?
   let count = placed.outs.len()
   let spots = placed.spots
   let starts = placed.starts
   let outs = placed.outs
   let piece_rows = placed.pieces
 
-  # Content sections are 1..count, then the relocation sections, the groups, .symtab and .strtab.
+  # Content sections are lead+1..lead+count, then the relocation sections, the groups, .symtab and .strtab.
   var relocations: List[Bytes?] = []
   var relocation_index = [0 for _ in outs]
   var relocated = 0
@@ -532,7 +555,7 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     relocations += [data]
     if data != null {
       relocated += 1
-      relocation_index[number] = count + relocated
+      relocation_index[number] = lead + count + relocated
     }
   }
   var groups: List[Kept] = []
@@ -542,16 +565,17 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     for member in item.group.members {
       let spot = spots[starts[item.object] + member]
       if spot.out < 0 { continue }
-      members += [spot.out + 1]
+      members += [lead + spot.out + 1]
       if relocation_index[spot.out] != 0 { members += [relocation_index[spot.out]] }
     }
     if members.is_empty() { continue }
     groups += [item]
     group_members += [members]
   }
-  let symtab_index = count + relocated + groups.len() + 1
+  let symtab_index = lead + count + relocated + groups.len() + 1
 
   var sections: List[Final] = []
+  sections += prefix
   for number, out in outs {
     let data = content(objects, out, piece_rows[number])?
     var flags = out.flags
@@ -573,7 +597,7 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     let data = relocations[number]
     if data == null { continue }
     let flags = SHF_INFO_LINK + (if out.flags.word_and(abi.SHF_GROUP) != 0 { abi.SHF_GROUP } else { 0 })
-    sections += [Final(name: f".rela{out.name}", kind: abi.SHT_RELA, flags: flags, align: 8, link: symtab_index, info: number + 1, entry_size: RELA_SIZE, size: data.len(), data: data)]
+    sections += [Final(name: f".rela{out.name}", kind: abi.SHT_RELA, flags: flags, align: 8, link: symtab_index, info: lead + number + 1, entry_size: RELA_SIZE, size: data.len(), data: data)]
   }
   for number, item in groups {
     let signature = symbol_of(objects, locals, globals, item.object, objects[item.object].sections[item.section].info)?
@@ -584,8 +608,11 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
   }
 
   var entries = [Entry(name: "", info: 0, other: 0, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false)]
-  for number, out in outs {
+  for number in range(lead) {
     entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, other: 0, shndx: number + 1, value: 0, size: 0, section: true)]
+  }
+  for number, out in outs {
+    entries += [Entry(name: "", info: abi.STB_LOCAL * 16 + abi.STT_SECTION, other: 0, shndx: lead + number + 1, value: 0, size: 0, section: true)]
   }
   entries += locals.entries
   let first_global = entries.len()
@@ -611,5 +638,14 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     sections += [Final(name: ".symtab_shndx", kind: abi.SHT_SYMTAB_SHNDX, flags: 0, align: 4, link: symtab_index, info: 0, entry_size: 4, size: data.len(), data: data)]
   }
   sections += [Final(name: ".strtab", kind: abi.SHT_STRTAB, flags: 0, align: 1, link: 0, info: 0, entry_size: 0, size: strings.data.len(), data: strings.data)]
-  write(machine, sections, limits)
+  let image = write(machine, sections, limits)?
+  if build_id == request.NoId { return Ok(image) }
+  match build_id {
+    request.Hex(_) => Ok(image)
+    else => {
+      let start = prefix_offset(prefix, buildid.SECTION)
+      if start < 0 { return Err(failure.LinkError.Limit(limit: "build_id", message: "the build ID note was not laid out")) }
+      digest.place(image, start + buildid.HEADER_SIZE, digest.note_bytes(build_id, image, random)?)
+    }
+  }
 }

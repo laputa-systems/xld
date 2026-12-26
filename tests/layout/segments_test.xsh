@@ -5,6 +5,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.emit.image
 use src.layout.arrange
+use src.layout.placement
 use src.layout.segments
 use src.report.mapfile
 
@@ -35,8 +36,8 @@ pure resolution(sections: List[object.Section]) -> plan.Resolution {
   plan.Resolution(objects: [unit], sites: {})
 }
 
-pure laid_out(sections: List[object.Section], machine: request.Machine, options: segments.Options, kind: request.OutputKind = request.Static) -> plan.Layout {
-  match arrange.arrange(resolution(sections), machine, LIMITS, kind, false, options) {
+pure laid_out(sections: List[object.Section], machine: request.Machine, options: segments.Options, kind: request.OutputKind = request.Static, settings: placement.Settings = placement.Settings()) -> plan.Layout {
+  match arrange.arrange(resolution(sections), machine, LIMITS, kind, false, options, settings) {
     Ok(layout) => layout
     Err(problem) => {
       assert false, problem.message
@@ -409,4 +410,52 @@ test rwx_detection_ignores_empty_segments {
   assert !segments.has_rwx(made)
   let real = [plan.Segment(kind: abi.PT_LOAD, flags: RWE, offset: 0, address: 0, file_size: 8, memory_size: 8, align: 4096)]
   assert segments.has_rwx(real)
+}
+
+test relro_can_be_disabled_and_openbsd_random_data_has_its_segments {
+  let sections = [section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".openbsd.randomdata", abi.SHT_PROGBITS, DATA, 8, 8)]
+  let enabled = laid_out(sections, request.Amd64, segments.Options(), request.StaticPie)
+  let relro = (enabled.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+  assert relro.file_size <= relro.memory_size
+  assert (relro.address + relro.memory_size) % 4096 == 0
+  let openbsd = (enabled.segments |> where .kind == abi.PT_OPENBSD_RANDOMIZE)[0]
+  assert openbsd.address == chunk(enabled, ".openbsd.randomdata").address
+  assert openbsd.flags == RW
+  let off = laid_out(sections, request.Amd64, segments.Options(relro: false), request.StaticPie)
+  assert !(off.segments |> any { |segment| segment.kind == abi.PT_GNU_RELRO })
+}
+
+test keep_text_section_prefix_splits_hot_unknown_and_unlikely {
+  let sections = [section(".text", abi.SHT_PROGBITS, TEXT, 16, 4), section(".text.hot.a", abi.SHT_PROGBITS, TEXT, 16, 4), section(".text.unknown.b", abi.SHT_PROGBITS, TEXT, 16, 4), section(".text.unlikely.c", abi.SHT_PROGBITS, TEXT, 16, 4)]
+  let plain = laid_out(sections, request.Amd64, segments.Options())
+  assert [found.name for found in plain.chunks] == [".text"]
+  let kept = laid_out(sections, request.Amd64, segments.Options(), request.Static, placement.Settings(keep_text_section_prefix: true))
+  assert [found.name for found in kept.chunks] == [".text", ".text.hot", ".text.unknown", ".text.unlikely"]
+}
+
+test relro_zero_filled_sections_extend_the_segment_without_file_bytes {
+  let sections = [section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".copyrel.rel.ro", abi.SHT_NOBITS, DATA, 16, 128), section(".bss", abi.SHT_NOBITS, DATA, 8, 64)]
+  let layout = laid_out(sections, request.Amd64, segments.Options(), request.StaticPie)
+  let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+  let copyrel = chunk(layout, ".copyrel.rel.ro")
+  let bss = chunk(layout, ".bss")
+  assert copyrel.address >= relro.address and copyrel.address + copyrel.size <= relro.address + relro.memory_size
+  assert bss.address >= relro.address + relro.memory_size
+  assert relro.file_size < relro.memory_size
+}
+
+test file_sections_after_a_zero_filled_relro_section_keep_their_address_mapping {
+  let sections = [section(".rodata", abi.SHT_PROGBITS, READONLY, 1, 16), section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".copyrel.rel.ro", abi.SHT_NOBITS, DATA, 16, 128), section(".data", abi.SHT_PROGBITS, DATA, 8, 24), section(".bss", abi.SHT_NOBITS, DATA, 8, 64)]
+  for kind in [request.StaticPie, request.Exec] {
+    let layout = laid_out(sections, request.Amd64, segments.Options(), kind)
+    let data = chunk(layout, ".data")
+    assert data.offset > 0
+    for segment in loads(layout) {
+      for found in layout.chunks {
+        if found.kind == abi.SHT_NOBITS or found.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
+        if found.address < segment.address or found.address + found.size > segment.address + segment.file_size { continue }
+        assert found.offset - segment.offset == found.address - segment.address, f"{found.name} at {found.address} is at file offset {found.offset} in segment {segment.address}"
+      }
+    }
+  }
 }
