@@ -346,7 +346,17 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
         }
       } else {
         let site = symbols.definition(resolution, object_index, entry.symbol)?
-        if site != null and debug_section and tombstone.is_dead(resolution, layout, site) {
+        var dead_site = false
+        if site != null and debug_section {
+          let chosen = site ?? plan.Site(object: 0, symbol: 0)
+          let place = resolution.objects[chosen.object].symbols[chosen.symbol].place
+          match place {
+            object.InSection(target) => { dead_site = layout.addresses[chosen.object][target] == null and layout.positions[chosen.object][target] == null }
+            object.InObject(owner, target) => { dead_site = layout.addresses[owner][target] == null and layout.positions[owner][target] == null }
+            else => ()
+          }
+        }
+        if dead_site {
           # Other relocation kinds take S as 0, as the donor does.
           let mark = tombstone.value(machine, kind, section.name)
           if mark != null {
