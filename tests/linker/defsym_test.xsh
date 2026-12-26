@@ -127,3 +127,11 @@ test the_names_to_pull_are_the_undefined_names_and_the_alias_targets {
   assert defsym.references(wanted) == ["u", "t"]
   assert defsym.names(wanted) == ["a", "n"]
 }
+
+test an_alias_of_common_storage_uses_the_storage_place {
+  let objects = inputs()
+  let found = symbols.resolve(objects)?
+  let storage = [symbol("shared", abi.STB_GLOBAL, 1, 8, object.InObject(1, 2))]
+  let part = defsym.part(objects, found.sites, [], [alias("other", "shared")], false, storage)?
+  assert part.symbols[0] == object.Symbol(name: "other", value: 8, size: 0, bind: abi.STB_GLOBAL, kind: 1, visibility: 0, place: object.InObject(1, 2))
+}

@@ -1,6 +1,8 @@
 ##! The link pipeline and the entry point for in-process callers.
 
+use src.contracts.abi
 use src.contracts.failure
+use src.contracts.linker
 use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
@@ -117,7 +119,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: (wanted.output_kind == request.Static or wanted.output_kind == request.Relocatable or static_pie) and wanted.dynamic_linker != null, option: "--dynamic-linker"),
     Refusal(asked: wanted.emit_relocs and wanted.strip == request.StripAll and !relocated, option: "--strip-all may not be used with --emit-relocs"),
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
-    Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
@@ -148,6 +149,11 @@ type Built = {
 }
 
 type Retained = {names: List[Str], data: Bytes}
+
+pure relocatable_part(machine: request.Machine, part: linker.Part) -> contract.Object {
+  let null_section = contract.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+  contract.Object(name: "<linker>", machine: machine, sections: [null_section] + part.sections, symbols: part.symbols, first_global: 0, relocations: [[]] + part.relocations)
+}
 
 proc read_retained(path: Str) -> Result[Retained, failure.LinkError] {
   match fp"{path}".read_bytes() {
@@ -204,7 +210,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     machine_for(effective, objects)?
   }
   let reducible = effective.gc_sections or effective.strip != request.KeepAll or !effective.discard_sections.is_empty() or effective.oformat_binary or effective.icf != request.IcfOff
-  if !reducible and arrange.over_output_limit(objects, placement.settings_of(effective), false)? {
+  if effective.output_kind != request.Relocatable and !reducible and arrange.over_output_limit(objects, placement.settings_of(effective), false)? {
     return Err(failure.unsupported("too many output sections"))
   }
   var trace_lines: List[Str] = []
@@ -215,11 +221,37 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   }
   if effective.output_kind == request.Relocatable {
     var relocatable_objects = objects
-    if effective.gdb_index { relocatable_objects = debug_inputs.scan(objects)?.objects }
+    if effective.gdb_index { relocatable_objects = debug_inputs.scan(relocatable_objects)?.objects }
     if effective.strip != request.KeepAll { relocatable_objects = discard.strip_debug(relocatable_objects) }
+    relocatable_objects = defsym.override(relocatable_objects, defined_names)
+    let merged = merge.merge(relocatable_objects, null)?
+    relocatable_objects = merged.objects
+    let properties = property.construct(relocatable_objects, machine, effective, [input.library for input in loaded.libraries])
+    relocatable_objects = properties.objects
+    var relocatable_warnings: List[Str] = []
+    var relocatable_errors: List[Str] = []
+    for diagnostic in properties.diagnostics {
+      if diagnostic.warning {
+        if !effective.no_warnings {
+          if effective.fatal_warnings { relocatable_errors += [diagnostic.message] } else { relocatable_warnings += [diagnostic.message] }
+        }
+      } else {
+        relocatable_errors += [diagnostic.message]
+      }
+    }
+    if !relocatable_errors.is_empty() { return Err(failure.LinkError.Report(lines: relocatable_errors)) }
+    var with_parts = relocatable_objects
+    if !merged.part.sections.is_empty() { with_parts += [relocatable_part(machine, merged.part)] }
+    if !properties.part.sections.is_empty() { with_parts += [relocatable_part(machine, properties.part)] }
+    if !effective.defsyms.is_empty() {
+      let sites = symbols.resolve(with_parts, allow_multiple: true)?.sites
+      let aliases = defsym.part(with_parts, sites, [], effective.defsyms, relocatable: true)?
+      with_parts += [relocatable_part(machine, aliases)]
+    }
+    let prepared = placement.prepare(placement.settings_of(effective))?
     let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
-    let image = relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections, build_id: effective.build_id, package_metadata: effective.package_metadata, random: random)?
-    return Ok(Built(image: image, removed: [], groups: [], trace_lines: trace_lines, repro_files: repro_files))
+    let image = relocatable.combine(with_parts, machine, effective.limits, effective.compress_debug_sections, build_id: effective.build_id, package_metadata: effective.package_metadata, random: random, merge_sections: effective.relocatable_merge_sections, prepared: prepared)?
+    return Ok(Built(image: image, removed: [], groups: [], warnings: relocatable_warnings, trace_lines: trace_lines, repro_files: repro_files))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   let chosen_provides = provides.choose(loaded.provides, objects, effective)

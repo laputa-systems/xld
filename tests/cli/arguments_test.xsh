@@ -373,6 +373,7 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-static", "--separate-debug-file", "-o", "out", "a.o"]) == ""
   assert refused_option(["-r", "--separate-debug-file", "a.o"]) == "-r with --separate-debug-file"
   assert refused_option(["-r", "--gc-sections", "a.o"]) == ""
+  assert refused_option(["-r", "--relocatable-merge-sections", "a.o"]) == ""
   assert refused_option(["-q", "a.o"]) == ""
   assert refused_option(["-static", "-Bsymbolic", "-z", "relro", "-z", "now", "--hash-style=gnu", "--eh-frame-hdr", "-z", "noexecstack", "--as-needed", "-L", "x", "--no-relax", "--fatal-warnings", "-X", "--no-warnings"]) == ""
   assert refused_option(["-static", "-z", "ibt", "-z", "shstk", "-z", "force-bti", "-z", "pac-plt", "-z", "gcs=always", "-z", "cet-report=error", "-z", "bti-report=warning", "-z", "gcs-report=warning", "-z", "x86-64-v3", "a.o"]) == ""
@@ -393,7 +394,6 @@ test a_plain_static_link_is_let_through {
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-soname", "x"],
-    ["--relocatable-merge-sections"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
     ["--exclude-libs=ALL"],
