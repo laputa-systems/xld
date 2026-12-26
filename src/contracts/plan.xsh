@@ -41,7 +41,8 @@ export type Thunk = {name: Str, chunk: Int, offset: Int, address: Int, target: I
 ## and null for every other section. ordered marks a layout where --section-order placed the headers and chunks;
 ## ehdr_address and phdr_address are their run-time addresses, phdr_offset the file offset of the program header table,
 ## and order_symbols the addresses --section-order symbols name. thunks lists the range extension thunks the linker owns.
-## plt_bti and plt_pac mark PLT entries with an AArch64 BTI landing pad or pointer authentication.
+## plt_bti and plt_pac mark PLT entries with an AArch64 BTI landing pad or pointer authentication. plt_endbr names the
+## canonical PLT entries, whose address is taken, so x86-64 entries start with endbr64.
 export type Layout = {
   chunks: List[Chunk],
   segments: List[Segment],
@@ -58,4 +59,5 @@ export type Layout = {
   order_symbols: Map[Int] = {},
   plt_bti: Bool = false,
   plt_pac: Bool = false,
+  plt_endbr: Map[Bool] = {},
 }

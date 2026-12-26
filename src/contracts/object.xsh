@@ -18,8 +18,12 @@ export type Section = {name: Str, kind: Int, flags: Int, align: Int, entry_size:
 ## discarded_from names the object whose prevailing COMDAT group replaced this symbol's section.
 export type Symbol = {name: Str, value: Int, size: Int, bind: Int, kind: Int, visibility: Int, place: Place, suffix: Str = "", variant_pcs: Bool = false, discarded_from: Int? = null}
 
-## One RELA entry. symbol indexes the object's own symbol table.
-export type Relocation = {offset: Int, kind: Int, symbol: Int, addend: Int}
+## The input relocation a relaxation replaced, kept for --emit-relocs.
+export type SourceRelocation = {offset: Int, kind: Int, symbol: Int, addend: Int}
+
+## One RELA entry. symbol indexes the object's own symbol table. source is the entry before a relaxation rewrote its
+## instruction sequence, when --emit-relocs keeps that sequence described by the original relocation.
+export type Relocation = {offset: Int, kind: Int, symbol: Int, addend: Int, source: SourceRelocation? = null}
 
 ## One section group. signature is the name of the symbol its section names. members index the object's sections.
 export type Group = {signature: Str, comdat: Bool, members: List[Int]}

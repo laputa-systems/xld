@@ -37,7 +37,7 @@ export type Group = {leader: Str, members: List[Str], saved: Int}
 ## The objects after folding and the groups to report.
 export type Folded = {objects: List[object.Object], groups: List[Group]}
 
-type Target = {ref: Ref?, imported: Str?, identity: Str, value: Int}
+type Target = {ref: Ref?, imported: Str?, identity: Str, value: Int, section_symbol: Bool}
 
 type Visible = {exported: Map[Bool], preemptible: Map[Bool]}
 
@@ -137,13 +137,13 @@ pure visibility_of(objects: List[object.Object], resolution: plan.Resolution, wa
 pure target_of(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, object_index: Int, index: Int) -> Target {
   let unit = objects[object_index]
   if index <= 0 or index >= unit.symbols.len() {
-    return Target(ref: null, imported: null, identity: f"null {index}", value: 0)
+    return Target(ref: null, imported: null, identity: f"null {index}", value: 0, section_symbol: false)
   }
   let symbol = unit.symbols[index]
   if index < unit.first_global {
     let found = place_ref(object_index, symbol)
     let identity = if found == null { null_place_identity(symbol) } else { "" }
-    return Target(ref: found, imported: null, identity: identity, value: symbol.value)
+    return Target(ref: found, imported: null, identity: identity, value: symbol.value, section_symbol: symbol.kind == abi.STT_SECTION)
   }
   let name = symnames.symbol_key(symbol)
   match resolution.sites.get(name) {
@@ -152,9 +152,9 @@ pure target_of(objects: List[object.Object], resolution: plan.Resolution, visibl
       let found = place_ref(site.object, definition)
       let identity = if found == null { null_place_identity(definition) } else { "" }
       let imported = if visible.preemptible.get(name) ?? false { name } else { null }
-      Target(ref: found, imported: imported, identity: identity, value: definition.value)
+      Target(ref: found, imported: imported, identity: identity, value: definition.value, section_symbol: definition.kind == abi.STT_SECTION)
     }
-    Err(_) => Target(ref: null, imported: name, identity: "", value: symbol.value)
+    Err(_) => Target(ref: null, imported: name, identity: "", value: symbol.value, section_symbol: false)
   }
 }
 
@@ -168,8 +168,10 @@ pure reference_of(objects: List[object.Object], target: Target, addend: Int, sel
     return Reference(edge: edge, text: f"I {imported} v {target.value} a {addend}")
   }
   if let found = target.ref {
-    if let fragment = merge.fragment_at(objects[found.object], found.section, target.value + addend) {
-      return Reference(edge: -1, text: f"F {fragment.key} o {fragment.offset}")
+    let place = if target.section_symbol { target.value + addend } else { target.value }
+    if let fragment = merge.fragment_at(objects[found.object], found.section, place) {
+      let offset = if target.section_symbol { fragment.offset } else { fragment.offset + addend }
+      return Reference(edge: -1, text: f"F {fragment.key} o {offset}")
     }
     let candidate = index_of.get(ref_key(found)) ?? -1
     if candidate >= 0 and (candidate == self_index or !uniques[candidate]) {

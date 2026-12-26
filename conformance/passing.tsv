@@ -1,4 +1,5 @@
 # id	machine	mode
+donor/abs-error	x86_64	native
 donor/abs-reloc-promotion	aarch64	native
 donor/abs-reloc-promotion	x86_64	native
 donor/absolute-symbols	aarch64	native
@@ -18,7 +19,9 @@ donor/arch-aarch64-variant-pcs	aarch64	native
 donor/arch-aarch64-z-force-bti	aarch64	native
 donor/arch-aarch64-z-gcs	aarch64	native
 donor/arch-aarch64-z-pac-plt	aarch64	native
+donor/arch-x86_64-address-equality	x86_64	native
 donor/arch-x86_64-comdat-signatures	x86_64	native
+donor/arch-x86_64-eh-frame-overflow	x86_64	native
 donor/arch-x86_64-eh-frame-reloc-order	x86_64	native
 donor/arch-x86_64-emit-relocs-icf	x86_64	native
 donor/arch-x86_64-empty-arg	x86_64	native
@@ -33,8 +36,11 @@ donor/arch-x86_64-isa-level	x86_64	native
 donor/arch-x86_64-mergeable-records	x86_64	native
 donor/arch-x86_64-mergeable-strings	x86_64	native
 donor/arch-x86_64-note-property	x86_64	native
+donor/arch-x86_64-note-property2	x86_64	native
 donor/arch-x86_64-note-section-order	x86_64	native
 donor/arch-x86_64-plt	x86_64	native
+donor/arch-x86_64-reloc-overflow	x86_64	native
+donor/arch-x86_64-section-alignment	x86_64	native
 donor/arch-x86_64-section-name	x86_64	native
 donor/arch-x86_64-tls-large-tbss	x86_64	native
 donor/arch-x86_64-tls-module-base	x86_64	native
@@ -55,6 +61,7 @@ donor/as-needed-dso	x86_64	native
 donor/as-needed-dso2	aarch64	native
 donor/as-needed-dso2	x86_64	native
 donor/as-needed-gc	aarch64	native
+donor/as-needed-gc	x86_64	native
 donor/as-needed-weak	aarch64	native
 donor/as-needed-weak	x86_64	native
 donor/audit	aarch64	native
@@ -88,12 +95,17 @@ donor/cmdline	x86_64	native
 donor/color-diagnostics	aarch64	native
 donor/color-diagnostics	x86_64	native
 donor/comdat-odr	aarch64	native
+donor/comdat-odr	x86_64	native
 donor/comment	aarch64	native
 donor/comment	x86_64	native
 donor/common-archive	aarch64	native
+donor/common-archive	x86_64	native
 donor/common-merge	aarch64	native
+donor/common-merge	x86_64	native
 donor/common-ref	aarch64	native
+donor/common-ref	x86_64	native
 donor/common-symbols	aarch64	native
+donor/common-symbols	x86_64	native
 donor/compact-debug	aarch64	native
 donor/compact-debug	x86_64	native
 donor/compact-debug-dwarf64	aarch64	native
@@ -121,6 +133,7 @@ donor/copyrel-relro2	x86_64	native
 donor/crel	aarch64	native
 donor/crel	x86_64	native
 donor/ctors-in-init-array	aarch64	native
+donor/ctors-in-init-array	x86_64	native
 donor/debug-macro-section	aarch64	native
 donor/debug-macro-section	x86_64	native
 donor/default-symver	aarch64	native
@@ -138,11 +151,15 @@ donor/defsym-missing-symbol	x86_64	native
 donor/defsym-overflow	aarch64	native
 donor/defsym-overflow	x86_64	native
 donor/defsym-relocatable	aarch64	native
+donor/defsym-relocatable	x86_64	native
 donor/defsym2	aarch64	native
 donor/defsym2	x86_64	native
 donor/demangle	aarch64	native
+donor/demangle	x86_64	native
 donor/demangle-cpp	aarch64	native
+donor/demangle-cpp	x86_64	native
 donor/demangle-rust	aarch64	native
+donor/demangle-rust	x86_64	native
 donor/depaudit	aarch64	native
 donor/depaudit	x86_64	native
 donor/depaudit2	aarch64	native
@@ -160,6 +177,7 @@ donor/discard	x86_64	native
 donor/discard-section	aarch64	native
 donor/discard-section	x86_64	native
 donor/dso-undef	aarch64	native
+donor/dso-undef	x86_64	native
 donor/dso-undef-archive-version	aarch64	native
 donor/dso-undef-archive-version	x86_64	native
 donor/dt-init	x86_64	native
@@ -188,6 +206,7 @@ donor/dynamic-list3	x86_64	native
 donor/dynamic-list4	aarch64	native
 donor/dynamic-list4	x86_64	native
 donor/eh-frame-empty-fde	aarch64	native
+donor/eh-frame-empty-fde	x86_64	native
 donor/emit-relocs	aarch64	native
 donor/emit-relocs	x86_64	native
 donor/emit-relocs-cpp	aarch64	native
@@ -201,6 +220,7 @@ donor/emit-relocs-strip-all	x86_64	native
 donor/empty-default-symver	aarch64	native
 donor/empty-default-symver	x86_64	native
 donor/empty-dso	aarch64	native
+donor/empty-dso	x86_64	native
 donor/empty-file	aarch64	native
 donor/empty-file	x86_64	native
 donor/empty-input	aarch64	native
@@ -213,6 +233,7 @@ donor/error-execstack	aarch64	native
 donor/error-execstack	x86_64	native
 donor/exception	aarch64	native
 donor/exception-multiple-ehframe	aarch64	native
+donor/exception-multiple-ehframe	x86_64	native
 donor/exclude-libs	aarch64	native
 donor/exclude-libs	x86_64	native
 donor/exclude-libs2	aarch64	native
@@ -226,9 +247,11 @@ donor/execute-only	x86_64	native
 donor/export-dynamic	aarch64	native
 donor/export-dynamic	x86_64	native
 donor/export-dynamic-static	aarch64	native
+donor/export-dynamic-static	x86_64	native
 donor/export-from-exe	aarch64	native
 donor/export-from-exe	x86_64	native
 donor/fatal-warnings	aarch64	native
+donor/fatal-warnings	x86_64	native
 donor/filter	aarch64	native
 donor/filter	x86_64	native
 donor/func-addr	aarch64	native
@@ -236,9 +259,14 @@ donor/func-addr	x86_64	native
 donor/gc-sections	aarch64	native
 donor/gc-sections	x86_64	native
 donor/gc-sections-dso-import	aarch64	native
+donor/gc-sections-dso-import	x86_64	native
+donor/gc-sections-init-fini	x86_64	native
 donor/gc-sections-patchable	aarch64	native
+donor/gc-sections-patchable	x86_64	native
 donor/gc-sections-start-stop	aarch64	native
+donor/gc-sections-start-stop	x86_64	native
 donor/gc-sections-undef-symtab	aarch64	native
+donor/gc-sections-undef-symtab	x86_64	native
 donor/gdb-index-compress-output	aarch64	native
 donor/gdb-index-compress-output	x86_64	native
 donor/gdb-index-dwarf2	aarch64	native
@@ -264,6 +292,7 @@ donor/glibc-2.22-bug	x86_64	native
 donor/global-offset-table	aarch64	native
 donor/global-offset-table	x86_64	native
 donor/gnu-linkonce	aarch64	native
+donor/gnu-linkonce	x86_64	native
 donor/gnu-property	x86_64	native
 donor/gnu-retain	aarch64	native
 donor/gnu-retain	x86_64	native
@@ -282,6 +311,7 @@ donor/hello-static	x86_64	native
 donor/help	aarch64	native
 donor/help	x86_64	native
 donor/hidden-undef	aarch64	native
+donor/hidden-undef	x86_64	native
 donor/hidden-undef-shared	aarch64	native
 donor/hidden-undef-shared	x86_64	native
 donor/hidden-weak-undef	aarch64	native
@@ -295,6 +325,7 @@ donor/icf-chains	x86_64	native
 donor/icf-defsym	aarch64	native
 donor/icf-defsym	x86_64	native
 donor/icf-gcc-except-table	aarch64	native
+donor/icf-gcc-except-table	x86_64	native
 donor/icf-lsda	aarch64	native
 donor/icf-lsda	x86_64	native
 donor/icf-preemption	aarch64	native
@@ -323,6 +354,7 @@ donor/invalid-version-script	x86_64	native
 donor/io-error	aarch64	native
 donor/io-error	x86_64	native
 donor/issue646	aarch64	native
+donor/issue646	x86_64	native
 donor/large-alignment	aarch64	native
 donor/large-alignment-dso	aarch64	native
 donor/large-max-page-size	aarch64	native
@@ -364,6 +396,7 @@ donor/main-in-dso	x86_64	native
 donor/many-input-sections	aarch64	native
 donor/many-input-sections	x86_64	native
 donor/many-input-sections2	aarch64	native
+donor/many-input-sections2	x86_64	native
 donor/many-output-sections	aarch64	native
 donor/many-output-sections	x86_64	native
 donor/mcmodel-large	x86_64	native
@@ -380,10 +413,15 @@ donor/missing-error	x86_64	native
 donor/nmagic	aarch64	native
 donor/nmagic	x86_64	native
 donor/no-allow-shlib-undefined	aarch64	native
+donor/no-allow-shlib-undefined	x86_64	native
 donor/no-allow-shlib-undefined-circular	aarch64	native
+donor/no-allow-shlib-undefined-circular	x86_64	native
 donor/no-allow-shlib-undefined-hidden	aarch64	native
+donor/no-allow-shlib-undefined-hidden	x86_64	native
 donor/no-allow-shlib-undefined2	aarch64	native
+donor/no-allow-shlib-undefined2	x86_64	native
 donor/no-allow-shlib-undefined3	aarch64	native
+donor/no-allow-shlib-undefined3	x86_64	native
 donor/no-eh-frame-header	aarch64	native
 donor/no-eh-frame-header	x86_64	native
 donor/no-interp-on-shared	aarch64	native
@@ -395,11 +433,13 @@ donor/no-quick-exit	x86_64	native
 donor/no-undefined-version	aarch64	native
 donor/no-undefined-version	x86_64	native
 donor/no-warnings	aarch64	native
+donor/no-warnings	x86_64	native
 donor/nocopyreloc	aarch64	native
 donor/nocopyreloc	x86_64	native
 donor/noinhibit-exec	aarch64	native
 donor/noinhibit-exec	x86_64	native
 donor/noinhibit-exec-comdat	aarch64	native
+donor/noinhibit-exec-comdat	x86_64	native
 donor/noinhibit-exec-undef	aarch64	native
 donor/noinhibit-exec-undef	x86_64	native
 donor/non-canonical-plt	aarch64	native
@@ -462,7 +502,9 @@ donor/relax-got-load	x86_64	native
 donor/relocatable-archive	aarch64	native
 donor/relocatable-archive	x86_64	native
 donor/relocatable-c++	aarch64	native
+donor/relocatable-c++	x86_64	native
 donor/relocatable-common	aarch64	native
+donor/relocatable-common	x86_64	native
 donor/relocatable-compressed-debug-info	aarch64	native
 donor/relocatable-compressed-debug-info	x86_64	native
 donor/relocatable-crel	aarch64	native
@@ -474,7 +516,9 @@ donor/relocatable-debug-macro	x86_64	native
 donor/relocatable-discard	aarch64	native
 donor/relocatable-discard	x86_64	native
 donor/relocatable-eh-frame-personality	aarch64	native
+donor/relocatable-eh-frame-personality	x86_64	native
 donor/relocatable-exception-gc-sections	aarch64	native
+donor/relocatable-exception-gc-sections	x86_64	native
 donor/relocatable-gc-sections	aarch64	native
 donor/relocatable-gc-sections	x86_64	native
 donor/relocatable-gnu-retain	aarch64	native
@@ -482,8 +526,11 @@ donor/relocatable-gnu-retain	x86_64	native
 donor/relocatable-link-order	aarch64	native
 donor/relocatable-link-order	x86_64	native
 donor/relocatable-many-sections	aarch64	native
+donor/relocatable-many-sections	x86_64	native
 donor/relocatable-many-sections2	aarch64	native
+donor/relocatable-many-sections2	x86_64	native
 donor/relocatable-merge-sections	aarch64	native
+donor/relocatable-merge-sections	x86_64	native
 donor/relocatable-mergeable-sections	aarch64	native
 donor/relocatable-mergeable-sections	x86_64	native
 donor/relocatable-non-comdat-group	aarch64	native
@@ -491,8 +538,11 @@ donor/relocatable-non-comdat-group	x86_64	native
 donor/relocatable-strip-debug-comdat	aarch64	native
 donor/relocatable-strip-debug-comdat	x86_64	native
 donor/relocatable-symver	aarch64	native
+donor/relocatable-symver	x86_64	native
 donor/relocatable-undefined	aarch64	native
+donor/relocatable-undefined	x86_64	native
 donor/relocatable-undefined-visibility	aarch64	native
+donor/relocatable-undefined-visibility	x86_64	native
 donor/relocatable-wrap-symver	aarch64	native
 donor/relocatable-wrap-symver	x86_64	native
 donor/relplt-info-link	aarch64	native
@@ -500,6 +550,7 @@ donor/relplt-info-link	x86_64	native
 donor/relro	aarch64	native
 donor/relro	x86_64	native
 donor/relro-alignment	aarch64	native
+donor/relro-alignment	x86_64	native
 donor/repro	aarch64	native
 donor/repro	x86_64	native
 donor/repro-chdir	aarch64	native
@@ -571,6 +622,7 @@ donor/start-stop-headers	x86_64	native
 donor/start-stop-name-bytes	aarch64	native
 donor/start-stop-name-bytes	x86_64	native
 donor/start-stop-symbol	aarch64	native
+donor/start-stop-symbol	x86_64	native
 donor/static-archive	aarch64	native
 donor/static-archive	x86_64	native
 donor/static-dso	aarch64	native
@@ -584,6 +636,7 @@ donor/strip	x86_64	native
 donor/strip-debug	aarch64	native
 donor/strip-debug	x86_64	native
 donor/stt-common	aarch64	native
+donor/stt-common	x86_64	native
 donor/symbol-rank	aarch64	native
 donor/symbol-rank	x86_64	native
 donor/symbol-version	aarch64	native
@@ -777,11 +830,13 @@ donor/versym-local-def	x86_64	native
 donor/visibility	aarch64	native
 donor/visibility	x86_64	native
 donor/warn-common	aarch64	native
+donor/warn-common	x86_64	native
 donor/warn-once	aarch64	native
 donor/warn-once	x86_64	native
 donor/warn-rwx-segments	aarch64	native
 donor/warn-rwx-segments	x86_64	native
 donor/warn-symbol-type	aarch64	native
+donor/warn-symbol-type	x86_64	native
 donor/warn-unresolved-symbols	aarch64	native
 donor/warn-unresolved-symbols	x86_64	native
 donor/weak-export-dso	aarch64	native
@@ -809,9 +864,13 @@ donor/wrap	x86_64	native
 donor/z-cet-report	aarch64	native
 donor/z-cet-report	x86_64	native
 donor/z-defs	aarch64	native
+donor/z-defs	x86_64	native
 donor/z-dynamic-undefined-weak	aarch64	native
+donor/z-dynamic-undefined-weak	x86_64	native
 donor/z-dynamic-undefined-weak-exe	aarch64	native
+donor/z-dynamic-undefined-weak-exe	x86_64	native
 donor/z-dynamic-undefined-weak2	aarch64	native
+donor/z-dynamic-undefined-weak2	x86_64	native
 donor/z-global	aarch64	native
 donor/z-global	x86_64	native
 donor/z-max-page-size	aarch64	native

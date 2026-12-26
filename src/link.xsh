@@ -380,6 +380,13 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   }
   let dynamic_slots = got.slots(objects, machine, dynamic_output, got.relaxes_tlsld(machine, effective.output_kind, effective.relax))
   let plt_bti = machine is request.Arm64 and property.arm64_bti(properties.entries)
+  var plt_endbr: Map[Bool] = {}
+  if dynamic_output {
+    var provided_map: Map[contract.Symbol] = {}
+    for symbol in provided.symbols { provided_map[symbol.name] = symbol }
+    let cie = dynamicout.cie_imports(framed.part.sections, framed.part.symbols, framed.part.relocations, objects, object_sites, provided_map, imports, kept_libraries, effective.output_kind)?
+    for name in cie.keys { plt_endbr[name] = true }
+  }
   let linker_object = assemble.linker_object(objects, object_sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt, marked, import_index)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
@@ -426,7 +433,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
     if segment % policy.page != 0 { warnings += [f"-Ttext-segment is not a multiple of page size: {segment}"] }
   }
   var layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings, sort_debug)?
-  layout = {...layout, plt_bti: plt_bti, plt_pac: effective.z_pac_plt}
+  layout = {...layout, plt_bti: plt_bti, plt_pac: effective.z_pac_plt, plt_endbr: plt_endbr}
   if segs.has_rwx(layout.segments) {
     let warn_rwx = effective.warn_rwx_segments ?? true
     let message = f"{effective.output} has a LOAD segment with RWX permissions"

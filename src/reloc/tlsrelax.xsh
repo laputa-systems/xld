@@ -168,6 +168,10 @@ pure rip_move_at(data: Bytes, start: Int, opcode: Int) -> RipMove? {
   null
 }
 
+pure origin(entry: object.Relocation) -> object.SourceRelocation {
+  object.SourceRelocation(offset: entry.offset, kind: entry.kind, symbol: entry.symbol, addend: entry.addend)
+}
+
 pure amd64_changes(section: object.Section, entries: List[object.Relocation], unit: object.Object, sites: Map[plan.Site], imports: Map[Bool], kind: request.OutputKind, z_dlopen: Bool) -> Changes {
   let ordered = ordered_indices(entries)
   var updated = entries
@@ -186,16 +190,16 @@ pure amd64_changes(section: object.Section, entries: List[object.Relocation], un
           let shape = lea ?? RipMove(rex_imm: 0, modrm_imm: 0)
           let mode = mode_of(unit, entry.symbol, sites, imports, kind, z_dlopen)
           if mode == MODE_LOCAL {
-            updated[first] = {...entry, kind: AMD64_TPOFF32, addend: entry.addend + 4}
-            updated[second] = {...call, kind: AMD64_NONE}
+            updated[first] = {...entry, kind: AMD64_TPOFF32, addend: entry.addend + 4, source: origin(entry)}
+            updated[second] = {...call, kind: AMD64_NONE, source: origin(call)}
             let prefix = raw([shape.rex_imm, AMD64_MOV_IMMEDIATE, shape.modrm_imm])
             edits += [Edit(offset: entry.offset - 3, data: prefix), Edit(offset: call.offset, data: raw([102, 144]))]
             position += 2
             continue
           }
           if mode == MODE_INITIAL {
-            updated[first] = {...entry, kind: AMD64_GOTTPOFF}
-            updated[second] = {...call, kind: AMD64_NONE}
+            updated[first] = {...entry, kind: AMD64_GOTTPOFF, source: origin(entry)}
+            updated[second] = {...call, kind: AMD64_NONE, source: origin(call)}
             edits += [Edit(offset: entry.offset - 2, data: raw([AMD64_MOV_LOAD])), Edit(offset: call.offset, data: raw([102, 144]))]
             position += 2
             continue
@@ -209,7 +213,7 @@ pure amd64_changes(section: object.Section, entries: List[object.Relocation], un
       let move = rip_move_at(section.data, entry.offset - 3, AMD64_MOV_LOAD)
       if move != null and mode_of(unit, entry.symbol, sites, imports, kind, z_dlopen) == MODE_LOCAL {
         let shape = move ?? RipMove(rex_imm: 0, modrm_imm: 0)
-        updated[first] = {...entry, kind: AMD64_TPOFF32, addend: entry.addend + 4}
+        updated[first] = {...entry, kind: AMD64_TPOFF32, addend: entry.addend + 4, source: origin(entry)}
         edits += [Edit(offset: entry.offset - 3, data: raw([shape.rex_imm, AMD64_MOV_IMMEDIATE, shape.modrm_imm]))]
         position += 1
         continue
@@ -230,11 +234,11 @@ pure amd64_changes(section: object.Section, entries: List[object.Relocation], un
         let standard_fits = standard_start >= 0 and standard_start + 16 <= section.data.len()
         if standard_fits and (direct or through_table) and call_shape and has(section.data, standard_start, [102, 72, 141, 61]) {
           let contents = if mode == MODE_LOCAL { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192, 0, 0, 0, 0]) } else { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5, 0, 0, 0, 0]) }
-          updated[first] = {...entry, kind: AMD64_NONE}
+          updated[first] = {...entry, kind: AMD64_NONE, source: origin(entry)}
           if mode == MODE_LOCAL {
-            updated[second] = {...call, kind: AMD64_TPOFF32, symbol: entry.symbol, addend: 0}
+            updated[second] = {...call, kind: AMD64_TPOFF32, symbol: entry.symbol, addend: 0, source: origin(call)}
           } else {
-            updated[second] = {...call, kind: AMD64_GOTTPOFF, symbol: entry.symbol, addend: entry.addend}
+            updated[second] = {...call, kind: AMD64_GOTTPOFF, symbol: entry.symbol, addend: entry.addend, source: origin(call)}
           }
           edits += [Edit(offset: standard_start, data: contents)]
           position += 2
@@ -245,11 +249,11 @@ pure amd64_changes(section: object.Section, entries: List[object.Relocation], un
         let large_paired = call.offset == entry.offset + 6 and call.kind == AMD64_PLTOFF64
         if large_fits and large_paired and has(section.data, large_start, [72, 141, 61]) and has(section.data, entry.offset + 4, [72, 184]) {
           let contents = if mode == MODE_LOCAL { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 129, 192, 0, 0, 0, 0, 102, 15, 31, 68, 0, 0]) } else { raw([100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5, 0, 0, 0, 0, 102, 15, 31, 68, 0, 0]) }
-          updated[first] = {...entry, kind: AMD64_NONE}
+          updated[first] = {...entry, kind: AMD64_NONE, source: origin(entry)}
           if mode == MODE_LOCAL {
-            updated[second] = {...call, offset: entry.offset + 9, kind: AMD64_TPOFF32, symbol: entry.symbol, addend: 0}
+            updated[second] = {...call, offset: entry.offset + 9, kind: AMD64_TPOFF32, symbol: entry.symbol, addend: 0, source: origin(call)}
           } else {
-            updated[second] = {...call, offset: entry.offset + 9, kind: AMD64_GOTTPOFF, symbol: entry.symbol, addend: entry.addend}
+            updated[second] = {...call, offset: entry.offset + 9, kind: AMD64_GOTTPOFF, symbol: entry.symbol, addend: entry.addend, source: origin(call)}
           }
           edits += [Edit(offset: large_start, data: contents)]
           position += 2

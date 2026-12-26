@@ -235,3 +235,25 @@ test batched_entries_match_individual_entries {
   assert show(plt.entries(.Arm64, 4096, 8196, 1)) == "malformed"
   assert show(plt.entries(.Amd64, 0, 3000000000, 1)) == "overflow"
 }
+
+test batched_entries_place_a_landing_pad_on_canonical_entries {
+  let x86_endbr: Map[Bool] = {"32": true}
+  let x86 = plt.entries(.Amd64, 2102176, 2110888, 2, plt.ENTRY_SIZE, false, false, x86_endbr)?
+  assert x86 == bytes.concat([
+    plt.entry(.Amd64, 2102208, 2110912, 0, true)?,
+    plt.entry(.Amd64, 2102224, 2110920, 1, false)?,
+  ])
+  let arm_endbr: Map[Bool] = {"32": true}
+  let arm_bti = plt.entries(.Arm64, 4096, 8192, 2, plt.WIDE_ENTRY_SIZE, false, true, arm_endbr)?
+  assert arm_bti == bytes.concat([
+    plt.entry(.Arm64, 4096 + plt.entry_offset(0, plt.WIDE_ENTRY_SIZE), 8192 + plt.slot_offset(0), 0, true, false, true)?,
+    plt.entry(.Arm64, 4096 + plt.entry_offset(1, plt.WIDE_ENTRY_SIZE), 8192 + plt.slot_offset(1), 1, false, false, true)?,
+  ])
+  let arm_pac = plt.entries(.Arm64, 4096, 8192, 2, plt.WIDE_ENTRY_SIZE, true, true, arm_endbr)?
+  assert arm_pac == bytes.concat([
+    plt.entry(.Arm64, 4096 + plt.entry_offset(0, plt.WIDE_ENTRY_SIZE), 8192 + plt.slot_offset(0), 0, true, true, true)?,
+    plt.entry(.Arm64, 4096 + plt.entry_offset(1, plt.WIDE_ENTRY_SIZE), 8192 + plt.slot_offset(1), 1, false, true, true)?,
+  ])
+  let arm_no_bti = plt.entries(.Arm64, 4096, 8192, 2, plt.ENTRY_SIZE, false, false, arm_endbr)?
+  assert arm_no_bti == plt.entries(.Arm64, 4096, 8192, 2)?
+}

@@ -5,6 +5,7 @@ use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
+use src.contracts.request
 use src.dynamic.plt as pltcode
 use src.elf.fields
 use src.emit.pack
@@ -222,7 +223,15 @@ pure plt_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, sec
   let gotplt_address = section_address(layout, ".got.plt")?
   let stride = if unit.sections[section_index].entry_size > 0 { unit.sections[section_index].entry_size } else { pltcode.ENTRY_SIZE }
   let count = if size <= pltcode.HEADER_SIZE { 0 } else { (size - pltcode.HEADER_SIZE) / stride }
-  let built = bytes.concat([pltcode.header(machine, plt_address, gotplt_address)?, pltcode.entries(machine, plt_address, gotplt_address, count, stride, layout.plt_pac, layout.plt_bti)?])
+  var endbr_offsets: Map[Bool] = {}
+  for symbol in unit.symbols {
+    if symbol.bind == abi.STB_LOCAL or symbol.name.is_empty() { continue }
+    match symbol.place {
+      object.InSection(section) => if section == section_index and symbol.name in layout.plt_endbr { endbr_offsets[f"{symbol.value}"] = true }
+      else => ()
+    }
+  }
+  let built = bytes.concat([pltcode.header(machine, plt_address, gotplt_address)?, pltcode.entries(machine, plt_address, gotplt_address, count, stride, layout.plt_pac, layout.plt_bti, endbr_offsets)?])
   if built.len() != size { return Err(failure.malformed(LINKER, ".plt size does not match its entries")) }
   Ok(built)
 }
