@@ -24,6 +24,7 @@ donor/arch-x86_64-comdat-signatures	x86_64	native
 donor/arch-x86_64-eh-frame-overflow	x86_64	native
 donor/arch-x86_64-eh-frame-reloc-order	x86_64	native
 donor/arch-x86_64-emit-relocs-icf	x86_64	native
+donor/arch-x86_64-emit-relocs-relax	x86_64	native
 donor/arch-x86_64-empty-arg	x86_64	native
 donor/arch-x86_64-empty-mergeable-section	x86_64	native
 donor/arch-x86_64-emulation-deduction	x86_64	native
@@ -38,6 +39,7 @@ donor/arch-x86_64-mergeable-strings	x86_64	native
 donor/arch-x86_64-note-property	x86_64	native
 donor/arch-x86_64-note-property2	x86_64	native
 donor/arch-x86_64-note-section-order	x86_64	native
+donor/arch-x86_64-personality-endbr	x86_64	native
 donor/arch-x86_64-plt	x86_64	native
 donor/arch-x86_64-reloc-overflow	x86_64	native
 donor/arch-x86_64-section-alignment	x86_64	native
@@ -337,6 +339,7 @@ donor/icf-safe-address-taken	x86_64	native
 donor/icf-safe-exported	aarch64	native
 donor/icf-safe-exported	x86_64	native
 donor/icf-string-literal	aarch64	native
+donor/icf-string-literal	x86_64	native
 donor/icf-symtab	aarch64	native
 donor/icf-symtab	x86_64	native
 donor/image-base	aarch64	native
