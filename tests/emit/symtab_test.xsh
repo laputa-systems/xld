@@ -169,14 +169,38 @@ test stripping_leaves_only_the_name_table {
   assert tail.names_index == 3
 }
 
-test too_many_output_sections_are_refused_by_name {
+test extended_section_numbering_uses_section_zero_and_symtab_shndx {
   let chunk = plan.Chunk(name: ".x", kind: abi.SHT_PROGBITS, flags: 2, align: 1, address: 0, offset: 0, size: 0, pieces: [])
   let many = plan.Layout(chunks: [chunk for _ in range(65280)], segments: [], addresses: [], file_size: 0)
-  match sections.tail(many, null, 0) {
-    Ok(_) => assert false, "accepted 65282 sections"
-    Err(problem) => assert problem.message.starts_with("unsupported:"), problem.message
-  }
+  let resolution = plan.Resolution(objects: [], sites: {})
+  let tables = symbols.build(resolution, many)?
+  assert tables.xindex.len() == tables.symtab.len() / 24
+  assert tables.xindex[0] == 0
+  assert tables.xindex[65280] == 65280
+  let raw = tables.symtab.slice(65280 * 24, length: 24)
+  assert (bytes.unpack_le(raw, 2, offset: 6) ?? -1) == abi.SHN_XINDEX
+  let tail = sections.tail(many, tables, 0)?
+  assert tail.count == 65285
+  assert tail.names_index == 65283
+  let table = tail.data[tail.table_offset..]
+  assert header_word(table, 0, 32, 8) == 65285
+  assert header_word(table, 0, 40, 4) == 65283
+  let symtab_shndx = 65284
+  assert header_word(table, symtab_shndx, 4, 4) == abi.SHT_SYMTAB_SHNDX
+  assert header_word(table, symtab_shndx, 32, 8) == tables.symtab.len() / 24 * 4
+  assert header_word(table, symtab_shndx, 40, 4) == 65281
+  assert header_word(table, symtab_shndx, 48, 8) == 4
+  assert header_word(table, symtab_shndx, 56, 8) == 4
+  let stripped = sections.tail(many, null, 0)?
+  assert stripped.count == 65282
+  assert stripped.names_index == 65281
+  let stripped_table = stripped.data[stripped.table_offset..]
+  assert header_word(stripped_table, 0, 32, 8) == 65282
+  assert header_word(stripped_table, 0, 40, 4) == 65281
   let fits = plan.Layout(chunks: [chunk for _ in range(65277)], segments: [], addresses: [], file_size: 0)
-  let tail = sections.tail(fits, null, 0)?
-  assert tail.count == 65279
+  let small = sections.tail(fits, null, 0)?
+  assert small.count == 65279
+  let small_table = small.data[small.table_offset..]
+  assert header_word(small_table, 0, 32, 8) == 0
+  assert header_word(small_table, 0, 40, 4) == 0
 }

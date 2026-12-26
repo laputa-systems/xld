@@ -24,9 +24,9 @@ export type Rules = {
   headers: Bool = true,
 }
 
-type Entry = {name: Str, info: Int, shndx: Int, value: Int, size: Int}
+type Entry = {name: Str, info: Int, shndx: Int, value: Int, size: Int, section: Bool = true}
 
-type Placement = {shndx: Int, value: Int}
+type Placement = {shndx: Int, value: Int, section: Bool = true}
 
 # The first or last output section called name, for the symbols that mark its edges.
 pure edge_index(layout: plan.Layout, name: Str, last: Bool) -> Int {
@@ -46,7 +46,7 @@ pure edge_of_image(resolution: plan.Resolution, layout: plan.Layout, site: plan.
   for position, chunk in layout.chunks {
     if chunk.address != 0 and address >= chunk.address and address <= chunk.address + chunk.size { found = position + 1 }
   }
-  Ok(Placement(shndx: found, value: address))
+  Ok(Placement(shndx: found, value: address, section: found != abi.SHN_ABS))
 }
 
 pure placed_in_file(layout: plan.Layout, owner: Int, section: Int) -> Int? {
@@ -71,8 +71,8 @@ pure in_section(resolution: plan.Resolution, layout: plan.Layout, shndx: List[Li
 pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site, in_file: Bool) -> Result[Placement?, failure.LinkError] {
   let symbol = resolution.objects[site.object].symbols[site.symbol]
   match symbol.place {
-    object.Absolute => Ok(Placement(shndx: abi.SHN_ABS, value: symbol.value))
-    object.Undefined => Ok(Placement(shndx: abi.SHN_UNDEF, value: 0))
+    object.Absolute => Ok(Placement(shndx: abi.SHN_ABS, value: symbol.value, section: false))
+    object.Undefined => Ok(Placement(shndx: abi.SHN_UNDEF, value: 0, section: false))
     object.Common => Ok(null)
     object.InSection(section) => in_section(resolution, layout, shndx, site, site.object, section, in_file)
     object.InObject(owner, section) => in_section(resolution, layout, shndx, site, owner, section, in_file)
@@ -83,12 +83,16 @@ pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[Lis
 }
 
 pure entry(symbol: object.Symbol, bind: Int, at: Placement) -> Entry {
-  Entry(name: symnames.base(symbol.name), info: bind * 16 + symbol.kind, shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { symbol.size })
+  Entry(name: symnames.base(symbol.name), info: bind * 16 + symbol.kind, shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { symbol.size }, section: at.section)
+}
+
+pure encoded_shndx(item: Entry) -> Int {
+  if item.section and item.shndx >= abi.SHN_LORESERVE { abi.SHN_XINDEX } else { item.shndx }
 }
 
 pure encode(item: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
   Ok(bytes.concat([
-    pack.field(strtab.offset(strings, item.name), 4)?, pack.field(item.info, 1)?, pack.field(0, 1)?, pack.field(item.shndx, 2)?,
+    pack.field(strtab.offset(strings, item.name), 4)?, pack.field(item.info, 1)?, pack.field(0, 1)?, pack.field(encoded_shndx(item), 2)?,
     pack.word(item.value), pack.field(item.size, 8)?,
   ]))
 }
@@ -208,11 +212,16 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
   Ok(Collected(locals: locals, globals: globals, local_position: local_position, global_position: global_position, weak_position: weak_position))
 }
 
-pure encode_table(entries: List[Entry], first_global: Int) -> Result[sections.Tables, failure.LinkError] {
+pure encode_table(entries: List[Entry], first_global: Int, extended: Bool) -> Result[sections.Tables, failure.LinkError] {
   let strings = strtab.build([item.name for item in entries])
   var parts = [pack.padding(24)?]
-  for item in entries { parts += [encode(item, strings)?] }
-  Ok(sections.Tables(symtab: bytes.concat(parts), strtab: strings.data, first_global: first_global))
+  var xindex: List[Int] = []
+  if extended { xindex += [0] }
+  for item in entries {
+    parts += [encode(item, strings)?]
+    if extended { xindex += [if item.section and item.shndx >= abi.SHN_LORESERVE { item.shndx } else { 0 }] }
+  }
+  Ok(sections.Tables(symtab: bytes.concat(parts), strtab: strings.data, first_global: first_global, xindex: xindex))
 }
 
 ## Builds .symtab and .strtab from a resolved and laid-out link. The null symbol comes first, then one section symbol per
@@ -224,7 +233,8 @@ pure encode_table(entries: List[Entry], first_global: Int) -> Result[sections.Ta
 export pure build(resolution: plan.Resolution, layout: plan.Layout, in_file: Bool = false, rules: Rules = Rules()) -> Result[sections.Tables, failure.LinkError] {
   let gathered = collect_entries(resolution, layout, in_file, rules)?
   let sections_entries = section_symbols(layout, rules.headers)
-  encode_table(sections_entries + gathered.locals + gathered.globals, 1 + sections_entries.len() + gathered.locals.len())
+  let extended = rules.headers and 1 + layout.chunks.len() + 3 >= abi.SHN_LORESERVE
+  encode_table(sections_entries + gathered.locals + gathered.globals, 1 + sections_entries.len() + gathered.locals.len(), extended)
 }
 
 ## Builds the symbol table of an output with --emit-relocs. Every section header, including .symtab, .strtab and, when
@@ -235,7 +245,8 @@ export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_f
   let sections_entries = section_symbols(layout, rules.headers)
   let base = 1 + sections_entries.len()
   let first_global = base + gathered.locals.len()
-  let tables = encode_table(sections_entries + gathered.locals + gathered.globals, first_global)?
+  let extended = rules.headers and 1 + layout.chunks.len() + 3 >= abi.SHN_LORESERVE
+  let tables = encode_table(sections_entries + gathered.locals + gathered.globals, first_global, extended)?
   var index = [[0 for _ in unit.symbols] for unit in resolution.objects]
   for owner, positions in gathered.local_position {
     for symbol_index, position in positions {

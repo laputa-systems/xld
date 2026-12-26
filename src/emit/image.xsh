@@ -25,10 +25,12 @@ pure file_header(machine: request.Machine, entry: Int, segment_count: Int, tail:
   }
   let file_type = if pie { ET_DYN } else { ET_EXEC }
   let table = if segment_count == 0 { 0 } else { phdr_offset }
+  let shnum = if tail.count >= abi.SHN_LORESERVE { 0 } else { tail.count }
+  let shstrndx = if tail.names_index >= abi.SHN_LORESERVE { abi.SHN_XINDEX } else { tail.names_index }
   Ok(bytes.concat([
     b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0",
     pack.field(file_type, 2)?, pack.field(code, 2)?, pack.field(1, 4)?, pack.word(entry), pack.word(table), pack.word(tail.table_offset), pack.field(0, 4)?,
-    pack.field(HEADER_SIZE, 2)?, pack.field(PROGRAM_HEADER_SIZE, 2)?, pack.field(segment_count, 2)?, pack.field(tail.header_size, 2)?, pack.field(tail.count, 2)?, pack.field(tail.names_index, 2)?,
+    pack.field(HEADER_SIZE, 2)?, pack.field(PROGRAM_HEADER_SIZE, 2)?, pack.field(segment_count, 2)?, pack.field(tail.header_size, 2)?, pack.field(shnum, 2)?, pack.field(shstrndx, 2)?,
   ]))
 }
 

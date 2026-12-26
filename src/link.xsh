@@ -197,10 +197,6 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   var objects = [version_names.normalize(unit) for unit in selected.objects]
   if objects.is_empty() { return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed")) }
   let machine = machine_for(effective, objects)?
-  let reducible = effective.gc_sections or effective.strip != request.KeepAll or !effective.discard_sections.is_empty() or effective.oformat_binary or effective.icf != request.IcfOff
-  if !reducible and arrange.over_output_limit(objects, placement.settings_of(effective), false)? {
-    return Err(failure.unsupported("too many output sections"))
-  }
   var trace_lines: List[Str] = []
   if effective.trace { trace_lines += report_trace.file_lines(sources)? }
   if !effective.trace_symbols.is_empty() {
