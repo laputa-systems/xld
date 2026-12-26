@@ -100,6 +100,27 @@ test got_load_pair_relaxes_to_adrp_and_add_into_one_register {
   }
 }
 
+test adrp_add_pair_relaxes_to_nop_and_adr {
+  let adrp = u32bytes([8, 0, 0, 144])
+  let add = u32bytes([8, 1, 0, 145])
+  match arm64.relax_address_pair(adrp, add, PLACE + 4096 + 564, PLACE) {
+    Ok(patched) => assert (patched ?? b"").hex() == "1f2003d588910010"
+    Err(_) => assert false, "relaxed"
+  }
+  match arm64.relax_address_pair(adrp, add, PLACE + 1048580, PLACE) {
+    Ok(patched) => assert patched == null
+    Err(_) => assert false, "rejected"
+  }
+  match arm64.relax_address_pair(adrp, u32bytes([9, 1, 0, 145]), PLACE, PLACE) {
+    Ok(patched) => assert patched == null
+    Err(_) => assert false, "rejected"
+  }
+  match arm64.relax_address_pair(add, add, PLACE, PLACE) {
+    Ok(patched) => assert patched == null
+    Err(_) => assert false, "rejected"
+  }
+}
+
 test absolute_moves_check_only_without_nc {
   assert patched(263, MOVZ_X1, 65535, 0) == "e1ff9fd2"
   assert patched(263, MOVZ_X1, 65536, 0) == "out-of-range"

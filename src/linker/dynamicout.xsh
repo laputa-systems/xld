@@ -187,6 +187,27 @@ pure plt_names(objects: List[object.Object], sites: Map[plan.Site], extra: Map[o
   names
 }
 
+## Warning lines for absolute addresses in read-only sections of a dynamic output.
+export pure textrel_warnings(objects: List[object.Object], machine: request.Machine, kind: request.OutputKind) -> List[Str] {
+  if kind != request.Pie and kind != request.Shared { return [] }
+  let absolute = relocpie.absolute_64(machine)
+  var lines: List[Str] = []
+  for unit in objects {
+    for section_index, section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.size == 0 or section.flags.word_and(SHF_ALLOC) == 0 { continue }
+      if section.flags.word_and(abi.SHF_WRITE) != 0 or section.flags.word_and(abi.SHF_EXCLUDE) != 0 { continue }
+      for entry in unit.relocations[section_index] {
+        if entry.kind != absolute { continue }
+        let target = unit.symbols[entry.symbol]
+        if target.place is object.Absolute { continue }
+        let name = if target.name == "" { section.name } else { target.name }
+        lines += [f"{unit.name}:({section.name}+{entry.offset}): relocation against symbol `{name}' in read-only section"]
+      }
+    }
+  }
+  lines
+}
+
 # One dynamic relocation whose target has no name: a module identifier or a thread-local descriptor.
 type FixedSpec = {place_owner: Int, place_section: Int, place_offset: Int, kind: Int, addend: Int, target: object.Symbol? = null}
 
@@ -257,6 +278,10 @@ type ImportPlan = {
   align: Int,
   aliases: List[Str],
   alias_of: Map[Str],
+  relro_symbols: List[object.Symbol] = [],
+  relro_copies: List[CopyAlloc] = [],
+  relro_size: Int = 0,
+  relro_align: Int = 1,
 }
 
 pure library_symbol(name: Str, libraries: List[inputs.DynamicInput]) -> LibrarySymbol? {
@@ -317,13 +342,18 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
     }
   }
   var symbols: List[object.Symbol] = []
+  var relro_symbols: List[object.Symbol] = []
   var exports: List[Export] = []
   var promoted: Map[Bool] = {}
   var canonical: List[Str] = []
   var copies: List[CopyAlloc] = []
+  var relro_copies: List[CopyAlloc] = []
   var handled: Map[Bool] = {}
   var size = 0
   var widest = 1
+  var relro_size = 0
+  var relro_widest = 1
+  let relro_enabled = (wanted.z_relro ?? true) and !wanted.nmagic and !wanted.omagic
   let absolute = relocpie.absolute_64(machine)
   for unit in objects {
     for section_index, section in unit.sections {
@@ -369,14 +399,24 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
             return Err(failure.LinkError.Usage(message: f"-z nocopyreloc: {input.path}: cannot create a copy relocation for symbol '{source.name}'; recompile with -fPIC"))
           }
           let alignment = if source.align > 0 { source.align } else { 1 }
-          let offset = (size + alignment - 1) / alignment * alignment
-          size = offset + source.size
-          if alignment > widest { widest = alignment }
-          copies += [CopyAlloc(name: key, offset: offset)]
+          let relro = relro_enabled and source.readonly
+          var offset = 0
+          if relro {
+            offset = (relro_size + alignment - 1) / alignment * alignment
+            relro_size = offset + source.size
+            if alignment > relro_widest { relro_widest = alignment }
+            relro_copies += [CopyAlloc(name: key, offset: offset)]
+          } else {
+            offset = (size + alignment - 1) / alignment * alignment
+            size = offset + source.size
+            if alignment > widest { widest = alignment }
+            copies += [CopyAlloc(name: key, offset: offset)]
+          }
           for item in names_for_key {
             handled[item] = true
             promoted[item] = true
-            symbols += [object.Symbol(name: item, value: offset, size: source.size, bind: source.bind, kind: source.kind, visibility: 0, place: object.InSection(0))]
+            let placed = object.Symbol(name: item, value: offset, size: source.size, bind: source.bind, kind: source.kind, visibility: 0, place: object.InSection(0))
+            if relro { relro_symbols += [placed] } else { symbols += [placed] }
           }
           exports += [Export(name: key, symbol: object.Symbol(name: key, value: 0, size: source.size, bind: source.bind, kind: source.kind, visibility: 0, place: object.Undefined), binding: resolved.binding)]
           for alias in alias_cluster(input, source) {
@@ -384,14 +424,15 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
             if alias.name in handled { continue }
             handled[alias.name] = true
             promoted[alias.name] = true
-            symbols += [object.Symbol(name: alias.name, value: offset, size: alias.size, bind: alias.bind, kind: alias.kind, visibility: 0, place: object.InSection(0))]
+            let placed = object.Symbol(name: alias.name, value: offset, size: alias.size, bind: alias.bind, kind: alias.kind, visibility: 0, place: object.InSection(0))
+            if relro { relro_symbols += [placed] } else { symbols += [placed] }
             exports += [Export(name: alias.name, symbol: object.Symbol(name: alias.name, value: 0, size: alias.size, bind: alias.bind, kind: alias.kind, visibility: 0, place: object.Undefined), binding: library_binding(input, alias))]
           }
         }
       }
     }
   }
-  Ok(ImportPlan(symbols: symbols, exports: exports, promoted: promoted, canonical: canonical, copies: copies, size: size, align: widest, aliases: aliases, alias_of: alias_of))
+  Ok(ImportPlan(symbols: symbols, exports: exports, promoted: promoted, canonical: canonical, copies: copies, size: size, align: widest, aliases: aliases, alias_of: alias_of, relro_symbols: relro_symbols, relro_copies: relro_copies, relro_size: relro_size, relro_align: relro_widest))
 }
 
 enum TargetDecision { Relative, Named, Absent }
@@ -597,6 +638,7 @@ type Scan = {
   named: List[NamedSpec],
   fixed: List[FixedSpec],
   imports: List[Str],
+  textrel: Bool = false,
 }
 
 pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], objects: List[object.Object], import_set: Map[Bool], promoted: Map[Bool], extra: Map[object.Symbol], objects_len: Int, wanted: request.Request, applied: versioning.Applied?) -> Scan {
@@ -631,6 +673,17 @@ pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.
   result
 }
 
+const HEX_DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+
+pure hex(number: Int) -> Str {
+  if number < 16 { return HEX_DIGITS[number] }
+  hex(number / 16) + HEX_DIGITS[number % 16]
+}
+
+pure textrel_error(unit: object.Object, section: object.Section, entry: object.Relocation, name: Str) -> failure.LinkError {
+  failure.LinkError.Report(lines: [f"{unit.name}:({section.name}+{entry.offset}): relocation at offset 0x{hex(entry.offset)} against symbol `{name}' can not be used; recompile with -fPIC"])
+}
+
 pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], import_set: Map[Bool], promoted: Map[Bool], extra: Map[object.Symbol], slots: Map[Int], got_index: Int, objects_len: Int, wanted: request.Request, applied: versioning.Applied?) -> Result[Scan, failure.LinkError] {
   let unit = objects[object_index]
   let absolute = relocpie.absolute_64(machine)
@@ -652,31 +705,39 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
       if entry.kind == absolute {
         let writable = section.flags.word_and(SHF_WRITE) != 0
         let target = unit.symbols[entry.symbol]
+        if target.place is object.Absolute { continue }
+        var textrel = false
+        var name = target.name
         if entry.symbol < unit.first_global {
           let local = input_local_target(object_index, target)
-          if local != null and writable and kind != request.Exec {
+          if local != null and kind != request.Exec {
             result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: local ?? target, addend: entry.addend)]
+            textrel = !writable
+            if name == "" { name = section.name }
           }
-          continue
+        } else {
+          match decide(name, kind, sites, objects, import_set, wanted, applied, extra) {
+            Relative => {
+              if kind != request.Exec {
+                result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
+                textrel = !writable
+              }
+            }
+            Named => {
+              if kind == request.Exec and name in promoted {
+                ()
+              } else {
+                result.named += [NamedSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, kind: absolute, name: name, addend: entry.addend)]
+                result.imports = add_unique(result.imports, name)
+                textrel = !writable
+              }
+            }
+            Absent => ()
+          }
         }
-        let name = target.name
-        match decide(name, kind, sites, objects, import_set, wanted, applied, extra) {
-          Relative => {
-            if writable and kind != request.Exec {
-              result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, target: global_reference(name), addend: entry.addend)]
-            }
-          }
-          Named => {
-            if kind == request.Exec and name in promoted {
-              ()
-            } else if !writable {
-              return Err(failure.unsupported(f"{unit.name}:({section.name}): text relocation"))
-            } else {
-              result.named += [NamedSpec(place_owner: object_index, place_section: section_index, place_offset: entry.offset, kind: absolute, name: name, addend: entry.addend)]
-              result.imports = add_unique(result.imports, name)
-            }
-          }
-          Absent => ()
+        if textrel {
+          result.textrel = true
+          if wanted.z_text { return Err(textrel_error(unit, section, entry, name)) }
         }
         continue
       }
@@ -1050,17 +1111,17 @@ pure android_relocs(machine: request.Machine, relative: List[RelativeSpec], name
   Ok(out)
 }
 
-pure build_plt(names: List[Str], machine: request.Machine, weak: Map[Bool] = {}) -> linker.Part {
-  if names.is_empty() { return linker.Part(sections: [], symbols: [], relocations: []) }
-  let size = pltcode.HEADER_SIZE + names.len() * pltcode.ENTRY_SIZE
+pure build_plt(names: List[Str], machine: request.Machine, bti: Bool, pac: Bool, weak: Map[Bool] = {}) -> linker.Part {
+  let stride = pltcode.entry_size(machine, bti, pac)
+  let size = pltcode.HEADER_SIZE + names.len() * stride
   var symbols: List[object.Symbol] = []
   for index, name in names {
     let bind = if name in weak { abi.STB_WEAK } else { abi.STB_GLOBAL }
-    symbols += [object.Symbol(name: f"{symnames.base(name)}$plt", value: pltcode.entry_offset(index), size: 0, bind: abi.STB_LOCAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
-    symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index), size: 0, bind: bind, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
+    symbols += [object.Symbol(name: f"{symnames.base(name)}$plt", value: pltcode.entry_offset(index, stride), size: 0, bind: abi.STB_LOCAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
+    symbols += [object.Symbol(name: name, value: pltcode.entry_offset(index, stride), size: 0, bind: bind, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
   }
   linker.Part(
-    sections: [object.Section(name: ".plt", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_EXECINSTR, align: 16, entry_size: 0, size: size, link: 0, info: 0, data: bytes.concat([pack.padding(size)?]))],
+    sections: [object.Section(name: ".plt", kind: abi.SHT_PROGBITS, flags: SHF_ALLOC + SHF_EXECINSTR, align: 16, entry_size: stride, size: size, link: 0, info: 0, data: bytes.concat([pack.padding(size)?]))],
     symbols: symbols,
     relocations: [[]],
   )
@@ -1125,7 +1186,7 @@ export pure interpreter(path: Str) -> linker.Part {
 ## objects.len() is the final linker object's index, and the base object's section indices stay the same in the joined
 ## object. extra holds the linker's own definitions that can become dynamic symbols: --defsym aliases, PROVIDE symbols,
 ## common storage and the boundary symbols.
-export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], applied: versioning.Applied? = null, extra: List[object.Symbol] = []) -> Result[List[linker.Part], failure.LinkError] {
+export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], applied: versioning.Applied? = null, extra: List[object.Symbol] = [], plt_bti: Bool = false, plt_pac: Bool = false) -> Result[List[linker.Part], failure.LinkError] {
   let kind = wanted.output_kind
   let objects_len = objects.len()
   let import_set = external_names(objects, libraries, kind)
@@ -1222,6 +1283,20 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
       scan.named += [NamedSpec(place_owner: objects_len, place_section: copy_section, place_offset: copy.offset, kind: relocpie.copy(machine), name: copy.name, addend: 0)]
     }
   }
+  if !plan.relro_symbols.is_empty() {
+    let copy_part = linker.Part(
+      sections: [object.Section(name: ".copyrel.rel.ro", kind: abi.SHT_NOBITS, flags: SHF_ALLOC + SHF_WRITE, align: plan.relro_align, entry_size: 0, size: plan.relro_size, link: 0, info: 0, data: b"")],
+      symbols: plan.relro_symbols,
+      relocations: [[]],
+    )
+    let relro_section = next_section
+    extras += [copy_part]
+    next_section += 1
+    for copy in plan.relro_copies {
+      scan.named += [NamedSpec(place_owner: objects_len, place_section: relro_section, place_offset: copy.offset, kind: relocpie.copy(machine), name: copy.name, addend: 0)]
+    }
+  }
+  let plt_stride = pltcode.entry_size(machine, plt_bti, plt_pac)
   var self_plt: Map[Bool] = {}
   if kind == request.Shared {
     for name in names {
@@ -1231,7 +1306,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
       }
     }
   }
-  let plt_part = build_plt(names, machine, self_plt)
+  let plt_part = build_plt(names, machine, plt_bti, plt_pac, self_plt)
   var plt_aliases: List[object.Symbol] = []
   var name_at: Map[Int] = {}
   for index, name in names { name_at[name] = index }
@@ -1239,7 +1314,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     for alias in plan.aliases {
       let key = plan.alias_of.get(alias) ?? ""
       if let Ok(index) = name_at.get(key) {
-        plt_aliases += [object.Symbol(name: alias, value: pltcode.entry_offset(index), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
+        plt_aliases += [object.Symbol(name: alias, value: pltcode.entry_offset(index, plt_stride), size: 0, bind: abi.STB_GLOBAL, kind: STT_FUNC, visibility: 0, place: object.InSection(0))]
       }
     }
   }
@@ -1325,6 +1400,9 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     versym: tables.versym,
     verneed: tables.verneed_count,
     verdef: tables.verdef_count,
+    bti: plt_bti,
+    pac: plt_pac,
+    textrel: scan.textrel,
     android_relocs: use_android,
     relr: use_relr,
     android_relr_tags: wanted.use_android_relr_tags,

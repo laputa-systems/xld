@@ -2,6 +2,8 @@ use src.contracts.abi
 use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
+use src.elf.shared as shared
+use src.io.inputs
 use src.report.trace as report
 use src.resolve.select as selection
 use tests.archive.build as ar
@@ -119,5 +121,44 @@ test trace_symbol_reports_the_first_reference_to_an_unresolved_name {
   assert report.unresolved_lines(resolution, ["missing", "weak_missing", "never_mentioned"]) == [
     "trace-symbol: a.o: unresolved symbol missing",
     "trace-symbol: a.o: unresolved weak symbol weak_missing",
+  ]
+}
+
+pure shared_symbol(name: Str, undefined: Bool, bind: Int = abi.STB_GLOBAL) -> shared.Symbol {
+  shared.Symbol(name: name, version: "", version_index: 0, default_version: false, hidden: false, value: 0, size: 0, kind: 0, bind: bind, visibility: 0, undefined: undefined, align: 1, writable: false)
+}
+
+pure shared_input(path: Str, order: Int, as_needed: Bool, symbols: List[shared.Symbol]) -> inputs.DynamicInput {
+  inputs.DynamicInput(
+    path: path,
+    library: shared.Library(name: path, soname: null, needed: [], audit: "", machine: request.Amd64, symbols: symbols),
+    searched: false, as_needed: as_needed, order: order,
+  )
+}
+
+test trace_lists_shared_libraries_in_command_line_order {
+  let first = selection.Source(name: "a.o", data: object_bytes(), order: 0)
+  let second = selection.Source(name: "b.o", data: object_bytes(), order: 2)
+  let library = shared_input("dir/../c.so", 1, false, [])
+  let lines = match report.file_lines([first, second], [library]) {
+    Ok(found) => found
+    Err(_) => []
+  }
+  assert lines == ["trace: a.o", "trace: c.so", "trace: b.o"]
+}
+
+test trace_symbol_reports_shared_library_definitions_and_keeps {
+  let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
+  let a = object.Object(
+    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
+    symbols: [symbol("", object.Undefined), symbol("baz", object.Undefined)],
+    first_global: 1, relocations: [[], []],
+  )
+  let library = shared_input("dir/../c.so", 1, true, [shared_symbol("baz", false)])
+  let lines = report.symbol_lines([a], [true], ["baz"], [], [library])
+  assert lines == [
+    "trace-symbol: a.o: reference to baz",
+    "trace-symbol: a.o keeps c.so for baz",
+    "trace-symbol: c.so: definition of baz",
   ]
 }
