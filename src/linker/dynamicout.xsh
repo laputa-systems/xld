@@ -86,7 +86,9 @@ export pure external_names(objects: List[object.Object], libraries: List[inputs.
       let symbol = unit.symbols[index]
       if !(symbol.place is object.Undefined) { continue }
       if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
-      if kind == request.Shared or (symbol.bind == abi.STB_WEAK and promote_weak) { names[symbol.name] = true }
+      let weak = symbol.bind == abi.STB_WEAK
+      if weak and !promote_weak { continue }
+      if kind == request.Shared or weak { names[symbol.name] = true }
     }
   }
   names
