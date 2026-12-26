@@ -14,6 +14,7 @@ use src.dynamic.versions as vtable
 use src.emit.digest
 use src.emit.endbr
 use src.emit.image
+use src.emit.late
 use src.emit.relocatable
 use src.emit.separate_debug
 use src.emit.symbols as symtab
@@ -432,6 +433,14 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   if let segment = effective.ttext_segment {
     if segment % policy.page != 0 { warnings += [f"-Ttext-segment is not a multiple of page size: {segment}"] }
   }
+  let oversized = arrange.dynsym_over_limit(resolution, machine, effective.output_kind, bind_now, shaping, settings, sort_debug)?
+  if oversized != null {
+    let chunks = oversized ?? 0
+    let stripped = effective.strip == request.StripAll
+    let base = 1 + chunks + (if stripped { 0 } else { 3 }) + (if effective.gdb_index { 1 } else { 0 })
+    let count = if !effective.z_sectionheader { 0 } else { base + (if !stripped and base >= abi.SHN_LORESERVE { 1 } else { 0 }) }
+    return Err(failure.LinkError.Report(lines: [f"{effective.output}: .dynsym: too many output sections: {count} requested, but ELF allows at most 65279"]))
+  }
   var layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings, sort_debug)?
   layout = {...layout, plt_bti: plt_bti, plt_pac: effective.z_pac_plt, plt_endbr: plt_endbr}
   if segs.has_rwx(layout.segments) {
@@ -497,6 +506,12 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
         }
       }
     }
+  }
+  if late.dynsym_over_limit(resolution, layout)? {
+    let stripped = effective.strip == request.StripAll
+    let base = 1 + layout.chunks.len() + (if stripped { 0 } else { 3 }) + (if gdb_index_bytes == null { 0 } else { 1 })
+    let count = if !effective.z_sectionheader { 0 } else { base + (if !stripped and base >= abi.SHN_LORESERVE { 1 } else { 0 }) }
+    return Err(failure.LinkError.Report(lines: [f"{effective.output}: .dynsym: too many output sections: {count} requested, but ELF allows at most 65279"]))
   }
   let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader, import_names: import_names, marked: marked)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)

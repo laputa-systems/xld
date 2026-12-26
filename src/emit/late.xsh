@@ -236,6 +236,32 @@ pure plt_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, sec
   Ok(built)
 }
 
+## Whether a defined dynamic symbol lies in a section whose header index is past the 16-bit field. The dynamic symbol
+## table has no extended section index table, so the donor refuses such an output when it writes .dynsym.
+export pure dynsym_over_limit(resolution: plan.Resolution, layout: plan.Layout) -> Result[Bool, failure.LinkError] {
+  let owner = resolution.objects.len() - 1
+  if owner < 0 or resolution.objects[owner].name != LINKER { return Ok(false) }
+  let unit = resolution.objects[owner]
+  let places = place_indices(layout)
+  for section_index, section in unit.sections {
+    if section.name != ".dynsym" or section.kind == abi.SHT_NULL { continue }
+    for entry in unit.relocations[section_index] {
+      let site = symbols.definition(resolution, owner, entry.symbol)?
+      if site == null { continue }
+      let found = site ?? plan.Site(object: 0, symbol: 0)
+      let known = resolution.objects[found.object].symbols[found.symbol]
+      let index = match known.place {
+        object.InSection(index) => places.get(f"{found.object} {index}") ?? 0
+        object.InObject(sec_owner, index) => places.get(f"{sec_owner} {index}") ?? 0
+        else => 0
+      }
+      if index >= abi.SHN_LORESERVE { return Ok(true) }
+    }
+    return Ok(false)
+  }
+  Ok(false)
+}
+
 ## The contents of an input section whose bytes only the layout decides, or null for any other section.
 export pure contents(resolution: plan.Resolution, layout: plan.Layout, piece: plan.Piece) -> Result[Bytes?, failure.LinkError] {
   let owner = resolution.objects.len() - 1

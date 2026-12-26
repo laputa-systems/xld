@@ -18,6 +18,7 @@ use src.layout.thunk_layout
 use src.linker.buildid
 use src.linker.ehframe
 use src.linker.property
+use src.resolve.symbols
 
 const HEADER_SIZE = 64
 const PROGRAM_HEADER_SIZE = 56
@@ -169,6 +170,50 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
     }
   }
   Ok(named |> sort-by { |chunk| sort_key(chunk, pie, bind_now) })
+}
+
+## The number of output chunks when some defined dynamic symbol would land in a section header index past the 16-bit
+## field, or null otherwise. The dynamic symbol table has no extended section index table, so the donor refuses such an
+## output when it writes .dynsym; checking the gathered order first avoids laying out a huge output only to refuse it.
+export pure dynsym_over_limit(resolution: plan.Resolution, machine: request.Machine, kind: request.OutputKind = request.Static, bind_now: Bool = false, options: segs.Options = segs.Options(), settings: placement.Settings = placement.Settings(), sort_debug: Bool = false) -> Result[Int?, failure.LinkError] {
+  if !settings.section_order.is_empty() or !settings.section_start.is_empty() { return Ok(null) }
+  let prepared = placement.prepare(settings)?
+  let policy = segs.policy(machine, options)?
+  let pie = relro.position_independent(kind)
+  let ordered = pie or kind == request.Exec
+  let chunks = gather(resolution.objects, ordered, bind_now, prepared, prepared.section_order.is_empty(), policy.binary, sort_debug)?
+  if chunks.len() < abi.SHN_LORESERVE { return Ok(null) }
+  let owner = resolution.objects.len() - 1
+  if owner < 0 or resolution.objects[owner].name != "<linker>" { return Ok(null) }
+  let unit = resolution.objects[owner]
+  var dynsym = 0 - 1
+  for index, section in unit.sections {
+    if section.name == ".dynsym" and section.kind != abi.SHT_NULL { dynsym = index }
+  }
+  if dynsym < 0 { return Ok(null) }
+  var places: Map[Int] = {}
+  for position, chunk in chunks {
+    for piece in chunk.pieces { places[f"{piece.object} {piece.section}"] = position }
+  }
+  for entry in unit.relocations[dynsym] {
+    let site = symbols.definition(resolution, owner, entry.symbol)?
+    if site == null { continue }
+    let found = site ?? plan.Site(object: 0, symbol: 0)
+    let known = resolution.objects[found.object].symbols[found.symbol]
+    let at = match known.place {
+      object.InSection(index) => match places.get(f"{found.object} {index}") {
+        Ok(position) => position
+        Err(_) => 0 - 1
+      }
+      object.InObject(sec_owner, index) => match places.get(f"{sec_owner} {index}") {
+        Ok(position) => position
+        Err(_) => 0 - 1
+      }
+      else => 0 - 1
+    }
+    if at >= abi.SHN_LORESERVE - 1 { return Ok(chunks.len()) }
+  }
+  Ok(null)
 }
 
 # The PT_TLS segment: from the first thread-local chunk through the last. .tdata is its file contents, .tbss its tail.
