@@ -8,6 +8,7 @@ use src.debug.dwarf
 use src.debug.index as debug_index
 use src.debug.inputs as debug_inputs
 use src.emit.digest
+use src.emit.endbr
 use src.emit.image
 use src.emit.relocatable
 use src.emit.separate_debug
@@ -116,8 +117,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
-    Refusal(asked: dynamic_output and wanted.z_relro == false, option: "-z norelro"),
-    Refusal(asked: static_pie and wanted.z_relro == false, option: "-z norelro"),
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
@@ -127,18 +126,7 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
-    Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
-    Refusal(asked: !static_link and wanted.z_ibt, option: "-z ibt"),
-    Refusal(asked: !static_link and wanted.z_shstk, option: "-z shstk"),
-    Refusal(asked: !static_link and wanted.z_force_bti, option: "-z force-bti"),
-    Refusal(asked: !static_link and wanted.z_pac_plt, option: "-z pac-plt"),
-    Refusal(asked: !static_link and wanted.z_gcs != request.GcsImplicit, option: "-z gcs"),
-    Refusal(asked: !static_link and wanted.z_cet_report != request.ReportNone, option: "-z cet-report"),
-    Refusal(asked: !static_link and (wanted.z_bti_report ?? request.ReportNone) != request.ReportNone, option: "-z bti-report"),
-    Refusal(asked: !static_link and (wanted.z_gcs_report ?? request.ReportNone) != request.ReportNone, option: "-z gcs-report"),
-    Refusal(asked: (wanted.z_gcs_report_dynamic ?? request.ReportNone) != request.ReportNone, option: "-z gcs-report-dynamic"),
-    Refusal(asked: !static_link and wanted.z_x86_64_isa_level != 0, option: "-z x86-64-v"),
   ]
   for refusal in refusals {
     if refusal.asked { return Err(failure.unsupported(refusal.option)) }
@@ -250,7 +238,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   let merged = merge.merge(objects, merge.COMMENT_VERSION)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
-  let properties = property.construct(framed.objects, machine, effective)
+  let properties = property.construct(framed.objects, machine, effective, [input.library for input in loaded.libraries])
   objects = properties.objects
   for diagnostic in properties.diagnostics {
     if diagnostic.warning {
@@ -282,7 +270,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided)?
+  let plt_bti = machine is request.Arm64 and property.arm64_bti(properties.entries)
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   let missing = unresolved.policy(effective)
@@ -309,6 +298,14 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   var resolution = {...resolved, slots: dynamic_slots, imports: imports, plt: plt_sites, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized, relax: effective.relax}
   let bind_now = effective.z_now ?? false
+  let warn_textrel = effective.warn_textrel or (effective.output_kind == request.Shared and effective.warn_shared_textrel)
+  if warn_textrel and !effective.z_text {
+    let textrel_lines = dynamicout.textrel_warnings(objects, machine, effective.output_kind)
+    if !textrel_lines.is_empty() {
+      warnings += textrel_lines
+      warnings += ["creating a DT_TEXTREL in an output file"]
+    }
+  }
   var settings = placement.settings_of(effective)
   if settings.shuffle is request.ShuffledRandomly {
     let drawn = entropy.secure(8)?
@@ -319,7 +316,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if let segment = effective.ttext_segment {
     if segment % policy.page != 0 { warnings += [f"-Ttext-segment is not a multiple of page size: {segment}"] }
   }
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings)?
+  var layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings)?
+  layout = {...layout, plt_bti: plt_bti, plt_pac: effective.z_pac_plt}
   if segs.has_rwx(layout.segments) {
     let warn_rwx = effective.warn_rwx_segments ?? true
     let message = f"{effective.output} has a LOAD segment with RWX permissions"
@@ -366,7 +364,8 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules, gdb_index_bytes)?
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
   }
-  let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, binary: effective.oformat_binary)?
+  var built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, binary: effective.oformat_binary)?
+  if effective.z_rewrite_endbr { built = endbr.rewrite(resolution, layout, machine, effective, built)? }
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
   Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
 }

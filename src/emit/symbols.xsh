@@ -197,6 +197,20 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       if filter and symbol.name not in kept { continue }
       let at = placement(resolution, layout, shndx, site, in_file)?
       if at == null { continue }
+      if unit.name == "<linker>" and symbol.kind == abi.STT_FUNC {
+        var in_plt = false
+        match symbol.place {
+          object.InSection(section) => {
+            if section < unit.sections.len() and unit.sections[section].name == ".plt" { in_plt = true }
+          }
+          else => ()
+        }
+        if in_plt {
+          global_position[owner][index] = globals.len()
+          globals += [Entry(name: symbol.name, info: symbol.bind * 16 + symbol.kind, shndx: abi.SHN_UNDEF, value: 0, size: 0)]
+          continue
+        }
+      }
       if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL or symbol.name in resolution.localized {
         local_position[owner][index] = locals.len()
         locals += [entry(symbol, abi.STB_LOCAL, at)]
