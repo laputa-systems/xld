@@ -50,7 +50,7 @@ shared-library	strong	dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh ladder/
 pack-static	strong	static-pie,tls-static	accepted	+src/,+tests/	sh dev/cases.sh @pack-static
 pack-archives	cheap	inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives
 pack-archives-dynamic	cheap	inputs,dynamic-pie	accepted	+src/,+tests/	sh dev/cases.sh @pack-archives-dynamic
-pack-non-utf8	cheap	inputs	pending	+src/,+tests/	sh dev/cases.sh @pack-non-utf8
+pack-non-utf8	cheap	inputs	landed	+src/,+tests/	sh dev/cases.sh @pack-non-utf8
 pack-map	cheap	dynamic-pie,map	accepted	+src/,+tests/	sh dev/cases.sh @pack-map
 pack-relr	strong	shared-library,relr	accepted	+src/,+tests/	sh dev/cases.sh @pack-relr
 pack-emit-relocs	strong	dynamic-pie,relocatable,emit-relocs	accepted	+src/,+tests/	sh dev/cases.sh @pack-emit-relocs

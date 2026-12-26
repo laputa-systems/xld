@@ -470,6 +470,7 @@ donor/noinhibit-exec-undef	aarch64	native
 donor/noinhibit-exec-undef	x86_64	native
 donor/non-canonical-plt	aarch64	native
 donor/non-canonical-plt	x86_64	native
+donor/non-utf8-paths	aarch64	native
 donor/nostdlib	aarch64	native
 donor/nostdlib	x86_64	native
 donor/oformat-binary	aarch64	native
@@ -665,6 +666,7 @@ donor/strip-debug	aarch64	native
 donor/strip-debug	x86_64	native
 donor/stt-common	aarch64	native
 donor/stt-common	x86_64	native
+donor/symbol-name-bytes	aarch64	native
 donor/symbol-rank	aarch64	native
 donor/symbol-rank	x86_64	native
 donor/symbol-version	aarch64	native
