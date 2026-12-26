@@ -19,6 +19,9 @@ const SECTION_HEADER_SIZE = 64
 const SYMBOL_SIZE = 24
 const RELA_SIZE = 24
 const GRP_COMDAT = 1
+const SHT_CREL = 1073741844
+const LARGEST = 9223372036854775807
+const UINT32 = 4294967295
 
 pure slice_of(name: Str, data: Bytes, offset: Int, size: Int, what: Str) -> Result[Bytes, failure.LinkError] {
   if offset < 0 or size < 0 or offset > data.len() or size > data.len() - offset {
@@ -104,6 +107,111 @@ pure read_symbols(name: Str, table: Bytes, strings: Bytes, section_count: Int, e
     )]
   }
   Ok(symbols)
+}
+
+type Leb = {value: Int, next: Int}
+
+pure uleb(name: Str, data: Bytes, at: Int) -> Result[Leb, failure.LinkError] {
+  var value = 0
+  var shift = 0
+  var cursor = at
+  var done = false
+  var count = 0
+  while !done {
+    if count >= 10 or cursor >= data.len() { return Err(failure.malformed(name, "a CREL value is truncated")) }
+    let byte = data.byte_at(cursor) ?? 0
+    cursor += 1
+    count += 1
+    let payload = byte.word_and(127)
+    if shift >= 63 {
+      if payload > 1 { return Err(failure.malformed(name, "a CREL value overflows")) }
+      value = value.word_or(payload.word_shl(63))
+    } else {
+      value = value.word_or(payload.word_shl(shift))
+    }
+    if byte.word_and(128) == 0 { done = true } else { shift += 7 }
+  }
+  Ok(Leb(value: value, next: cursor))
+}
+
+pure sleb(name: Str, data: Bytes, at: Int) -> Result[Leb, failure.LinkError] {
+  var value = 0
+  var shift = 0
+  var cursor = at
+  var done = false
+  var count = 0
+  var byte = 0
+  while !done {
+    if count >= 10 or cursor >= data.len() { return Err(failure.malformed(name, "a CREL value is truncated")) }
+    byte = data.byte_at(cursor) ?? 0
+    cursor += 1
+    count += 1
+    let payload = byte.word_and(127)
+    if shift >= 63 {
+      value = value.word_or(payload.word_and(1).word_shl(63))
+    } else {
+      value = value.word_or(payload.word_shl(shift))
+    }
+    shift += 7
+    if byte.word_and(128) == 0 { done = true }
+  }
+  if shift < 64 and byte.word_and(64) != 0 { value = value - (1.word_shl(shift)) }
+  Ok(Leb(value: value, next: cursor))
+}
+
+pure decode_crel(name: Str, data: Bytes, symbol_count: Int, target_size: Int) -> Result[List[object.Relocation], failure.LinkError] {
+  let header = uleb(name, data, 0)?
+  let is_rela = header.value.word_and(4) != 0
+  let scale = header.value.word_and(3)
+  let count = header.value.word_shr(3)
+  if count < 0 or count > data.len() { return Err(failure.malformed(name, f"a CREL table claims {count} relocations")) }
+  var entries: List[object.Relocation] = []
+  var cursor = header.next
+  var offset = 0
+  var symbol = 0
+  var kind = 0
+  var addend = 0
+  let nflags = if is_rela { 3 } else { 2 }
+  for _ in range(count) {
+    if cursor >= data.len() { return Err(failure.malformed(name, "a CREL table ends early")) }
+    let flags = data.byte_at(cursor) ?? 0
+    cursor += 1
+    var delta = 0
+    if flags.word_and(128) != 0 {
+      let leb = uleb(name, data, cursor)?
+      cursor = leb.next
+      if leb.value > (LARGEST.word_shr(7 - nflags)) { return Err(failure.malformed(name, "a CREL offset delta overflows")) }
+      delta = leb.value.word_shl(7 - nflags).word_or(flags.word_and(127).word_shr(nflags))
+    } else {
+      delta = flags.word_shr(nflags)
+    }
+    if scale > 0 {
+      if delta > (LARGEST.word_shr(scale)) { return Err(failure.malformed(name, "a CREL offset overflows")) }
+      delta = delta.word_shl(scale)
+    }
+    if offset > LARGEST - delta { return Err(failure.malformed(name, "a CREL offset overflows")) }
+    offset += delta
+    if flags.word_and(1) != 0 {
+      let leb = sleb(name, data, cursor)?
+      cursor = leb.next
+      symbol += leb.value
+    }
+    if flags.word_and(2) != 0 {
+      let leb = sleb(name, data, cursor)?
+      cursor = leb.next
+      kind += leb.value
+    }
+    if is_rela and flags.word_and(4) != 0 {
+      let leb = sleb(name, data, cursor)?
+      cursor = leb.next
+      addend += leb.value
+    }
+    if symbol < 0 or symbol > UINT32 or symbol >= symbol_count { return Err(failure.malformed(name, "a CREL relocation names a missing symbol")) }
+    if kind < 0 or kind > UINT32 { return Err(failure.malformed(name, "a CREL relocation has an invalid type")) }
+    if offset > target_size { return Err(failure.malformed(name, "a CREL relocation lies outside its section")) }
+    entries += [object.Relocation(offset: offset, kind: kind, symbol: symbol, addend: addend)]
+  }
+  Ok(entries)
 }
 
 pure read_relocations(name: Str, table: Bytes, symbol_count: Int, target_size: Int) -> Result[List[object.Relocation], failure.LinkError] {
@@ -267,11 +375,23 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
   var groups: List[object.Group] = []
   for index, section in sections {
     if section.kind == abi.SHT_GROUP { groups += [read_group(name, index, sections, symbols, symbol_table)?] }
+    if section.kind == SHT_CREL {
+      if section.info >= count { return Err(failure.malformed(name, "a relocation section names a missing section")) }
+      if section.link != symbol_table { return Err(failure.malformed(name, "a relocation section names a missing symbol table")) }
+      relocations[section.info] = relocations[section.info] + decode_crel(name, section.data, symbols.len(), sections[section.info].size)?
+      continue
+    }
     if section.kind != abi.SHT_RELA { continue }
     if section.info >= count { return Err(failure.malformed(name, "a relocation section names a missing section")) }
     if section.link != symbol_table { return Err(failure.malformed(name, "a relocation section names a missing symbol table")) }
     if section.size / RELA_SIZE > limits.relocations { return Err(failure.LinkError.Limit(limit: "relocations", message: f"{name}: too many relocations")) }
     relocations[section.info] = relocations[section.info] + read_relocations(name, section.data, symbols.len(), sections[section.info].size)?
+  }
+  for index in range(sections.len()) {
+    let section = sections[index]
+    if section.kind == SHT_CREL {
+      sections[index] = {...section, kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""}
+    }
   }
   Ok(object.Object(name: name, machine: machine, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations, groups: groups))
 }
