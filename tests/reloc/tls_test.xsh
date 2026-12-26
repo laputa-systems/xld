@@ -68,6 +68,13 @@ test general_dynamic_call_becomes_a_read_of_the_thread_pointer_and_an_add {
   assert patched(request.Amd64, through_table, [reloc(4, TLSGD), reloc(12, GOTPCRELX)], 0, 4088) == "0 64488b0425000000004881c0f8ffffff 1"
 }
 
+test large_model_general_dynamic_and_local_dynamic_sequences_take_22_bytes {
+  let gd = raw([72, 141, 61, 0, 0, 0, 0, 72, 184, 0, 0, 0, 0, 0, 0, 0, 0, 72, 1, 216, 255, 208])
+  assert patched(request.Amd64, gd, [reloc(3, TLSGD), reloc(9, 31)], 0, 4088) == "0 64488b0425000000004881c0f8ffffff660f1f440000 1"
+  assert patched(request.Amd64, gd, [reloc(3, TLSLD), reloc(9, 31)], 0, 0) == "0 64488b042500000000482d100000000f1f8000000000 1"
+  assert patched(request.Amd64, gd, [reloc(3, TLSGD)], 0, 4088) == "illegal instruction sequence for R_X86_64_TLSGD"
+}
+
 test general_dynamic_without_its_call_is_refused {
   let direct = raw([102, 72, 141, 61, 0, 0, 0, 0, 102, 102, 72, 232, 0, 0, 0, 0])
   let refused = "illegal instruction sequence for R_X86_64_TLSGD"
