@@ -98,3 +98,8 @@ test merged_debug_strings_put_dwarf32_entries_first {
   let sorted = merge.merge(objects, null, true)?
   assert sorted.part.sections[0].data == b"a\0z\0"
 }
+
+test a_huge_64_bit_size_is_not_a_crash {
+  let huge = b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7f"
+  assert !debug_sort.is_dwarf32(unit("a.o", huge, b""))
+}

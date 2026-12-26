@@ -28,7 +28,7 @@ pure section_dwarf32(section: object.Section) -> Bool {
   let data = section.data
   if u32_at(data, 0) != 4294967295 { return true }
   let first = u64_at(data, 4)
-  if first < 0 { return false }
+  if first < 0 or first > 9223372036854775807 - 12 { return false }
   let total = first + 12
   if total == section.size { return false }
   if total <= 0 or total > data.len() { return false }
@@ -36,7 +36,7 @@ pure section_dwarf32(section: object.Section) -> Bool {
   while at + 12 <= data.len() {
     if u32_at(data, at) != 4294967295 { return true }
     let size = u64_at(data, at + 4)
-    if size < 0 { return false }
+    if size < 0 or size > 9223372036854775807 - 12 { return false }
     let step = size + 12
     if step <= 0 or step > data.len() - at { return false }
     at += step
