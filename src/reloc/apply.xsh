@@ -116,27 +116,30 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
   if meaning is relocation.Descriptor { return got.descriptor_address(resolution, layout, object_index, entry.symbol) }
   if meaning is relocation.ModuleSlot { return got.module_slot_address(resolution, layout, object_index, entry.symbol) }
   if meaning is relocation.TlsGd { return got.tlsgd_address(resolution, layout, object_index, entry.symbol) }
+  var target = 0
+  var through_plt = false
   if call_through_plt(unit.machine, entry.kind) and entry.symbol >= unit.first_global {
     let name = unit.symbols[entry.symbol].name
     if let Ok(plt_site) = resolution.plt.get(name) {
-      let plt_address = arrange.symbol_address(resolution, layout, plt_site)?
-      if meaning is relocation.GotOffset { return Ok(plt_address - got.base(resolution, layout)?) }
-      return Ok(plt_address)
+      target = arrange.symbol_address(resolution, layout, plt_site)?
+      through_plt = true
     }
   }
-  let site = symbols.definition(resolution, object_index, entry.symbol)?
-  if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
-  if meaning is relocation.SlotOffset {
-    let slot = got.slot_address(resolution, layout, object_index, entry.symbol)?
-    return Ok(slot - got.base(resolution, layout)?)
+  if !through_plt {
+    let site = symbols.definition(resolution, object_index, entry.symbol)?
+    if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
+    if meaning is relocation.SlotOffset {
+      let slot = got.slot_address(resolution, layout, object_index, entry.symbol)?
+      return Ok(slot - got.base(resolution, layout)?)
+    }
+    if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, entry.symbol) }
+    if meaning is relocation.SymbolSize {
+      if site == null { return Ok(0) }
+      let chosen = site ?? plan.Site(object: 0, symbol: 0)
+      return Ok(resolution.objects[chosen.object].symbols[chosen.symbol].size)
+    }
+    target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
   }
-  if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, entry.symbol) }
-  if meaning is relocation.SymbolSize {
-    if site == null { return Ok(0) }
-    let chosen = site ?? plan.Site(object: 0, symbol: 0)
-    return Ok(resolution.objects[chosen.object].symbols[chosen.symbol].size)
-  }
-  let target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
   if meaning is relocation.GotOffset { return Ok(target - got.base(resolution, layout)?) }
   Ok(target)
 }
