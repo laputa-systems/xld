@@ -21,6 +21,7 @@ use src.layout.placement
 use src.layout.segments as segs
 use src.layout.tls as thread
 use src.linker.dynamic as dynsec
+use src.linker.ehframe
 use src.linker.got
 use src.linker.versioning
 use src.reloc.amd64
@@ -136,7 +137,8 @@ export pure exported_symbol(symbol: object.Symbol, kind: request.OutputKind, app
   kind == request.Shared
 }
 
-type Export = {name: Str, symbol: object.Symbol, binding: vtable.Binding? = null}
+## One symbol exported in .dynsym: its name, the input or linker symbol it describes, and its version binding.
+export type Export = {name: Str, symbol: object.Symbol, binding: vtable.Binding? = null}
 
 pure exports_of(objects: List[object.Object], sites: Map[plan.Site], wanted: request.Request, applied: versioning.Applied?, kind: request.OutputKind) -> List[Export] {
   var result: List[Export] = []
@@ -337,25 +339,77 @@ pure import_key(target: versioning.ImportBinding) -> Str {
   }
 }
 
+## The imported functions that CIE records name, which an unwinder calls indirectly: canonical PLT entries of a
+## position-dependent executable, and plain PLT entries of a position-independent output.
+export type CieImports = {keys: List[Str], plt_entries: List[Str], promoted: List[Str], exports: List[Export]}
+
+## The imported functions that .eh_frame CIE records name, classified for the output kind.
+export pure cie_imports(sections: List[object.Section], symbols: List[object.Symbol], relocations: List[List[object.Relocation]], objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], libraries: List[inputs.DynamicInput], kind: request.OutputKind) -> Result[CieImports, failure.LinkError] {
+  var keys: List[Str] = []
+  var plt_entries: List[Str] = []
+  var promoted: List[Str] = []
+  var exports: List[Export] = []
+  if kind != request.Exec and kind != request.Pie and kind != request.Shared { return Ok(CieImports(keys: keys, plt_entries: plt_entries, promoted: promoted, exports: exports)) }
+  var names: List[Str] = []
+  for section_index, section in sections {
+    if section.name != ehframe.SECTION_NAME or section.kind == abi.SHT_NULL { continue }
+    let entries = relocations[section_index]
+    if entries.is_empty() { continue }
+    let parsed = ehframe.frames("<linker>", section.data)?
+    for frame in parsed {
+      if !frame.is_cie { continue }
+      let end = frame.offset + frame.size
+      for entry in entries {
+        if entry.offset < frame.offset or entry.offset >= end { continue }
+        if entry.symbol < 0 or entry.symbol >= symbols.len() { continue }
+        let symbol = symbols[entry.symbol]
+        if symbol.name == "" or !(symbol.place is object.Undefined) { continue }
+        if symbol.name in sites or symbol.name in extra or symbol.name not in import_set { continue }
+        if symbol.name not in names { names += [symbol.name] }
+      }
+    }
+  }
+  for name in names {
+    guard let source = library_symbol(name, libraries) else { continue }
+    if !function_kind(source.symbol.kind) { continue }
+    let resolved = versioning.resolve_import(name, libraries, objects)
+    if resolved.id.starts_with("u:") { continue }
+    let key = import_key(resolved)
+    if kind == request.Exec {
+      if key not in keys { keys += [key] }
+      if key not in promoted { promoted += [key] }
+      if name not in promoted { promoted += [name] }
+      let export_symbol = object.Symbol(name: key, value: 0, size: 0, bind: source.symbol.bind, kind: source.symbol.kind, visibility: 0, place: object.Undefined)
+      exports += [Export(name: key, symbol: export_symbol, binding: resolved.binding)]
+    } else if name not in plt_entries {
+      plt_entries += [name]
+    }
+  }
+  Ok(CieImports(keys: keys, plt_entries: plt_entries, promoted: promoted, exports: exports))
+}
+
 pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], import_set: Map[Bool], libraries: List[inputs.DynamicInput], machine: request.Machine, wanted: request.Request) -> Result[ImportPlan, failure.LinkError] {
   let empty = ImportPlan(symbols: [], exports: [], promoted: {}, canonical: [], copies: [], size: 0, align: 1, aliases: [], alias_of: {})
-  if wanted.output_kind != request.Exec { return Ok(empty) }
+  let copying = wanted.output_kind == request.Exec or (wanted.output_kind is request.Pie and machine == request.Amd64)
+  if !copying { return Ok(empty) }
   var aliases: List[Str] = []
   var alias_of: Map[Str] = {}
   var seen_alias: Map[Bool] = {}
-  for unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if !(symbol.place is object.Undefined) { continue }
-      let name = symbol.name
-      if name in sites or name in extra or name not in import_set or name in seen_alias { continue }
-      seen_alias[name] = true
-      let target = versioning.resolve_import(name, libraries, objects)
-      if target.id.starts_with("u:") { continue }
-      let key = import_key(target)
-      if key != name {
-        aliases += [name]
-        alias_of[name] = key
+  if wanted.output_kind == request.Exec {
+    for unit in objects {
+      for index in range(unit.first_global, unit.symbols.len()) {
+        let symbol = unit.symbols[index]
+        if !(symbol.place is object.Undefined) { continue }
+        let name = symbol.name
+        if name in sites or name in extra or name not in import_set or name in seen_alias { continue }
+        seen_alias[name] = true
+        let target = versioning.resolve_import(name, libraries, objects)
+        if target.id.starts_with("u:") { continue }
+        let key = import_key(target)
+        if key != name {
+          aliases += [name]
+          alias_of[name] = key
+        }
       }
     }
   }
@@ -385,7 +439,11 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
         if name in sites or name in extra or name not in import_set or name in handled { continue }
         if !(target_symbol.place is object.Undefined) { continue }
         if !(got.reference(machine, entry.kind) is relocation.Address) { continue }
-        let triggered = pcrel_reference(machine, entry.kind) or relocpie.narrow_absolute(machine, entry.kind) != null or (entry.kind == absolute and read_only)
+        let triggered = if wanted.output_kind == request.Exec {
+          pcrel_reference(machine, entry.kind) or relocpie.narrow_absolute(machine, entry.kind) != null or (entry.kind == absolute and read_only)
+        } else {
+          pcrel_reference(machine, entry.kind)
+        }
         if !triggered { continue }
         let resolved = versioning.resolve_import(name, libraries, objects)
         if resolved.id.starts_with("u:") { continue }
@@ -402,6 +460,7 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
           names_for_key += [alias]
         }
         if function_kind(source.kind) {
+          if wanted.output_kind != request.Exec { continue }
           for item in names_for_key {
             handled[item] = true
             promoted[item] = true
@@ -771,7 +830,7 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
         let target = unit.symbols[entry.symbol]
         let width = field_width(machine, entry.kind)
         let marker_only = width != null and width == 0
-        if !marker_only and !(target.place is object.Absolute) and target.name not in sites and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) {
+        if !marker_only and !(target.place is object.Absolute) and target.name not in sites and target.name not in promoted and target.bind != abi.STB_WEAK and !call_through_plt(machine, entry.kind) {
           return Err(failure.unsupported(f"{unit.name}:({section.name}): relocation type {entry.kind} against undefined symbol {target.name} needs a copy relocation or -fPIC"))
         }
       }
@@ -1219,11 +1278,27 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   let got_index = got_section(base)
   var extra_map: Map[object.Symbol] = {}
   for symbol in extra { extra_map[symbol.name] = symbol }
-  let plan = plan_imports(objects, sites, extra_map, import_set, libraries, machine, wanted)?
+  var plan = plan_imports(objects, sites, extra_map, import_set, libraries, machine, wanted)?
+  let cie = cie_imports(base.sections, base.symbols, base.relocations, objects, sites, extra_map, import_set, libraries, kind)?
+  if !cie.keys.is_empty() or !cie.promoted.is_empty() {
+    var promoted = plan.promoted
+    for name in cie.promoted { promoted[name] = true }
+    var canonical = plan.canonical
+    for name in cie.keys { if name not in canonical { canonical += [name] } }
+    var planned = plan.exports
+    var known_exports: Map[Bool] = {}
+    for item in planned { known_exports[item.name] = true }
+    for item in cie.exports {
+      if item.name in known_exports { continue }
+      known_exports[item.name] = true
+      planned += [item]
+    }
+    plan = {...plan, promoted: promoted, canonical: canonical, exports: planned}
+  }
   var exports = exports_of(objects, sites, wanted, applied, kind)
   var seen: Map[Bool] = {}
   for item in exports { seen[item.name] = true }
-  if kind == request.Exec {
+  if kind == request.Exec or kind == request.Pie {
     for entry in plan.exports {
       if entry.name in seen { continue }
       seen[entry.name] = true
@@ -1245,7 +1320,7 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     exports += [Export(name: symbol.name, symbol: symbol)]
   }
   var names: List[Str] = []
-  for raw in plt_names(objects, sites, extra_map, import_set, machine, kind, wanted, applied) {
+  for raw in plt_names(objects, sites, extra_map, import_set, machine, kind, wanted, applied) + cie.plt_entries {
     let name = plan.alias_of.get(raw) ?? raw
     if name not in names { names += [name] }
   }

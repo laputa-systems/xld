@@ -475,6 +475,37 @@ test android_with_relr_splits_relative_relocations_into_relr {
   assert section_named(built, ".relr.dyn").kind == 19
 }
 
+pure executable_object(machine: request.Machine) -> object.Object {
+  let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
+  let symbols = [object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1))]
+  object.Object(name: "a.o", machine: machine, sections: [section("", abi.SHT_NULL, 0, 0, b""), code], symbols: symbols, first_global: 0, relocations: [[], []])
+}
+
+const CIE = b"\x14\0\0\0\0\0\0\0\x01zR\0\x01\x78\x10\x01\x1b\x0c\x07\x08\x90\x01\0\0"
+
+pure eh_frame_base(machine: request.Machine) -> object.Object {
+  let frame = section(".eh_frame", abi.SHT_PROGBITS, SHF_ALLOC, CIE.len(), CIE)
+  let symbols = [object.Symbol(name: "__gxx_personality_v0", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.Undefined)]
+  object.Object(name: "<linker>", machine: machine, sections: [section("", abi.SHT_NULL, 0, 0, b""), frame], symbols: symbols, first_global: 0, relocations: [[], [object.Relocation(offset: 13, kind: 10, symbol: 0, addend: 0)]])
+}
+
+test a_cie_personality_function_gets_a_canonical_plt_in_a_position_dependent_executable {
+  let machine = request.Amd64
+  let built = dynamicout.parts([executable_object(machine)], eh_frame_base(machine), {}, machine, exec_request(), libc_like(machine, "__gxx_personality_v0", 2), {})?
+  let plt = part_named(built, ".plt")
+  var names: List[Str] = []
+  for symbol in plt.symbols { names += [symbol.name] }
+  assert "__gxx_personality_v0" in names
+  assert "__gxx_personality_v0$plt" in names
+}
+
+test a_pie_pc_relative_reference_to_imported_data_creates_a_copy_relocation {
+  let machine = request.Amd64
+  let object = call_object(machine, R_X86_64_PC32, "value", 1)
+  let built = dynamicout.parts([object], base_object(machine), {}, machine, pie_request(), library_of(machine, [dynamic_symbol("value", 1, value: 16, size: 4, align: 8)]), {})?
+  assert part_holding(built, ".copyrel") != null
+}
+
 test an_exec_copyrel_in_a_read_only_library_section_goes_to_relro {
   let machine = request.Amd64
   let object = call_object(machine, R_X86_64_PC32, "value", 1)
