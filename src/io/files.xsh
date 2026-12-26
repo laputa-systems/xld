@@ -30,11 +30,29 @@ proc publish_stdout(image: Bytes) -> Result[Unit, failure.LinkError] {
   Ok(())
 }
 
+# Whether the output names an existing file that is neither a regular file nor a symlink, such as a device or a FIFO.
+# Staging and renaming over it would replace the special file with a regular file, so the image is written to it directly.
+proc special_target(target: Path) -> Bool {
+  match target.metadata() {
+    Ok(meta) => meta.kind == "other",
+    Err(_) => false
+  }
+}
+
+proc write_direct(output: Str, target: Path, image: Bytes) -> Result[Unit, failure.LinkError] {
+  match target.write(image) {
+    Ok(_) => Ok(())
+    Err(error) => Err(failure.LinkError.Io(path: output, message: f"cannot write {output}: {diagnostics.reason(error.message)}"))
+  }
+}
+
 ## Publishes the image with the permission bits mode, replacing the target only once it is complete. Executables are 0o755
-## and relocatable objects are 0o644. The output `-` is standard output.
+## and relocatable objects are 0o644. The output `-` is standard output, and an existing special file such as /dev/null is
+## written in place.
 export proc publish(output: Str, image: Bytes, mode: Int = 0o755) -> Result[Unit, failure.LinkError] {
   if output == "-" { return publish_stdout(image) }
   let target = fp"{output}"
+  if special_target(target) { return write_direct(output, target, image) }
   let staged = staged_path(target)?
   let created = try { staged.write_new(image)?; Ok(()) }
   match created {
@@ -57,6 +75,10 @@ export proc publish(output: Str, image: Bytes, mode: Int = 0o755) -> Result[Unit
 export proc publish_pair(first: Str, first_image: Bytes, first_mode: Int, second: Str, second_image: Bytes, second_mode: Int) -> Result[Unit, failure.LinkError] {
   let first_target = fp"{first}"
   let second_target = fp"{second}"
+  if special_target(first_target) or special_target(second_target) {
+    publish(first, first_image, first_mode)?
+    return publish(second, second_image, second_mode)
+  }
   let first_staged = staged_path(first_target)?
   let second_staged = staged_path(second_target)?
   let first_created = try { first_staged.write_new(first_image)?; Ok(()) }
