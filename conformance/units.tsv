@@ -67,7 +67,7 @@ pack-symbol-versions	strong	shared-library,version-script-parser,version-tables,
 pack-section-order	strong	dynamic-pie,section-placement	accepted	+src/,+tests/	sh dev/cases.sh @pack-section-order
 pack-hardening	strong	shared-library,segment-options,gnu-property	pending	+src/,+tests/	sh dev/cases.sh @pack-hardening
 pack-scripts	strong	script-parser,shared-library,script-inputs	accepted	+src/,+tests/	sh dev/cases.sh @pack-scripts
-pack-exports	strong	shared-library,version-script-parser,version-assign	pending	+src/,+tests/	sh dev/cases.sh @pack-exports
+pack-exports	strong	shared-library,version-script-parser,version-assign	landed	+src/,+tests/	sh dev/cases.sh @pack-exports
 pack-files	cheap	dynamic-pie,response-files,map	pending	+src/,+tests/	sh dev/cases.sh @pack-files
 pack-tls	strong	shared-library,script-inputs	landed	+src/,+tests/	sh dev/cases.sh @pack-tls
 pack-tls-amd64	strong	pack-tls	pending	+src/,+tests/	sh dev/cases.sh @pack-tls

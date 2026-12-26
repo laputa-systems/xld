@@ -113,7 +113,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.emit_relocs and wanted.separate_debug_file != null, option: "--emit-relocs with --separate-debug-file"),
     Refusal(asked: wanted.relocatable_merge_sections, option: "--relocatable-merge-sections"),
     Refusal(asked: wanted.allow_shlib_undefined == false, option: "--no-allow-shlib-undefined"),
-    Refusal(asked: wanted.dynamic_list_data, option: "--dynamic-list-data"),
     Refusal(asked: !dynamic_output and !wanted.exclude_libs.is_empty(), option: "--exclude-libs"),
     Refusal(asked: relocated and wanted.hash_style != null, option: "--hash-style"),
     Refusal(asked: relocated and wanted.z_now != null, option: "-z now"),
@@ -125,11 +124,9 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
     Refusal(asked: wanted.repro, option: "--repro"),
-    Refusal(asked: wanted.start_stop, option: "--start-stop"),
     Refusal(asked: wanted.directory != null, option: "-C"),
     Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
-    Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
     Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
     Refusal(asked: !static_link and wanted.z_ibt, option: "-z ibt"),
@@ -262,13 +259,14 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   placement.validate_sections(objects, machine, effective.discard_sections)?
-  objects = boundaries.overridden(objects, effective.physical_image_base != null)
+  objects = boundaries.overridden(objects, effective.physical_image_base != null, effective.start_stop)
   let object_sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
   let import_index = versioning.import_index(loaded.libraries, objects)
   let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, import_index)
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
   objects = tlsrelax.relax(objects, object_sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
+  objects = symbols.merge_visibility(objects)
   let applied = versioning.apply(objects, object_sites, loaded.libraries, effective, version_sources)?
   if !applied.warnings.is_empty() {
     if effective.no_warnings {
