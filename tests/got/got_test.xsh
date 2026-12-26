@@ -101,6 +101,32 @@ test an_object_that_defines_the_table_symbol_keeps_it {
   assert got.part([offsets], sites, request.Amd64).symbols.is_empty()
 }
 
+test a_dynamic_x86_64_output_places_the_table_symbol_at_the_plt_got {
+  let offsets = unit("a.o", [null_symbol(), symbol("g", abi.STB_GLOBAL, object.Undefined)], 1, [reloc(0, GOTOFF64, 1)])
+  let part = got.part([offsets], {}, request.Amd64, true)
+  assert part.symbols[0].name == "_GLOBAL_OFFSET_TABLE_"
+  assert part.symbols[0].place is object.ChunkStart(".got.plt")
+  let arm_unit = {...offsets, machine: request.Arm64, relocations: [[], [reloc(0, 311, 1)]]}
+  let arm = got.part([arm_unit], {}, request.Arm64, true)
+  assert arm.symbols[1].place is object.ChunkStart(".got")
+}
+
+test the_got_offset_base_and_the_slot_table_have_different_addresses_on_dynamic_x86_64 {
+  let user = unit("a.o", [null_symbol(), symbol("g", abi.STB_GLOBAL, object.Undefined)], 1, [reloc(0, GOTOFF64, 1)])
+  let empty = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+  let got_section = object.Section(name: ".got", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: 8, entry_size: 8, size: 8, link: 0, info: 0, data: b"")
+  let gotplt_section = object.Section(name: ".got.plt", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: 8, entry_size: 0, size: 8, link: 0, info: 0, data: b"")
+  let linker = object.Object(name: "<linker>", machine: request.Amd64, sections: [empty, got_section, gotplt_section], symbols: [], first_global: 0, relocations: [[], [], []])
+  let layout = plan.Layout(chunks: [], segments: [], addresses: [[null, null], [null, 4096, 8192]], file_size: 0)
+  let dynamic = plan.Resolution(objects: [user, linker], sites: {}, slots: {"g:g": 0}, output_kind: request.Pie)
+  assert got.base(dynamic, layout)? == 8192
+  assert got.slot_address(dynamic, layout, 0, 1)? == 4096
+  let fixed = {...dynamic, output_kind: request.Static}
+  assert got.base(fixed, layout)? == 4096
+  let arm = {...dynamic, objects: [user, {...linker, machine: request.Arm64}], output_kind: request.Pie}
+  assert got.base(arm, layout)? == 4096
+}
+
 test processors_say_what_s_stands_for {
   assert amd64.reference(GOTPCREL) is relocation.Slot
   assert amd64.reference(GOTPCRELX) is relocation.Slot
