@@ -453,15 +453,22 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
         let name = target_symbol.name
         if name in sites or name in extra or name not in import_set or name in handled { continue }
         if !(target_symbol.place is object.Undefined) { continue }
-        if !(got.reference(machine, entry.kind) is relocation.Address) { continue }
+        let meaning = got.reference(machine, entry.kind)
+        if !(meaning is relocation.Address) and !(meaning is relocation.GotOffset) { continue }
         let triggered = if wanted.output_kind == request.Pie {
-          pcrel_reference(machine, entry.kind)
+          pcrel_reference(machine, entry.kind) or meaning is relocation.GotOffset
         } else {
-          pcrel_reference(machine, entry.kind) or relocpie.narrow_absolute(machine, entry.kind) != null or (entry.kind == absolute and read_only)
+          pcrel_reference(machine, entry.kind) or meaning is relocation.GotOffset or relocpie.narrow_absolute(machine, entry.kind) != null or (entry.kind == absolute and read_only)
         }
         if !triggered { continue }
         let resolved = versioning.resolve_import_indexed(import_index, name)
-        if resolved.library == null { continue }
+        if resolved.library == null {
+          let needs_copy = pcrel_reference(machine, entry.kind) or meaning is relocation.GotOffset or relocpie.narrow_absolute(machine, entry.kind) != null
+          if target_symbol.bind == abi.STB_WEAK and !function_kind(target_symbol.kind) and needs_copy and !linker_defined(name) {
+            return Err(failure.LinkError.Usage(message: f"{unit.name}: cannot create a copy relocation for {name}; recompile with -fPIE or -fPIC"))
+          }
+          continue
+        }
         let key = import_key(resolved)
         if key in handled { continue }
         handled[key] = true
@@ -743,6 +750,9 @@ pure place_symbol(owner: Int, section: Int) -> object.Symbol {
   object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(owner, section))
 }
 
+# One refusal found while scanning a relocation.
+type ScanIssue = {input: Str, section: Str, offset: Int, message: Str}
+
 # Finds the dynamic relocations from the input objects and the base linker object, and the names they need.
 type Scan = {
   relative: List[RelativeSpec],
@@ -750,6 +760,7 @@ type Scan = {
   fixed: List[FixedSpec],
   imports: List[Str],
   textrel: Bool = false,
+  issues: List[ScanIssue] = [],
 }
 
 pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], objects: List[object.Object], import_set: Map[Bool], promoted: Map[Bool], extra: Map[object.Symbol], objects_len: Int, wanted: request.Request, applied: versioning.Applied?) -> Scan {
@@ -804,7 +815,24 @@ pure textrel_error(unit: object.Object, section: object.Section, entry: object.R
   failure.LinkError.Report(lines: [f"{unit.name}:({section.name}+{entry.offset}): relocation at offset 0x{hex(entry.offset)} against symbol `{name}' can not be used; recompile with -fPIC"])
 }
 
-pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], import_set: Map[Bool], promoted: Map[Bool], extra: Map[object.Symbol], slots: Map[Int], got_index: Int, objects_len: Int, wanted: request.Request, applied: versioning.Applied?) -> Result[Scan, failure.LinkError] {
+pure linker_defined(name: Str) -> Bool {
+  name == "_DYNAMIC" or name == "_GLOBAL_OFFSET_TABLE_" or name == "_PROCEDURE_LINKAGE_TABLE_"
+}
+
+pure defined_symbol(name: Str, target: object.Symbol, sites: Map[plan.Site], objects: List[object.Object], extra: Map[object.Symbol]) -> object.Symbol? {
+  match sites.get(name) {
+    Ok(site) => return objects[site.object].symbols[site.symbol]
+    Err(_) => ()
+  }
+  match extra.get(name) {
+    Ok(symbol) => return symbol
+    Err(_) => ()
+  }
+  if !(target.place is object.Undefined) and !(target.place is object.Common) { return target }
+  null
+}
+
+pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inputs.DynamicInput], object_index: Int, machine: request.Machine, kind: request.OutputKind, sites: Map[plan.Site], import_set: Map[Bool], promoted: Map[Bool], extra: Map[object.Symbol], slots: Map[Int], got_index: Int, objects_len: Int, wanted: request.Request, applied: versioning.Applied?) -> Result[Scan, failure.LinkError] {
   let unit = objects[object_index]
   let absolute = relocpie.absolute_64(machine)
   var result = scan
@@ -815,10 +843,39 @@ pure scan_objects(scan: Scan, objects: List[object.Object], object_index: Int, m
     for entry in unit.relocations[section_index] {
       if (kind == request.Pie or kind == request.Shared) and pcrel_reference(machine, entry.kind) and entry.symbol >= unit.first_global and entry.symbol < unit.symbols.len() {
         let target = unit.symbols[entry.symbol]
-        if absolute_reference(target.name, target, sites, objects, extra) {
-          let kind_name = relocpie.pcrel_name(machine, entry.kind) ?? "PC-relative"
-          let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {placement.hex(entry.offset)} against absolute symbol `{symnames.base(target.name)}' can not be used when making a position-independent output; recompile with -fPIC"
-          return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: message))
+        let name = target.name
+        let kind_name = relocpie.pcrel_name(machine, entry.kind) ?? "PC-relative"
+        let at = placement.hex(entry.offset)
+        let def = defined_symbol(name, target, sites, objects, extra)
+        if def != null {
+          let chosen = def ?? target
+          if chosen.place is object.Absolute {
+            let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {at} against absolute symbol `{symnames.base(name)}' can not be used when making a position-independent output; recompile with -fPIC"
+            result.issues += [ScanIssue(input: unit.name, section: section.name, offset: entry.offset, message: message)]
+          } else if kind == request.Shared and preemptible(chosen, wanted, applied, name) and !function_kind(chosen.kind) {
+            let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {at} against preemptible symbol `{name}' can not be used; recompile with -fPIC, or make the symbol non-preemptible with -fvisibility=hidden or -Bsymbolic"
+            result.issues += [ScanIssue(input: unit.name, section: section.name, offset: entry.offset, message: message)]
+          }
+        } else if !linker_defined(name) {
+          let visible = target.visibility != STV_HIDDEN and target.visibility != STV_INTERNAL
+          var has_import = false
+          var imported_kind = 0
+          if visible {
+            let binding = versioning.resolve_import(name, libraries, objects)
+            if binding.library != null {
+              has_import = true
+              imported_kind = binding.kind
+            }
+          }
+          if has_import {
+            if kind == request.Shared and !function_kind(imported_kind) {
+              let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {at} against symbol `{name}' can not be used; recompile with -fPIC"
+              result.issues += [ScanIssue(input: unit.name, section: section.name, offset: entry.offset, message: message)]
+            }
+          } else if target.bind == abi.STB_WEAK {
+            let message = f"{unit.name}:({section.name}): {kind_name} relocation at offset {at} against undefined symbol `{name}' can not be used when making a position-independent output; recompile with -fPIC"
+            result.issues += [ScanIssue(input: unit.name, section: section.name, offset: entry.offset, message: message)]
+          }
         }
       }
       let meaning = got.reference(machine, entry.kind)
@@ -1379,8 +1436,15 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
   var scan = scan_got(Scan(relative: [], named: [], fixed: [], imports: []), base, got_index, machine, kind, sites, objects, import_set, plan.promoted, extra_map, objects_len, wanted, applied)
   var object_index = 0
   while object_index < objects_len {
-    scan = scan_objects(scan, objects, object_index, machine, kind, sites, import_set, plan.promoted, extra_map, slots, got_index, objects_len, wanted, applied)?
+    scan = scan_objects(scan, objects, libraries, object_index, machine, kind, sites, import_set, plan.promoted, extra_map, slots, got_index, objects_len, wanted, applied)?
     object_index += 1
+  }
+  if !scan.issues.is_empty() {
+    if scan.issues.len() == 1 {
+      let issue = scan.issues[0]
+      return Err(failure.LinkError.Overflow(input: issue.input, section: issue.section, offset: issue.offset, message: issue.message))
+    }
+    return Err(failure.LinkError.Report(lines: [issue.message for issue in scan.issues]))
   }
   var exported_names: Map[Bool] = {}
   for entry in exports { exported_names[entry.name] = true }
