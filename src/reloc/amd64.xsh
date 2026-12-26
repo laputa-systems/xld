@@ -121,5 +121,6 @@ export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> R
   if kind == R_X86_64_PC8 { return signed(absolute - operands.place, 1) }
   if kind == R_X86_64_PC16 { return signed(absolute - operands.place, 2) }
   if kind in [R_X86_64_PC64, R_X86_64_GOTPCREL64, R_X86_64_GOTPC64] { return signed(absolute - operands.place, 8) }
+  if kind == R_X86_64_PLT32 and operands.weak_undefined { return unsigned((absolute - operands.place).word_and(4294967295), 4) }
   signed(absolute - operands.place, 4)
 }
