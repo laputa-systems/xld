@@ -109,8 +109,10 @@ a run was.
 
 ## Baselines
 
-`conformance/perf.tsv` holds the recorded baselines, measured at `ceb66f6` after the `emit` split.
-Both are three alternating rounds with `XLD_TIMING` on for xld, on native hosts:
+`conformance/perf.tsv` holds the recorded baselines. The table below is the original baseline,
+measured at `ceb66f6` after the `emit` split; the file was re-recorded at `a2a4fe9` with the
+`release-cbfcff179` pin (see "Landed adoption" below for the current numbers). Both are three
+alternating rounds with `XLD_TIMING` on for xld, on native hosts:
 
 | | x86_64 mold | x86_64 xld | aarch64 mold | aarch64 xld |
 | --- | --- | --- | --- | --- |
@@ -488,3 +490,45 @@ to `symbol_place` (2-3.7 KB/call) and 568 MB to `unresolved_weak` (now calling
 enum matches and branches, each paying the ~2.5-3 KB call frame the XSH enum-path work targets.
 Per the principal's steering the branch is not compensated with inlined accessors; it waits on
 the runtime fix and on the release pin before landing.
+
+## Landed adoption (pin `release-cbfcff179`, `a2a4fe9`)
+
+XSH published `release-cbfcff1791a41ceecc43db100081303af6355549` (2026-12-26T19:56Z, with the
+macOS assets attached at 20:09Z). It carries #1669 shared lists, #1686 byte-native Path
+accessors, #1688 iteration borrowing, #1689 `bytes.read_le`/`read_be`, #1690 inline method
+args, #1691 in-place copy-on-write byte writes, #1693 dense scalar lists and #1696 optional
+fallback inlining; #1697 and later (#1702 counted for-index loops, #1703 enum values on the
+immediate driver) are not in it.
+
+- `ce0b27c` bumped `tools.toml` to the release (darwin xsh 23,699,056 B `0db586ff…`, xsht
+  35,013,552 B `d730f4b1…`; aarch64-linux xsh 24,464,584 B `72f84367…`, xsht 35,801,160 B
+  `933030a9…`; x86_64-linux xsh 31,081,704 B `4f5bb00b…`, xsht 44,352,872 B `f58a78d4…`).
+- `370da96` refroze `conformance/lab/x86_64.sha256` and `aarch64.sha256` from the rebuilt lab
+  images; only the xsh/xsht lines changed.
+- `e26c5bc` merged `hill/perf-substrate-adopt` (9 commits: `read_le`/`with_bytes` readers,
+  relocation-loop per-kind caches, inflate bit reads and decode-table build, merge rewrite,
+  comdat and tombstone inlining, PC-bias cache, xxh3 word-helper inlining). `a2a4fe9` recorded
+  the unit as landed after `make check`, the aarch64 native matrix (dynamic 395/395, ladder
+  36/36 native, ladder x86_64 emulated 36/36, static 46/46, no recorded pass lost) and the
+  unit's own check (3 tests).
+
+Paired fixture runs at `a2a4fe9` on the release pin (`sh dev/perf.sh`, three alternating
+rounds, `make perf-record` baseline re-recorded from the same runs):
+
+| | x86_64 old | x86_64 new | aarch64 old | aarch64 new |
+| --- | --- | --- | --- | --- |
+| wall (median) | 46,421 ms | 31,613 ms (-31.9%) | 43,698 ms | 34,345 ms (-21.4%) |
+| CPU user+system | 46,236 ms | 31,476 ms (-31.9%) | 42,390 ms | 33,290 ms (-21.5%) |
+| peak RSS | 485.3 MB | 420.8 MB (-13.3%) | 539.8 MB | 464.5 MB (-14.0%) |
+| execution allocations | 113.8 M, 46.82 GB, 402 MB peak | 48.37 M, 9.835 GB, 342 MB peak | 95.2 M, 47.91 GB, 452 MB peak | 51.22 M, 10.392 GB, 385 MB peak |
+| phase CPU ticks (round 1) | 4,529 | 3,045 (-32.8%) | 4,638 | 3,731 (-19.5%) |
+| select | 19,545 ms | 14,414 ms | 8,176 ms | 7,046 ms |
+| merge | 7,378 ms | 6,160 ms | 9,751 ms | 14,669 ms (load 22) |
+| relocate | 12,806 ms | 4,957 ms | 20,595 ms | 9,686 ms |
+
+Output bytes and SHA-256 are identical to the previous baseline in every cell. The x86_64 run
+saw load 2; the aarch64 run saw load 22 in the VM, so its phase wall times are contended
+(`merge` 14,669 ms against 9,751 ms at the old baseline, while the CPU tick total still fell
+19.5%); the recorded `conformance/perf.tsv` rows are from these runs. `perf-columnar` stays
+pending: the columnar contract branch (`hill/perf-columnar`, `6982a7f`) is held until the XSH
+enum-expression frame fix (#1703) and the counted for-index loops (#1702) ship in a release.
