@@ -249,6 +249,30 @@ test references_to_equal_string_literals_fold {
   assert mixed.groups.is_empty()
 }
 
+pure literal_unit(name: Str, body: Bytes, data: Bytes, offset: Int, addend: Int) -> object.Object {
+  let sections = [null_section(), code(".text.f", body), strings(".rodata.str1.1", data)]
+  let locals = [
+    nothing(),
+    object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InSection(1)),
+    object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InSection(2)),
+    object.Symbol(name: ".L.str", value: offset, size: 4, bind: abi.STB_LOCAL, kind: 1, visibility: 0, place: object.InSection(2)),
+  ]
+  object.Object(name: name, machine: request.Amd64, sections: sections, symbols: locals + [global("f_" + name, object.InSection(1))], first_global: 4, relocations: [[], [reloc(3, 3, 2, addend)], []])
+}
+
+test object_symbols_in_string_literals_with_pc_relative_addends_fold {
+  let body = b"\x48\x8d\x05\0\0\0\0\xc3"
+  let first = literal_unit("a.o", body, b"a longer string\0foo\0", 16, -4)
+  let second = literal_unit("b.o", body, b"foo\0", 0, -4)
+  let folded = icf.fold([first, second], asked(request.IcfAll))?
+  assert folded.groups.len() == 1
+  assert folded.groups[0].leader == "a.o:(.text.f)"
+  assert folded.groups[0].members == ["b.o:(.text.f)"]
+  let other = literal_unit("c.o", body, b"bar\0", 0, -4)
+  let mixed = icf.fold([first, other], asked(request.IcfAll))?
+  assert mixed.groups.is_empty()
+}
+
 test group_display_normalizes_object_paths {
   let body = b"\xb8\x01\0\0\0\xc3"
   let first = unit("dir/../a.o", [null_section(), code(".text.f", body), code(".text.g", body)], [global("_start", object.InSection(1))], [[], [], []])

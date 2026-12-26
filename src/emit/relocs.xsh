@@ -100,9 +100,16 @@ pure symbol_ref(resolution: plan.Resolution, spots: List[List[Spot]], emitted: s
   Target(index: 0, addend: 0)
 }
 
+pure emitted_source(entry: object.Relocation) -> object.SourceRelocation {
+  var origin = object.SourceRelocation(offset: entry.offset, kind: entry.kind, symbol: entry.symbol, addend: entry.addend)
+  if let found = entry.source { origin = found }
+  origin
+}
+
 pure encode_relocation(resolution: plan.Resolution, spots: List[List[Spot]], emitted: symbols.Emitted, chunk: plan.Chunk, piece: plan.Piece, entry: object.Relocation, kind: Int) -> Result[Bytes, failure.LinkError] {
-  let target = symbol_ref(resolution, spots, emitted, piece.object, entry.symbol, entry.addend)
-  let offset = chunk.address + piece.offset + entry.offset
+  let origin = emitted_source(entry)
+  let target = symbol_ref(resolution, spots, emitted, piece.object, origin.symbol, origin.addend)
+  let offset = chunk.address + piece.offset + origin.offset
   Ok(bytes.concat([
     pack.word(offset), pack.field(kind, 4)?, pack.field(target.index, 4)?, pack.word(target.addend),
   ]))

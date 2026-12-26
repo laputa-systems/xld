@@ -16,6 +16,8 @@ const AMD64_GOTPC32_TLSDESC = 34
 const AMD64_TLSDESC_CALL = 35
 const AMD64_TPOFF32 = 23
 const AMD64_GOTTPOFF = 22
+const AMD64_TLSGD = 19
+const AMD64_PLT32 = 4
 
 pure reloc(offset: Int, kind: Int, symbol: Int, addend: Int = 0) -> object.Relocation {
   object.Relocation(offset: offset, kind: kind, symbol: symbol, addend: addend)
@@ -103,4 +105,22 @@ test amd64_descriptor_relaxation_replaces_the_lea_and_the_call {
   let initial = tlsrelax.relax([unit2], {}, imports, request.Amd64, request.Pie, true, true)
   assert initial[0].sections[1].data.slice(0, length: 9).hex() == "488b05000000006690"
   assert initial[0].relocations[1][0].kind == AMD64_GOTTPOFF
+}
+
+test amd64_general_dynamic_relaxation_keeps_the_input_relocations {
+  let empty = object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+  let code = bytes.from_ints([102, 72, 141, 61, 0, 0, 0, 0, 102, 102, 72, 232, 0, 0, 0, 0]) ?? b""
+  let text = object.Section(name: ".text", kind: abi.SHT_PROGBITS, flags: abi.SHF_ALLOC + abi.SHF_EXECINSTR, align: 1, entry_size: 0, size: 16, link: 0, info: 0, data: code)
+  let foo = tls_symbol("foo", abi.STB_GLOBAL, object.InSection(1))
+  let unit = object.Object(name: "a.o", machine: request.Amd64, sections: [empty, text], symbols: [null_symbol(), foo], first_global: 1, relocations: [[], [reloc(4, AMD64_TLSGD, 1, -4), reloc(12, AMD64_PLT32, 1, -4)]])
+  var sites: Map[plan.Site] = {}
+  sites["foo"] = plan.Site(object: 0, symbol: 1)
+  let output = tlsrelax.relax([unit], sites, {}, request.Amd64, request.Exec, true, false)
+  let entries = output[0].relocations[1]
+  assert entries[0].kind == 0
+  assert entries[1].kind == AMD64_TPOFF32
+  let first = entries[0].source ?? object.SourceRelocation(offset: 0, kind: 0, symbol: 0, addend: 0)
+  assert first.kind == AMD64_TLSGD and first.offset == 4 and first.symbol == 1 and first.addend == -4
+  let second = entries[1].source ?? object.SourceRelocation(offset: 0, kind: 0, symbol: 0, addend: 0)
+  assert second.kind == AMD64_PLT32 and second.offset == 12 and second.symbol == 1 and second.addend == -4
 }
