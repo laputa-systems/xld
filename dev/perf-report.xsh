@@ -3,7 +3,7 @@
 ##! report prints the paired numbers with the baseline; ratchet also exits 1 on a deterministic regression; record
 ##! rewrites the target's baseline rows from the candidate.
 
-const ORDER = ["enter", "load", "select", "prepass", "gc", "icf", "merge", "resolve", "dynamic", "resolve2", "layout", "emit", "stamp", "publish"]
+const ORDER = ["enter", "load", "select", "prepass", "gc", "icf", "merge", "resolve", "dynamic", "resolve2", "layout", "relocate", "pack", "emit", "stamp", "publish"]
 
 type Run = {round: Int, exit_code: Int, wall_ms: Int, user_ms: Int, system_ms: Int, max_rss_bytes: Int, output_bytes: Int, sha256: Str, load: Str}
 type Stage = {name: Str, mono_ns: Int, cpu_ticks: Int}
