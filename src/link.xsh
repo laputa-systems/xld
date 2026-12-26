@@ -4,9 +4,11 @@ use src.contracts.failure
 use src.contracts.object as contract
 use src.contracts.plan
 use src.contracts.request
+use src.debug.compact as debug_compact
 use src.debug.dwarf
 use src.debug.index as debug_index
 use src.debug.inputs as debug_inputs
+use src.dynamic.versions as vtable
 use src.emit.digest
 use src.emit.endbr
 use src.emit.image
@@ -122,7 +124,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: relocated and wanted.z_relro != null, option: "-z relro"),
     Refusal(asked: !wanted.apply_dynamic_relocs, option: "--no-apply-dynamic-relocs"),
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
-    Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
   ]
   for refusal in refusals {
@@ -157,6 +158,10 @@ proc read_retained(path: Str) -> Result[Retained, failure.LinkError] {
 
 proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
+  let sort_debug = match env.get("MOLD_DEBUG") {
+    Ok(value) => !value.is_empty(),
+    Err(_) => false,
+  }
   var retained: List[Str]? = null
   var repro_files: List[repro.Capture] = captured
   if let path = wanted.retain_symbols_file {
@@ -248,11 +253,16 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   }
   var groups: List[icf.Group] = []
   if effective.icf != request.IcfOff {
-    let folded = icf.fold(objects, effective)?
+    var applied: versioning.Applied? = null
+    if effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.Exec {
+      let sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
+      applied = versioning.apply(objects, sites, loaded.libraries, effective, version_sources)?
+    }
+    let folded = icf.fold(objects, effective, applied: applied)?
     objects = folded.objects
     groups = folded.groups
   }
-  let merged = merge.merge(objects, merge.COMMENT_VERSION)?
+  let merged = merge.merge(objects, merge.COMMENT_VERSION, sort_debug)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
   let properties = property.construct(framed.objects, machine, effective, [input.library for input in loaded.libraries])
   objects = properties.objects
@@ -285,7 +295,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
       warnings += applied.warnings
     }
   }
-  let dynamic_slots = got.slots(objects, machine, dynamic_output)
+  let dynamic_slots = got.slots(objects, machine, dynamic_output, got.relaxes_tlsld(machine, effective.output_kind, effective.relax))
   let plt_bti = machine is request.Arm64 and property.arm64_bti(properties.entries)
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt, marked)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
@@ -332,7 +342,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   if let segment = effective.ttext_segment {
     if segment % policy.page != 0 { warnings += [f"-Ttext-segment is not a multiple of page size: {segment}"] }
   }
-  var layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings)?
+  var layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings, sort_debug)?
   layout = {...layout, plt_bti: plt_bti, plt_pac: effective.z_pac_plt}
   if segs.has_rwx(layout.segments) {
     let warn_rwx = effective.warn_rwx_segments ?? true
@@ -348,6 +358,14 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   let provided_result = provides.apply(resolution.objects, objects.len(), layout, chosen_provides, effective.noinhibit_exec)?
   resolution = {...resolution, objects: provided_result.objects}
   warnings += provided_result.warnings
+  var debug_moved: List[debug_index.Moved] = []
+  if effective.compact_debug and !effective.oformat_binary and effective.z_sectionheader and !layout.ordered and !effective.emit_relocs {
+    let compacted = debug_compact.compact(resolution, layout)?
+    if compacted.changed {
+      layout = compacted.layout
+      debug_moved = compacted.moved
+    }
+  }
   var gdb_index_bytes: Bytes? = null
   if effective.gdb_index {
     let units = debug_units ?? debug_inputs.Units(cus: [], tus: [], has_info: false)
@@ -359,7 +377,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
       addr: image.section_bytes(resolution, layout, ".debug_addr")?,
       rnglists: image.section_bytes(resolution, layout, ".debug_rnglists")?,
     )
-    gdb_index_bytes = debug_index.write_index(index, layout.positions, sections)?
+    gdb_index_bytes = debug_index.write_index(index, layout.positions, sections, debug_moved)?
   }
   let pie_kind = effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.StaticPie
   # -Ttext-segment makes a PIE or static PIE a fixed-address ET_EXEC while keeping its PIE dynamic flags.
@@ -370,7 +388,26 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -
   }
   let entry = if absent_entry { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
-  let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader, marked: marked)
+  var import_names: Map[Str] = {}
+  if dynamic_output {
+    for unit in objects {
+      for index in range(unit.first_global, unit.symbols.len()) {
+        let symbol = unit.symbols[index]
+        if !(symbol.place is contract.Undefined) { continue }
+        let key = version_names.symbol_key(symbol)
+        if key not in imports or key in import_names { continue }
+        let target = versioning.resolve_import(version_names.raw(symbol), kept_libraries, objects)
+        if target.library != null {
+          let shown = match target.binding {
+            vtable.Needed(_, version, _) => f"{target.name}@{version}"
+            else => target.name
+          }
+          import_names[key] = shown
+        }
+      }
+    }
+  }
+  let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader, import_names: import_names, marked: marked)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll or effective.oformat_binary, rules, effective.oformat_binary)? } else { [] }
   let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }

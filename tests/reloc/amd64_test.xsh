@@ -37,6 +37,23 @@ test signed_32_error_names_value_and_range {
   assert message == "2147483648 does not fit: outside the signed range -2147483648..2147483647", message
 }
 
+test an_unresolved_weak_plt_call_skips_the_range_check {
+  let field = bytes.from_ints([0, 0, 0, 0]) ?? b""
+  let far = 4294967320
+  match amd64.encode(4, field, relocation.Operands(symbol: 0, addend: 0, place: far, weak_undefined: true)) {
+    Ok(result) => assert result.hex() == "e8ffffff", result.hex()
+    Err(error) => assert false, error.message
+  }
+  match amd64.encode(4, field, relocation.Operands(symbol: 0, addend: 0, place: far)) {
+    Ok(_) => assert false, "far call"
+    Err(_) => ()
+  }
+  match amd64.encode(2, field, relocation.Operands(symbol: 0, addend: 0, place: far, weak_undefined: true)) {
+    Ok(_) => assert false, "far pc32"
+    Err(_) => ()
+  }
+}
+
 test got_load_relaxation_rewrites_the_instruction_before_the_field {
   assert amd64.relax_got_prefix(41, b"\x90\xff\x15")?.hex() == "40e8"
   assert amd64.relax_got_prefix(41, b"\x90\xff\x25")?.hex() == "40e9"
