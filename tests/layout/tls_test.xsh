@@ -135,7 +135,8 @@ test an_output_without_thread_data_has_no_template {
 
 test header_space_for_the_template_is_reserved {
   let layout = laid_out([section(".tdata", abi.SHT_PROGBITS, THREAD_LOCAL, 8, 8)])
-  assert layout.segments[0].memory_size == 64 + 56 * layout.segments.len()
+  let head = (layout.segments |> where .kind == abi.PT_LOAD)[0]
+  assert head.memory_size == 64 + 56 * layout.segments.len()
 }
 
 test the_thread_pointer_is_past_the_block_on_amd64_and_before_it_on_arm64 {

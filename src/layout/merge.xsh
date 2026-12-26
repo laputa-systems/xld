@@ -6,6 +6,7 @@ use src.contracts.failure
 use src.contracts.linker
 use src.contracts.object
 use src.contracts.request
+use src.debug.xxh3
 use src.layout.debug_sort
 
 ## The input objects with their merged sections discarded, and the sections that replace them. part.sections[k] is
@@ -195,29 +196,180 @@ pure measured(found: Entries, entries: List[Int]) -> Int {
   size
 }
 
-pure lay_out(found: Entries, sort: Bool, force: Bool) -> Result[Laid, failure.LinkError] {
-  var groups = found.groups
-  var offsets = [0 for _ in found.data]
-  var pieces: List[List[Bytes]] = [[] for _ in groups]
-  for index, group in groups {
-    var entries = found.members[index]
-    if sort and debug_sort.merged_eligible(group.name, group.flags, force, measured(found, entries)) {
-      entries = [entry for entry in entries if found.near[entry]] + [entry for entry in entries if !found.near[entry]]
+pure next_power_of_two(value: Int) -> Int {
+  var result = 1
+  while result < value { result = result * 2 }
+  result
+}
+
+pure bucket_count(entries: Int) -> Int {
+  let sized = next_power_of_two(if entries < 1 { 1 } else { entries * 3 / 2 })
+  if sized < 16384 { 16384 } else { sized }
+}
+
+# Places every entry in its hash shard's open-addressed slots. Null when 256 probes do not find a free slot.
+pure fill_table(data: List[Bytes], entries: List[Int], nbuckets: Int) -> List[Int]? {
+  let shard_size = nbuckets / 64
+  var slots = [0 - 1 for _ in range(nbuckets)]
+  for entry in entries {
+    let hash = xxh3.of(data[entry])
+    let begin = hash.word_and(nbuckets - 1)
+    let shard_begin = begin - (begin % shard_size)
+    var placed = false
+    var step = 0
+    while step < 256 and !placed {
+      let at = shard_begin + ((begin + step) % shard_size)
+      if slots[at] < 0 {
+        slots[at] = entry
+        placed = true
+      }
+      step += 1
     }
-    for entry in entries {
-      let content = found.data[entry]
-      let before = groups[index].size
-      let at = aligned(before, found.align[entry])
-      if at > before { pieces[index] += [zeros(at - before)?] }
-      pieces[index] += [content]
-      offsets[entry] = at
-      groups[index].size = at + content.len()
-      if found.align[entry] > groups[index].align { groups[index].align = found.align[entry] }
-    }
+    if !placed { return null }
   }
+  slots
+}
+
+pure earlier(found: Entries, a: Int, b: Int) -> Bool {
+  let first = found.data[a]
+  let second = found.data[b]
+  if first.len() != second.len() { return first.len() < second.len() }
+  let compared = first.compare(second)
+  if compared.equal { return false }
+  compared.left < compared.right
+}
+
+pure sort_run(found: Entries, items: List[Int]) -> List[Int] {
+  var out = items
+  if out.len() < 2 { return out }
+  for index in range(1, out.len()) {
+    let item = out[index]
+    var at = index
+    while at > 0 and earlier(found, item, out[at - 1]) {
+      out[at] = out[at - 1]
+      at -= 1
+    }
+    out[at] = item
+  }
+  out
+}
+
+# The entries of one shard in the donor's deterministic bucket order: the wrapped end of the circular shard first,
+# then each contiguous run sorted by length and bytes.
+pure shard_order(found: Entries, table: List[Int], shard: Int, shard_size: Int) -> List[Int] {
+  let begin = shard * shard_size
+  var end = begin + shard_size
+  var head: List[Int] = []
+  while end > begin and table[end - 1] >= 0 {
+    end -= 1
+    head += [table[end]]
+  }
+  var result: List[Int] = []
+  var pending = head
+  var at = begin
+  while at < end {
+    while at < end and table[at] >= 0 {
+      pending += [table[at]]
+      at += 1
+    }
+    result += sort_run(found, pending)
+    pending = []
+    while at < end and table[at] < 0 { at += 1 }
+  }
+  if !pending.is_empty() { result += sort_run(found, pending) }
+  result
+}
+
+pure lay_out(found: Entries, sort: Bool, force: Bool) -> Result[Laid, failure.LinkError] {
+  var offsets = [0 for _ in found.data]
   var sections: List[object.Section] = []
-  for index, group in groups {
-    sections += [object.Section(name: group.name, kind: group.kind, flags: group.flags, align: group.align, entry_size: group.entry_size, size: group.size, link: 0, info: 0, data: bytes.concat(pieces[index]))]
+  for index, group in found.groups {
+    let entries = found.members[index]
+    let use_near = sort and debug_sort.merged_eligible(group.name, group.flags, force, measured(found, entries))
+    var group_align = 1
+    for entry in entries {
+      if found.align[entry] > group_align { group_align = found.align[entry] }
+    }
+    if entries.is_empty() {
+      sections += [object.Section(name: group.name, kind: group.kind, flags: group.flags, align: group.align, entry_size: group.entry_size, size: 0, link: 0, info: 0, data: b"")]
+      continue
+    }
+    var nbuckets = bucket_count(entries.len())
+    var table = fill_table(found.data, entries, nbuckets)
+    var tries = 0
+    while table == null and tries < 8 {
+      nbuckets = nbuckets * 2
+      table = fill_table(found.data, entries, nbuckets)
+      tries += 1
+    }
+    let slots = table ?? []
+    let shard_size = nbuckets / 64
+    var orders: List[List[Int]] = []
+    for shard in range(64) { orders += [shard_order(found, slots, shard, shard_size)] }
+    var near_sizes = [0 for _ in range(64)]
+    var far_sizes = [0 for _ in range(64)]
+    for shard, order in orders {
+      var near_size = 0
+      var far_size = 0
+      for entry in order {
+        let align = if found.align[entry] < 1 { 1 } else { found.align[entry] }
+        if use_near and found.near[entry] {
+          near_size = aligned(near_size, align)
+          offsets[entry] = near_size
+          near_size += found.data[entry].len()
+        } else {
+          far_size = aligned(far_size, align)
+          offsets[entry] = far_size
+          far_size += found.data[entry].len()
+        }
+      }
+      near_sizes[shard] = near_size
+      far_sizes[shard] = far_size
+    }
+    var near_base = [0 for _ in range(64)]
+    var far_base = [0 for _ in range(64)]
+    var cursor = 0
+    for shard in range(64) {
+      cursor = aligned(cursor, group_align)
+      near_base[shard] = cursor
+      cursor += near_sizes[shard]
+    }
+    for shard in range(64) {
+      cursor = aligned(cursor, group_align)
+      far_base[shard] = cursor
+      cursor += far_sizes[shard]
+    }
+    cursor = aligned(cursor, group_align)
+    for shard, order in orders {
+      for entry in order {
+        if use_near and found.near[entry] {
+          offsets[entry] += near_base[shard]
+        } else {
+          offsets[entry] += far_base[shard]
+        }
+      }
+    }
+    var ordered_entries: List[Int] = []
+    for shard, order in orders {
+      for entry in order {
+        if use_near and found.near[entry] { ordered_entries += [entry] }
+      }
+    }
+    for shard, order in orders {
+      for entry in order {
+        if !(use_near and found.near[entry]) { ordered_entries += [entry] }
+      }
+    }
+    var parts: List[Bytes] = []
+    var at = 0
+    for entry in ordered_entries {
+      let start = offsets[entry]
+      if start > at { parts += [zeros(start - at)?] }
+      parts += [found.data[entry]]
+      at = start + found.data[entry].len()
+    }
+    if cursor > at { parts += [zeros(cursor - at)?] }
+    sections += [object.Section(name: group.name, kind: group.kind, flags: group.flags, align: group_align, entry_size: group.entry_size, size: cursor, link: 0, info: 0, data: bytes.concat(parts))]
   }
   Ok(Laid(offsets: offsets, sections: sections))
 }

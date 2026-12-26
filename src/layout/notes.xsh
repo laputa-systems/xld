@@ -8,6 +8,7 @@ export pure segments(chunks: List[plan.Chunk], flags: Int = abi.PF_R) -> List[pl
   var found: List[plan.Segment] = []
   var open = false
   for chunk in chunks {
+    if chunk.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
     if chunk.kind != abi.SHT_NOTE {
       open = false
       continue

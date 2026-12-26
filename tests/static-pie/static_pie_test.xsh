@@ -236,7 +236,8 @@ test a_static_pie_is_laid_out_from_zero_with_the_relro_region_first_and_page_ali
       assert layout.segments[1].address == 0
       let kinds = [segment.kind for segment in layout.segments]
       assert abi.PT_DYNAMIC in kinds
-      assert kinds[kinds.len() - 1] == abi.PT_GNU_STACK
+      assert abi.PT_GNU_STACK in kinds
+      assert kinds[kinds.len() - 1] == abi.PT_GNU_RELRO
       let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
       let dynamic = chunk_named(layout, ".dynamic")
       let first = chunk_named(layout, ".data.rel.ro")
@@ -260,8 +261,9 @@ test a_static_executable_keeps_its_base_and_has_no_relro {
   let resolution = plan.Resolution(objects: [app()], sites: {})
   match arrange.arrange(resolution, request.Amd64, request.Limits(), request.Static) {
     Ok(layout) => {
-      assert layout.segments[0].address == 2097152
-      assert [segment.kind for segment in layout.segments |> where .kind != abi.PT_LOAD] == [abi.PT_GNU_STACK]
+      let first_load = (layout.segments |> where .kind == abi.PT_LOAD)[0]
+      assert first_load.address == 2097152
+      assert [segment.kind for segment in layout.segments |> where .kind != abi.PT_LOAD] == [abi.PT_PHDR, abi.PT_GNU_STACK]
       assert [chunk.name for chunk in layout.chunks] == [".text", ".data", ".data.rel.ro", ".init_array", ".bss"]
     }
     Err(_) => assert false

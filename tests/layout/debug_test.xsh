@@ -77,7 +77,7 @@ pure word(data: Bytes, at: Int, width: Int) -> Int {
 test sections_that_are_not_loaded_follow_the_loaded_ones_outside_every_segment {
   let layout = laid_out(fixture())?
   let names = [chunk.name for chunk in layout.chunks]
-  assert names == [".text", ".debug_info", ".debug_loc", ".debug_ranges", ".comment"], names.join(",")
+  assert names == [".text", ".comment", ".debug_info", ".debug_loc", ".debug_ranges"], names.join(",")
   assert layout.addresses[0][2] == null
   assert layout.positions[0][2] == 0
   assert layout.positions[0][1] == null

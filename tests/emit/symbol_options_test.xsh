@@ -321,7 +321,7 @@ test non_allocated_mergeable_sections_merge_too {
   let merged = merge.merge([a, b])?
   assert merged.part.sections.len() == 1
   assert merged.part.sections[0].name == ".debug_str"
-  assert merged.part.sections[0].data == b"a\0b\0c\0"
+  assert merged.part.sections[0].data == b"c\0b\0a\0"
 }
 
 test comment_merges_strings_dedups_and_adds_the_donor_text {
@@ -343,14 +343,14 @@ test comment_merges_strings_dedups_and_adds_the_donor_text {
   assert comment.flags == abi.SHF_MERGE + abi.SHF_STRINGS
   assert comment.entry_size == 1
   assert comment.align == 1
-  assert comment.data == b"same\0one\0two\0mold test version\0"
+  assert comment.data == b"two\0mold test version\0one\0same\0"
   for unit in merged.objects {
     assert unit.sections[1].kind == abi.SHT_NULL
     assert unit.sections[1].size == 0
     assert unit.sections[1].data == b""
   }
   let plain = merge.merge([a, b])?
-  assert plain.part.sections[0].data == b"same\0one\0two\0"
+  assert plain.part.sections[0].data == b"two\0one\0same\0"
 }
 
 test merged_comment_section_keeps_merge_and_strings_flags {

@@ -243,7 +243,7 @@ test refuses_compressed_section_defects {
   let short = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: b"x")
   assert refuses(build.file(replaced(spec, 2, short)), "lies outside its data")
   let loaded = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED + abi.SHF_ALLOC, data: compressed(1, 12, 1, HELLO))
-  assert refuses(build.file(replaced(spec, 2, loaded)), "is compressed and is not a plain section")
+  assert refuses(build.file(replaced(spec, 2, loaded)), "(.debug): allocated section is compressed")
   let bad_zstd = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(2, 12, 1, b"x"))
   assert refuses(build.file(replaced(spec, 2, bad_zstd)), "zstd stream")
   let odd_align = build.Section(name: b".debug", kind: abi.SHT_PROGBITS, flags: abi.SHF_COMPRESSED, data: compressed(2, 12, 3, zstd_writer.compress(3, b"hello stored")?))

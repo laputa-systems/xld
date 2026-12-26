@@ -166,10 +166,12 @@ test section_align_sets_alignment_and_address_above_page_size {
 test base_address_options_and_alignment_check {
   let unit = holder([section(".text", abi.SHT_PROGBITS, 6, 1, 4)])
   let named = laid_out(unit, placement.Settings(image_base: 8388608))?
-  assert named.segments[0].address == 8388608
+  let named_load = (named.segments |> where .kind == abi.PT_LOAD)[0]
+  assert named_load.address == 8388608
   assert chunk_named(named, ".text").address >= 8388608
   let segment = laid_out(unit, placement.Settings(ttext_segment: 150995457))?
-  assert segment.segments[0].address == 150994944
+  let shifted_load = (segment.segments |> where .kind == abi.PT_LOAD)[0]
+  assert shifted_load.address == 150994944
   let pie = arrange.arrange(plan.Resolution(objects: [unit], sites: {}), request.Arm64, LIMITS, request.Pie, false, segments.Options(), placement.Settings(image_base: 8388608))?
   let first_load = [segment for segment in pie.segments if segment.kind == abi.PT_LOAD][0]
   assert first_load.address == 0

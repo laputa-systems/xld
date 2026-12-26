@@ -290,7 +290,10 @@ const MOST_EXPANSION = 1032
 
 # Expands a section with SHF_COMPRESSED. The relocations of the section count offsets in the expanded bytes.
 pure expand(name: Str, section_name: Str, header: Header, contents: Bytes, limits: request.Limits) -> Result[Expanded, failure.LinkError] {
-  if header.kind != abi.SHT_PROGBITS or header.flags.word_and(abi.SHF_ALLOC) != 0 {
+  if header.flags.word_and(abi.SHF_ALLOC) != 0 {
+    return Err(failure.malformed(name, f"({section_name}): allocated section is compressed"))
+  }
+  if header.kind != abi.SHT_PROGBITS {
     return Err(failure.malformed(name, f"{section_name} is compressed and is not a plain section without SHF_ALLOC"))
   }
   let kind = fields.u32(name, contents, 0)?
