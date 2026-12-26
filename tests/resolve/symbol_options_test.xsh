@@ -232,6 +232,118 @@ test a_hidden_undefined_symbol_is_an_error_even_when_ignored {
   assert finding.errors[0].starts_with("undefined symbol: missing\n")
 }
 
+test a_dso_definition_satisfies_a_plain_reference_but_not_a_hidden_one {
+  let plain = source_unit("a.o", true)
+  let resolution = symbols.resolve([plain])?
+  let foreign: Map[Bool] = {missing: true}
+  let ok = unresolved.references(resolution, plain_request(), unresolved.MissingError, foreign)
+  assert ok.errors.is_empty() and ok.warnings.is_empty()
+  var locals = [null_symbol(), symbol("<stdin>", abi.STB_LOCAL, 4, 0, object.Absolute, 0), symbol("main", abi.STB_LOCAL, 2, 0, object.InSection(1), 0, 16)]
+  let hidden = symbol("missing", abi.STB_GLOBAL, 0, 2, object.Undefined, 0)
+  let unit = object.Object(name: "b.o", machine: request.Amd64, sections: [null_section(), code(".text", 16)], symbols: locals + [hidden], first_global: locals.len(), relocations: [[], [reloc(4, locals.len())]])
+  let hidden_resolution = symbols.resolve([unit])?
+  let refused = unresolved.references(hidden_resolution, plain_request(), unresolved.MissingError, foreign)
+  assert refused.errors.len() == 1 and refused.errors[0].starts_with("undefined symbol: missing\n")
+}
+
+test a_shared_output_only_imports_undefined_names_that_may_stay_undefined {
+  let plain = source_unit("a.o", true)
+  let resolution = plan.Resolution(
+    objects: [plain],
+    sites: {},
+    imports: {missing: true},
+    output_kind: request.Shared,
+  )
+  let ignored = unresolved.references(resolution, {...plain_request(), output_kind: request.Shared, report_undefined: false}, unresolved.MissingIgnore)
+  assert ignored.errors.is_empty() and ignored.warnings.is_empty()
+  let warned = unresolved.references(resolution, {...plain_request(), output_kind: request.Shared, report_undefined: true, error_unresolved: false}, unresolved.MissingWarn)
+  assert warned.errors.is_empty() and warned.warnings.len() == 1
+  let refused = unresolved.references(resolution, {...plain_request(), output_kind: request.Shared, report_undefined: true}, unresolved.MissingError)
+  assert refused.errors.len() == 1
+}
+
+# ---- shared library undefined symbols ----
+
+pure shlib(name: Str, needed: List[Str], symbols: List[unresolved.ShlibSymbol]) -> unresolved.ShlibFile {
+  unresolved.ShlibFile(name: name, soname: name, needed: needed, symbols: symbols)
+}
+
+pure ssym(name: Str, version: Str, undefined: Bool, default_version: Bool = false, bind: Int = abi.STB_GLOBAL) -> unresolved.ShlibSymbol {
+  unresolved.ShlibSymbol(name: name, version: version, default_version: default_version, undefined: undefined, bind: bind, visibility: 0)
+}
+
+test shlib_undefined_reports_only_when_the_libraries_are_complete_and_the_symbol_stays_undefined {
+  let bar = shlib("libbar.so", ["libfoo.so"], [ssym("foo", "", true)])
+  let foo = shlib("libfoo.so", [], [ssym("foo", "", false)])
+  let empty_foo = shlib("libfoo.so", [], [])
+  let req = {...plain_request(), output_kind: request.Pie}
+  assert unresolved.shlib_undefined([], {}, [bar], req).is_empty()
+  assert unresolved.shlib_undefined([], {}, [bar, foo], req).is_empty()
+  assert unresolved.shlib_undefined([], {}, [bar, empty_foo], req) == [
+    "libbar.so: --no-allow-shlib-undefined: undefined symbol: foo",
+  ]
+  let public = unit("a.o", [null_section(), code(".text")], [symbol("foo", abi.STB_GLOBAL, 0, 0, object.InSection(1), 0)])
+  assert unresolved.shlib_undefined([public], symbols.resolve([public])?.sites, [bar, empty_foo], req).is_empty()
+  let hidden = unit("b.o", [null_section(), code(".text")], [symbol("foo", abi.STB_GLOBAL, 0, 2, object.InSection(1), 0)])
+  assert unresolved.shlib_undefined([hidden], symbols.resolve([hidden])?.sites, [bar, empty_foo], req).len() == 1
+  let shared = {...req, output_kind: request.Shared}
+  assert unresolved.shlib_undefined([], {}, [bar, empty_foo], shared).is_empty()
+  assert unresolved.shlib_undefined([], {}, [bar, empty_foo], {...shared, allow_shlib_undefined: false}).len() == 1
+}
+
+test shlib_undefined_matches_versions_and_ignores_weak_references {
+  let bar = shlib("libbar.so", [], [ssym("foo", "V1", true)])
+  let unversioned_foo = shlib("libfoo.so", [], [ssym("foo", "", false)])
+  let versioned_foo = shlib("libfoo.so", [], [ssym("foo", "V1", false, true)])
+  let req = {...plain_request(), output_kind: request.Pie}
+  assert unresolved.shlib_undefined([], {}, [bar, versioned_foo], req).is_empty()
+  assert unresolved.shlib_undefined([], {}, [bar, unversioned_foo], req).len() == 1
+  let weak = shlib("libbaz.so", [], [ssym("foo", "", true, false, abi.STB_WEAK)])
+  assert unresolved.shlib_undefined([], {}, [weak, unversioned_foo], req).is_empty()
+}
+
+test discarded_comdat_reports_the_prevailing_object_and_is_fatal_under_noinhibit_exec {
+  let winner = unit("winner.o", [null_section(), code(".text")], [])
+  let gone = {...symbol("gone", abi.STB_GLOBAL, 0, 0, object.Undefined, 0), discarded_from: 0}
+  let loser = unit("loser.o", [null_section(), code(".text")], [global("main", object.InSection(1)), gone], [[], [reloc(0, 2)]])
+  let objects = [winner, loser]
+  let sites = symbols.resolve(objects)?.sites
+  let base = unresolved.discarded_comdat(objects, sites, {}, plain_request())
+  assert base == [
+    "loser.o: gone refers to a discarded COMDAT section probably due to an ODR violation\n>>> prevailing definition is in winner.o",
+  ], base.join(" | ")
+  let fatal = unresolved.discarded_comdat(objects, sites, {}, {...plain_request(), noinhibit_exec: true})
+  assert fatal.len() == 1 and fatal[0].starts_with("fatal: loser.o: gone refers")
+  let resolved = unresolved.discarded_comdat(objects, {gone: plan.Site(object: 0, symbol: 0)}, {}, plain_request())
+  assert resolved.is_empty()
+}
+
+# ---- common and symbol type warnings ----
+
+test common_symbol_warnings_name_each_loser_of_a_merged_common {
+  let first = unit("a.o", [null_section(), section(".bss", abi.SHT_NOBITS, 3, 4)], [symbol("foo", abi.STB_GLOBAL, 0, 0, object.Common, 4, 4)])
+  let second = unit("b.o", [null_section(), section(".bss", abi.SHT_NOBITS, 3, 8)], [symbol("foo", abi.STB_GLOBAL, 0, 0, object.Common, 8, 8)])
+  let third = unit("c.o", [null_section(), section(".bss", abi.SHT_NOBITS, 3, 8)], [symbol("foo", abi.STB_GLOBAL, 0, 0, object.Common, 8, 8)])
+  let real = unit("d.o", [null_section(), code(".text")], [global("foo", object.InSection(1))])
+  assert symbols.common_warnings([first, second, third]) == [
+    "a.o: multiple common symbols: foo",
+    "c.o: multiple common symbols: foo",
+  ]
+  assert symbols.common_warnings([first, real]) == [
+    "a.o: multiple common symbols: foo",
+  ]
+}
+
+test type_mismatches_report_the_two_definitions_using_stt_names {
+  let first = unit("a.o", [null_section(), code(".text")], [symbol("times", abi.STB_GLOBAL, 1, 0, object.InSection(1), 4)])
+  let foreign = [symbols.ForeignFile(name: "libc.so", symbols: [symbols.ForeignSymbol(name: "times", kind: 2)])]
+  let resolution = symbols.resolve([first])?
+  assert symbols.type_mismatches([first], foreign, resolution.sites) == [
+    "symbol type mismatch: times\n>>> defined in a.o as STT_OBJECT\n>>> defined in libc.so as STT_FUNC",
+  ]
+  assert symbols.type_mismatches([first], [symbols.ForeignFile(name: "libc.so", symbols: [symbols.ForeignSymbol(name: "times", kind: 5)])], resolution.sites).is_empty()
+}
+
 # ---- wrap and undefined-glob in archive selection ----
 
 type Role = {name: Str, kind: Str}

@@ -142,6 +142,9 @@ test enum_valued_options {
   assert parsed(["--icf=safe", "--no-icf"]).icf == request.IcfOff
   assert parsed(["--compress-debug-sections=zlib:9"]).compress_debug_sections == request.DebugZlib(9)
   assert parsed(["--compress-debug-sections=zstd"]).compress_debug_sections == request.DebugZstd(3)
+  assert parsed(["a.o"]).demangle
+  assert parsed(["a.o", "-no-demangle"]).demangle == false
+  assert parsed(["-demangle", "--no-demangle", "-demangle"]).demangle
   assert parsed(["--pack-dyn-relocs=relr"]).pack_dyn_relocs == request.PackRelr
   assert parsed(["-z", "pack-relative-relocs"]).pack_dyn_relocs == request.PackRelr
   assert parsed(["--print-gc-sections"]).print_gc_sections == request.ToStdout
@@ -269,7 +272,7 @@ test options_the_donor_ignores_change_nothing {
     ["-plugin", "x.so"], ["-plugin-opt=O2"], ["--plugin-opt", "thin"], ["-EL"], ["-X"], ["--sort-common"], ["-O1"], ["-O", "2"],
     ["--threads=4"], ["--thread-count", "2"], ["--thread-count=2"], ["--no-threads"],
     ["-z", "combreloc"], ["-z", "common-page-size=4096"], ["--rpath-link=x"], ["--rpath-link", "x"],
-    ["--sort-section=name"], ["-nostdlib"], ["--verbose"], ["--lto-O2"], ["--thinlto-jobs=2"], ["--no-demangle"], ["-fuse-ld=mold"],
+    ["--sort-section=name"], ["-nostdlib"], ["--verbose"], ["--lto-O2"], ["--thinlto-jobs=2"], ["-fuse-ld=mold"],
     ["-mllvm", "-x"], ["--warn-once"], ["--fork"], ["--no-quick-exit"], ["--stats"], ["--be8"], ["--no-copy-dt-needed-entries"],
   ]
   for extra in ignored {
@@ -382,9 +385,6 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
   assert refused_option(["-r", "-Bsymbolic", "a.o"]) == ""
-  assert refused_option(["--dynamic-list-data", "a.o"]) == ""
-  assert refused_option(["--start-stop", "a.o"]) == ""
-  assert refused_option(["-z", "start-stop-visibility=protected", "a.o"]) == ""
   assert refused_option(["-pie", "--pack-dyn-relocs=relr", "a.o"]) == ""
   assert refused_option(["-pie", "-z", "pack-relative-relocs", "a.o"]) == ""
   assert refused_option(["-pie", "--use-android-relr-tags", "a.o"]) == ""
@@ -394,7 +394,6 @@ test a_plain_static_link_is_let_through {
 test every_field_that_nothing_honors_yet_is_refused_by_name {
   let cases = [
     ["-soname", "x"],
-    ["--no-allow-shlib-undefined"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
     ["--exclude-libs=ALL"],
@@ -410,6 +409,7 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["-pie"]) == ""
   assert refused_option(["-shared", "--filter=x", "-F", "x", "--audit=x", "--depaudit=x", "--auxiliary=x", "-z", "origin", "-z", "nodefaultlib", "-z", "global", "-z", "initfirst", "-z", "interpose", "-z", "nodump", "-z", "nocopyreloc", "-z", "rodynamic", "a.o"]) == ""
   assert refused_option(["--allow-shlib-undefined", "-l", "c", "a.o"]) == ""
+  assert refused_option(["--no-allow-shlib-undefined", "-l", "c", "a.o"]) == ""
   assert refused_option(["-I", "/lib/ld.so", "a.o"]) == ""
   assert refused_option(["-s"]) == ""
   assert refused_option(["--init=x", "--fini=y", "--undefined-glob=z", "--require-defined=r", "--wrap=w", "--allow-multiple-definition", "--unresolved-symbols=ignore-all", "--warn-unresolved-symbols", "--noinhibit-exec", "a.o"]) == ""

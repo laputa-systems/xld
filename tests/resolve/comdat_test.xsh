@@ -58,6 +58,7 @@ test symbols_in_a_discarded_section_become_undefined_and_others_stay {
   assert both[0].symbols[2].place == object.InSection(2)
   assert both[1].symbols[2].place == object.Undefined
   assert both[1].symbols[2].bind == abi.STB_GLOBAL
+  assert both[1].symbols[2].discarded_from == 0
   assert both[1].symbols[3].place == object.InSection(1)
   assert both[1].symbols[1].place == object.InSection(2)
 }
