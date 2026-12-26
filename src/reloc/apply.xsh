@@ -265,13 +265,26 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   var base = loaded
   if base == null { base = layout.positions[object_index][section_index] }
   if base == null { return Err(failure.malformed(unit.name, f"relocations for section {section.name}, which is not in the output")) }
+  let machine = unit.machine
+  let is_amd64 = machine is request.Amd64
+  let relax = resolution.relax
+  let output_kind = resolution.output_kind
+  let dynamic = output_kind is request.Pie or output_kind is request.Shared or output_kind is request.Exec
+  let debug_section = tombstone.in_debug(section.name)
   var out = section.data
   var cursor = 0
   let ordered = if ordered_by_offset(entries) { entries } else { entries |> sort-by .offset }
+  var max_kind = 0
+  for entry in ordered { if entry.kind > max_kind { max_kind = entry.kind } }
+  # Per-kind results cached across the section's relocations: -1 unknown, -2 unsupported width.
+  var widths = [-1 for _ in range(max_kind + 1)]
+  var classes = [-1 for _ in range(max_kind + 1)]
   var position = 0
   while position < ordered.len() {
     let entry = ordered[position]
-    let relaxed_got = if might_relax(unit.machine, resolution.relax, entry.kind) { got_relaxation(resolution, layout, object_index, section_index, ordered, position)? } else { null }
+    let kind = entry.kind
+    let got_candidate = (is_amd64 and (kind == 41 or kind == 42 or kind == 43)) or (!is_amd64 and relax and (kind == 311 or kind == 275))
+    let relaxed_got = if got_candidate { got_relaxation(resolution, layout, object_index, section_index, ordered, position)? } else { null }
     if relaxed_got != null {
       let patch = relaxed_got ?? RelaxPatch(start: 0, contents: b"", absorbed: 0)
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
@@ -281,7 +294,22 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       position += 1 + patch.absorbed
       continue
     }
-    if relaxable_sequence(resolution, object_index, section, entry) or rewrites_here(unit.machine, resolution.output_kind, resolution.relax, section.data, entry) {
+    let tls_kind = (is_amd64 and (kind == 19 or kind == 20 or kind == 22 or kind == 34 or kind == 35)) or (!is_amd64 and (kind == 513 or kind == 562 or kind == 563 or kind == 564 or kind == 569))
+    var sequence_rewrite = false
+    if tls_kind and sequence.rewrites(machine, section.data, entry) {
+      if !dynamic {
+        sequence_rewrite = true
+      } else {
+        if output_kind is request.Exec {
+          match linktime_site(resolution, object_index, entry) {
+            Ok(site) => if site != null { sequence_rewrite = true }
+            Err(_) => ()
+          }
+        }
+        if !sequence_rewrite and kind == 20 and got.relaxes_tlsld(machine, output_kind, relax) { sequence_rewrite = true }
+      }
+    }
+    if sequence_rewrite {
       let patch = rewritten(resolution, layout, object_index, section_index, ordered, position)?
       if patch.start < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
       if patch.start + patch.contents.len() > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
@@ -291,8 +319,13 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       continue
     }
     position += 1
-    let width = field_width(unit.machine, entry.kind)
-    if width == null { return Err(failure.unsupported(f"{unit.name}: relocation type {entry.kind} in {section.name}")) }
+    var width = widths[kind]
+    if width == -1 {
+      let found = field_width(machine, kind)
+      width = if found == null { -2 } else { found ?? 0 }
+      widths[kind] = width
+    }
+    if width == -2 { return Err(failure.unsupported(f"{unit.name}: relocation type {kind} in {section.name}")) }
     if width == 0 { continue }
     if entry.offset < cursor { return Err(failure.unsupported(f"{unit.name}: overlapping relocations in {section.name}")) }
     if entry.offset + width > section.data.len() { return Err(failure.malformed(unit.name, f"a relocation in {section.name} lies outside it")) }
@@ -304,8 +337,8 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       let symbol = unit.symbols[entry.symbol]
       let dead_target = entry.symbol == 0 or (entry.symbol >= unit.first_global and symbol.discarded_from != null)
       if dead_target {
-        if tombstone.in_debug(section.name) {
-          let mark = tombstone.value(unit.machine, entry.kind, section.name)
+        if debug_section {
+          let mark = tombstone.value(machine, kind, section.name)
           if mark != null {
             target = mark
             addend = 0
@@ -313,19 +346,24 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
         }
       } else {
         let site = symbols.definition(resolution, object_index, entry.symbol)?
-        if site != null and tombstone.in_debug(section.name) and tombstone.is_dead(resolution, layout, site) {
+        if site != null and debug_section and tombstone.is_dead(resolution, layout, site) {
           # Other relocation kinds take S as 0, as the donor does.
-          let mark = tombstone.value(unit.machine, entry.kind, section.name)
+          let mark = tombstone.value(machine, kind, section.name)
           if mark != null {
             target = mark
             addend = 0
           }
         } else if site != null {
-          let meaning = got.reference(unit.machine, entry.kind)
-          if meaning is relocation.SymbolSize {
+          var kind_class = classes[kind]
+          if kind_class == -1 {
+            let meaning = got.reference(machine, kind)
+            kind_class = if meaning is relocation.SymbolSize { 1 } else if meaning is relocation.TpOffset or meaning is relocation.DtpOffset { 2 } else { 0 }
+            classes[kind] = kind_class
+          }
+          if kind_class == 1 {
             let chosen = site ?? plan.Site(object: 0, symbol: 0)
             target = resolution.objects[chosen.object].symbols[chosen.symbol].size
-          } else if meaning is relocation.TpOffset or meaning is relocation.DtpOffset {
+          } else if kind_class == 2 {
             # A thread-local offset in debugging information is relative to the thread pointer or the block, as in code.
             target = operand(resolution, layout, object_index, entry)?
           } else {
@@ -336,14 +374,14 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
     }
     let before = section.data.slice(entry.offset, length: width)
     let operands = relocation.Operands(symbol: target, addend: addend, place: base + entry.offset, weak_undefined: unresolved_weak(resolution, object_index, entry.symbol))
-    let result = if loaded != null { with_thunk(layout, unit.machine, entry.kind, before, operands) } else { encoded(unit.machine, entry.kind, before, operands) }
+    let result = if loaded != null { with_thunk(layout, machine, kind, before, operands) } else if is_amd64 { amd64.encode(kind, before, operands) } else { arm64.encode(kind, before, operands) }
     match result {
       Ok(field) => { out = bytes.with_bytes(out, entry.offset, field) ?? out }
       Err(problem) => {
         let name = unit.symbols[entry.symbol].name
         let detail = match problem {
-          relocation.EncodeError.OutOfRange {..} => f"relocation {relocation_name(unit.machine, entry.kind)} against {name} out of range: {problem.message}"
-          else => f"relocation type {entry.kind} against {name}: {problem.message}"
+          relocation.EncodeError.OutOfRange {..} => f"relocation {relocation_name(machine, kind)} against {name} out of range: {problem.message}"
+          else => f"relocation type {kind} against {name}: {problem.message}"
         }
         return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: f"{unit.name}:({section.name}): {detail}"))
       }
@@ -352,8 +390,6 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
   }
   Ok(out)
 }
-
-
 
 pure ordered_by_offset(entries: List[object.Relocation]) -> Bool {
   var previous = -1
