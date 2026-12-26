@@ -26,6 +26,13 @@ pure field_width(machine: request.Machine, kind: Int) -> Int? {
   }
 }
 
+pure relocation_name(machine: request.Machine, kind: Int) -> Str {
+  match machine {
+    request.Amd64 => amd64.name(kind)
+    request.Arm64 => arm64.name(kind)
+  }
+}
+
 pure encoded(machine: request.Machine, kind: Int, before: Bytes, operands: relocation.Operands) -> Result[Bytes, relocation.EncodeError] {
   match machine {
     request.Amd64 => amd64.encode(kind, before, operands)
@@ -303,7 +310,11 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       Ok(field) => { parts += [section.data.slice(cursor, length: entry.offset - cursor), field] }
       Err(problem) => {
         let name = unit.symbols[entry.symbol].name
-        return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: f"{unit.name}:({section.name}+{entry.offset}): relocation type {entry.kind} against {name}: {problem.message}"))
+        let detail = match problem {
+          relocation.EncodeError.OutOfRange {..} => f"relocation {relocation_name(unit.machine, entry.kind)} against {name} out of range: {problem.message}"
+          else => f"relocation type {entry.kind} against {name}: {problem.message}"
+        }
+        return Err(failure.LinkError.Overflow(input: unit.name, section: section.name, offset: entry.offset, message: f"{unit.name}:({section.name}): {detail}"))
       }
     }
     cursor = entry.offset + width

@@ -32,7 +32,7 @@ export type Applied = {
 
 ## Where an imported reference binds: the shared library symbol's identity, its table name, its version binding, and
 ## the index of the library in the inputs when a library defines it.
-export type ImportBinding = {id: Str, name: Str, binding: vtable.Binding, bind: Int, kind: Int, visibility: Int, library: Int? = null}
+export type ImportBinding = {id: Str, name: Str, binding: vtable.Binding, bind: Int, kind: Int, visibility: Int, library: Int? = null, variant_pcs: Bool = false}
 
 const STV_INTERNAL = 1
 const STV_HIDDEN = 2
@@ -129,12 +129,13 @@ export pure resolve_import(reference: Str, libraries: List[inputs.DynamicInput],
       } else {
         vtable.Plain
       }
-      return ImportBinding(id: f"i:{input_index}:{symbol_index}", name: name, binding: binding, bind: import_bind(reference, objects, symbol.bind), kind: symbol.kind, visibility: 0, library: input_index)
+      return ImportBinding(id: f"i:{input_index}:{symbol_index}", name: name, binding: binding, bind: import_bind(reference, objects, symbol.bind), kind: symbol.kind, visibility: 0, library: input_index, variant_pcs: symbol.variant_pcs)
     }
   }
   var bind = abi.STB_GLOBAL
   var kind = 0
   var visibility = 0
+  var variant_pcs = false
   var found = false
   for unit in objects {
     if found { break }
@@ -144,12 +145,13 @@ export pure resolve_import(reference: Str, libraries: List[inputs.DynamicInput],
         bind = symbol.bind
         kind = symbol.kind
         visibility = symbol.visibility
+        variant_pcs = symbol.variant_pcs
         found = true
         break
       }
     }
   }
-  ImportBinding(id: f"u:{reference}", name: name, binding: vtable.Undef, bind: bind, kind: kind, visibility: visibility)
+  ImportBinding(id: f"u:{reference}", name: name, binding: vtable.Undef, bind: bind, kind: kind, visibility: visibility, variant_pcs: variant_pcs)
 }
 
 pure default_name(wanted: request.Request) -> Str {

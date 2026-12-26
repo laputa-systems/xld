@@ -153,7 +153,7 @@ pure plt_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, sec
   let count = if size <= pltcode.HEADER_SIZE { 0 } else { (size - pltcode.HEADER_SIZE) / stride }
   var endbr_offsets: Map[Bool] = {}
   for symbol in unit.symbols {
-    if symbol.bind == abi.STB_LOCAL or symbol.name == "" { continue }
+    if symbol.bind == abi.STB_LOCAL or symbol.name.is_empty() { continue }
     match symbol.place {
       object.InSection(section) => if section == section_index and symbol.name in layout.plt_endbr { endbr_offsets[f"{symbol.value}"] = true }
       else => ()

@@ -301,6 +301,12 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
   for index in merged {
     sections[index] = {...sections[index], kind: abi.SHT_NULL, size: 0, data: b""}
   }
+  for index in range(sections.len()) {
+    let section = sections[index]
+    if section.kind == abi.SHT_GROUP and section.info >= unit.first_global and section.info < unit.symbols.len() {
+      sections[index] = {...section, info: section.info + shift}
+    }
+  }
   Ok({...unit, sections: sections, symbols: symbols, first_global: unit.first_global + shift, relocations: relocations})
 }
 

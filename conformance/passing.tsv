@@ -5,6 +5,7 @@ donor/absolute-symbols	aarch64	native
 donor/absolute-symbols	x86_64	native
 donor/allow-multiple-definition	aarch64	native
 donor/allow-multiple-definition	x86_64	native
+donor/arch-aarch64-abs32	aarch64	native
 donor/arch-aarch64-emit-relocs-relax	aarch64	native
 donor/arch-aarch64-emit-relocs-tlsdesc-relax	aarch64	native
 donor/arch-aarch64-mcmodel-tiny	aarch64	native
@@ -12,6 +13,8 @@ donor/arch-aarch64-note-property	aarch64	native
 donor/arch-aarch64-range-extension-thunk-disassembly	aarch64	native
 donor/arch-aarch64-tls-le-error	aarch64	native
 donor/arch-aarch64-tlsle-ldst	aarch64	native
+donor/arch-aarch64-tstbr14	aarch64	native
+donor/arch-aarch64-variant-pcs	aarch64	native
 donor/arch-aarch64-z-force-bti	aarch64	native
 donor/arch-aarch64-z-gcs	aarch64	native
 donor/arch-aarch64-z-pac-plt	aarch64	native
@@ -116,6 +119,7 @@ donor/copyrel-relro2	aarch64	native
 donor/copyrel-relro2	x86_64	native
 donor/crel	aarch64	native
 donor/crel	x86_64	native
+donor/ctors-in-init-array	aarch64	native
 donor/debug-macro-section	aarch64	native
 donor/debug-macro-section	x86_64	native
 donor/default-symver	aarch64	native
@@ -132,6 +136,7 @@ donor/defsym-missing-symbol	aarch64	native
 donor/defsym-missing-symbol	x86_64	native
 donor/defsym-overflow	aarch64	native
 donor/defsym-overflow	x86_64	native
+donor/defsym-relocatable	aarch64	native
 donor/defsym2	aarch64	native
 donor/defsym2	x86_64	native
 donor/demangle	aarch64	native
@@ -194,6 +199,7 @@ donor/emit-relocs-strip-all	aarch64	native
 donor/emit-relocs-strip-all	x86_64	native
 donor/empty-default-symver	aarch64	native
 donor/empty-default-symver	x86_64	native
+donor/empty-dso	aarch64	native
 donor/empty-file	aarch64	native
 donor/empty-file	x86_64	native
 donor/empty-input	aarch64	native
@@ -253,6 +259,7 @@ donor/glibc-2.22-bug	aarch64	native
 donor/glibc-2.22-bug	x86_64	native
 donor/global-offset-table	aarch64	native
 donor/global-offset-table	x86_64	native
+donor/gnu-linkonce	aarch64	native
 donor/gnu-property	x86_64	native
 donor/gnu-retain	aarch64	native
 donor/gnu-retain	x86_64	native
@@ -352,6 +359,7 @@ donor/main-in-dso	aarch64	native
 donor/main-in-dso	x86_64	native
 donor/many-input-sections	aarch64	native
 donor/many-input-sections	x86_64	native
+donor/many-input-sections2	aarch64	native
 donor/many-output-sections	aarch64	native
 donor/many-output-sections	x86_64	native
 donor/mcmodel-large	x86_64	native
@@ -469,12 +477,17 @@ donor/relocatable-gnu-retain	aarch64	native
 donor/relocatable-gnu-retain	x86_64	native
 donor/relocatable-link-order	aarch64	native
 donor/relocatable-link-order	x86_64	native
+donor/relocatable-many-sections	aarch64	native
+donor/relocatable-many-sections2	aarch64	native
+donor/relocatable-merge-sections	aarch64	native
 donor/relocatable-mergeable-sections	aarch64	native
 donor/relocatable-mergeable-sections	x86_64	native
 donor/relocatable-non-comdat-group	aarch64	native
 donor/relocatable-non-comdat-group	x86_64	native
 donor/relocatable-strip-debug-comdat	aarch64	native
 donor/relocatable-strip-debug-comdat	x86_64	native
+donor/relocatable-symver	aarch64	native
+donor/relocatable-undefined	aarch64	native
 donor/relocatable-undefined-visibility	aarch64	native
 donor/relocatable-wrap-symver	aarch64	native
 donor/relocatable-wrap-symver	x86_64	native
@@ -792,6 +805,9 @@ donor/wrap	x86_64	native
 donor/z-cet-report	aarch64	native
 donor/z-cet-report	x86_64	native
 donor/z-defs	aarch64	native
+donor/z-dynamic-undefined-weak	aarch64	native
+donor/z-dynamic-undefined-weak-exe	aarch64	native
+donor/z-dynamic-undefined-weak2	aarch64	native
 donor/z-global	aarch64	native
 donor/z-global	x86_64	native
 donor/z-max-page-size	aarch64	native
