@@ -237,6 +237,11 @@ pure local_symbols(objects: List[object.Object], placed: Placed, lead: Int) -> R
               shift[row_start + number] = spot.offset
             }
           }
+          object.Absolute => {
+            let info = abi.STB_LOCAL * 16 + abi.STT_SECTION
+            index[row_start + number] = base + entries.len()
+            entries += [Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size, section: false)]
+          }
           else => {}
         }
         continue

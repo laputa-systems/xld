@@ -118,7 +118,11 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
   if meaning is relocation.TlsGd { return got.tlsgd_address(resolution, layout, object_index, entry.symbol) }
   if call_through_plt(unit.machine, entry.kind) and entry.symbol >= unit.first_global {
     let name = unit.symbols[entry.symbol].name
-    if let Ok(plt_site) = resolution.plt.get(name) { return arrange.symbol_address(resolution, layout, plt_site) }
+    if let Ok(plt_site) = resolution.plt.get(name) {
+      let plt_address = arrange.symbol_address(resolution, layout, plt_site)?
+      if meaning is relocation.GotOffset { return Ok(plt_address - got.base(resolution, layout)?) }
+      return Ok(plt_address)
+    }
   }
   let site = symbols.definition(resolution, object_index, entry.symbol)?
   if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
@@ -127,6 +131,11 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
     return Ok(slot - got.base(resolution, layout)?)
   }
   if meaning is relocation.TpSlot { return got.tp_slot_address(resolution, layout, object_index, entry.symbol) }
+  if meaning is relocation.SymbolSize {
+    if site == null { return Ok(0) }
+    let chosen = site ?? plan.Site(object: 0, symbol: 0)
+    return Ok(resolution.objects[chosen.object].symbols[chosen.symbol].size)
+  }
   let target = if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }
   if meaning is relocation.GotOffset { return Ok(target - got.base(resolution, layout)?) }
   Ok(target)
@@ -191,7 +200,7 @@ pure got_relaxation(resolution: plan.Resolution, layout: plan.Layout, object_ind
   match unit.machine {
     request.Amd64 => {
       let kind = entry.kind
-      if kind != 41 and kind != 42 { return Ok(null) }
+      if kind != 41 and kind != 42 and kind != 43 { return Ok(null) }
       if entry.offset < 3 { return Ok(null) }
       guard let site = linktime_site(resolution, object_index, entry)? else { return Ok(null) }
       let target = arrange.symbol_address(resolution, layout, site)?
@@ -289,18 +298,37 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
     if loaded != null {
       target = operand(resolution, layout, object_index, entry)?
     } else {
-      let site = symbols.definition(resolution, object_index, entry.symbol)?
-      if site != null and tombstone.in_debug(section.name) and tombstone.is_dead(resolution, layout, site) {
-        # Other relocation kinds take S as 0, as the donor does.
-        let mark = tombstone.value(unit.machine, entry.kind, section.name)
-        if mark != null {
-          target = mark
-          addend = 0
+      let symbol = unit.symbols[entry.symbol]
+      let dead_target = entry.symbol == 0 or (entry.symbol >= unit.first_global and symbol.discarded_from != null)
+      if dead_target {
+        if tombstone.in_debug(section.name) {
+          let mark = tombstone.value(unit.machine, entry.kind, section.name)
+          if mark != null {
+            target = mark
+            addend = 0
+          }
         }
-      } else if site != null {
-        let meaning = got.reference(unit.machine, entry.kind)
-        # A thread-local offset in debugging information is relative to the thread pointer or the block, as in code.
-        target = if meaning is relocation.TpOffset or meaning is relocation.DtpOffset { operand(resolution, layout, object_index, entry)? } else { arrange.symbol_in_file(resolution, layout, site)? }
+      } else {
+        let site = symbols.definition(resolution, object_index, entry.symbol)?
+        if site != null and tombstone.in_debug(section.name) and tombstone.is_dead(resolution, layout, site) {
+          # Other relocation kinds take S as 0, as the donor does.
+          let mark = tombstone.value(unit.machine, entry.kind, section.name)
+          if mark != null {
+            target = mark
+            addend = 0
+          }
+        } else if site != null {
+          let meaning = got.reference(unit.machine, entry.kind)
+          if meaning is relocation.SymbolSize {
+            let chosen = site ?? plan.Site(object: 0, symbol: 0)
+            target = resolution.objects[chosen.object].symbols[chosen.symbol].size
+          } else if meaning is relocation.TpOffset or meaning is relocation.DtpOffset {
+            # A thread-local offset in debugging information is relative to the thread pointer or the block, as in code.
+            target = operand(resolution, layout, object_index, entry)?
+          } else {
+            target = arrange.symbol_in_file(resolution, layout, site)?
+          }
+        }
       }
     }
     let before = section.data.slice(entry.offset, length: width)
