@@ -21,7 +21,7 @@ test thread_local_commons_land_in_a_tls_common_section {
   let data = common("x", 8, 4, 0)
   let thread = common("t", 16, 8, abi.STT_TLS)
   let part = commons.part([unit([null_symbol(), data, thread])], {})
-  assert [section.name for section in part.sections] == [".bss", ".tls_common"]
+  assert [section.name for section in part.sections] == [".common", ".tls_common"]
   let tls = part.sections[1]
   assert tls.kind == abi.SHT_NOBITS
   assert tls.flags.word_and(abi.SHF_TLS) != 0
@@ -36,7 +36,7 @@ test thread_local_commons_land_in_a_tls_common_section {
   assert part.relocations == [[], []]
 }
 
-test only_thread_local_commons_need_no_bss_section {
+test only_thread_local_commons_need_no_common_section {
   let thread = common("t", 4, 4, abi.STT_TLS)
   let part = commons.part([unit([null_symbol(), thread])], {})
   assert [section.name for section in part.sections] == [".tls_common"]
