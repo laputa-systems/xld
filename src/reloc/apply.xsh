@@ -15,6 +15,7 @@ use src.reloc.arm64
 use src.reloc.tls as sequence
 use src.reloc.tombstone
 use src.resolve.symbols
+use src.version.names as symnames
 
 type Ordered = {slot: Int, entry: object.Relocation}
 
@@ -68,6 +69,16 @@ pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, objec
   let site = symbols.definition(resolution, object_index, entry.symbol)?
   if site == null { return Err(failure.unsupported(f"{resolution.objects[object_index].name}: thread-local reference to undefined weak symbol {resolution.objects[object_index].symbols[entry.symbol].name}")) }
   arrange.symbol_address(resolution, layout, site)
+}
+
+# Whether a reference names a weak symbol that no definition or import reaches: its address is zero.
+pure unresolved_weak(resolution: plan.Resolution, object_index: Int, symbol_index: Int) -> Bool {
+  let unit = resolution.objects[object_index]
+  if symbol_index < unit.first_global or symbol_index >= unit.symbols.len() { return false }
+  let symbol = unit.symbols[symbol_index]
+  if !(symbol.place is object.Undefined) or symbol.bind != abi.STB_WEAK { return false }
+  let name = symnames.symbol_key(symbol)
+  name not in resolution.sites and name not in resolution.imports
 }
 
 pure call_through_plt(machine: request.Machine, kind: Int) -> Bool {
@@ -273,7 +284,7 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       }
     }
     let before = section.data.slice(entry.offset, length: width)
-    let operands = relocation.Operands(symbol: target, addend: addend, place: base + entry.offset)
+    let operands = relocation.Operands(symbol: target, addend: addend, place: base + entry.offset, weak_undefined: unresolved_weak(resolution, object_index, entry.symbol))
     let result = if loaded != null { with_thunk(layout, unit.machine, entry.kind, before, operands) } else { encoded(unit.machine, entry.kind, before, operands) }
     match result {
       Ok(field) => { parts += [section.data.slice(cursor, length: entry.offset - cursor), field] }
