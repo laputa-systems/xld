@@ -30,6 +30,7 @@ const SHF_LINK_ORDER = 128
 const SHT_LLVM_ADDRSIG = 1879002115
 const SHT_X86_64_UNWIND = 1879048193
 const GRP_COMDAT = 1
+const ZERO_WORD = b"\x00\x00\x00\x00\x00\x00\x00\x00"
 const STT_NOTYPE = 0
 const STT_OBJECT = 1
 
@@ -408,12 +409,12 @@ pure prefix_offset(sections: List[Final], want: Str) -> Int {
   -1
 }
 
-pure encode_symbol(entry: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
+pure symbol_words(entry: Entry, strings: strtab.Table) -> Result[List[Bytes], failure.LinkError] {
   let shndx = if needs_xindex(entry) { abi.SHN_XINDEX } else { entry.shndx }
-  Ok(bytes.concat([
-    pack.field(strtab.offset(strings, entry.name), 4)?, pack.field(entry.info, 1)?, pack.field(entry.other, 1)?, pack.field(shndx, 2)?,
-    pack.word(entry.value), pack.field(entry.size, 8)?,
-  ]))
+  let head = strtab.offset(strings, entry.name).word_or(entry.info.word_shl(32)).word_or(entry.other.word_shl(40)).word_or(shndx.word_shl(48))
+  let value = if entry.value == 0 { ZERO_WORD } else { pack.word(entry.value) }
+  let size = if entry.size == 0 { ZERO_WORD } else { pack.word(entry.size) }
+  Ok([pack.word(head), value, size])
 }
 
 # The output symbol that input symbol number of object owner becomes, and what a relocation against it adds to its addend.
@@ -486,11 +487,13 @@ pure content(objects: List[object.Object], out: Out, pieces: List[Piece]) -> Res
   Ok(bytes.concat(parts))
 }
 
-pure encode_header(header: Header) -> Result[Bytes, failure.LinkError] {
-  Ok(bytes.concat([
-    pack.field(header.name, 4)?, pack.field(header.kind, 4)?, pack.field(header.flags, 8)?, pack.field(0, 8)?, pack.field(header.offset, 8)?, pack.field(header.size, 8)?,
-    pack.field(header.link, 4)?, pack.field(header.info, 4)?, pack.field(header.align, 8)?, pack.field(header.entry_size, 8)?,
-  ]))
+pure header_words(header: Header) -> List[Bytes] {
+  let name_kind = header.name.word_or(header.kind.word_shl(32))
+  let link_info = header.link.word_or(header.info.word_shl(32))
+  [
+    pack.word(name_kind), pack.word(header.flags), ZERO_WORD, pack.word(header.offset), pack.word(header.size),
+    pack.word(link_info), pack.word(header.align), pack.word(header.entry_size),
+  ]
 }
 
 # Lays out the file: header, sections in order each at its alignment, .shstrtab, then the section header table.
@@ -512,13 +515,14 @@ pure write(machine: request.Machine, sections: List[Final], limits: request.Limi
     let start = aligned(cursor, section.align)
     headers += [Header(name: strtab.offset(strings, section.name), kind: section.kind, flags: section.flags, offset: start, size: section.size, link: section.link, info: section.info, align: section.align, entry_size: section.entry_size)]
     if section.kind == abi.SHT_NOBITS { continue }
-    parts += [pack.padding(start - cursor)?, section.data]
+    if start > cursor { parts += [pack.padding(start - cursor)?] }
+    if section.data.len() > 0 { parts += [section.data] }
     cursor = start + section.data.len()
     if cursor > limits.output_bytes { return Err(limit_error("output_bytes", "the output")) }
   }
   let table = aligned(cursor, 8)
-  parts += [pack.padding(table - cursor)?]
-  for header in headers { parts += [encode_header(header)?] }
+  if table > cursor { parts += [pack.padding(table - cursor)?] }
+  for header in headers { parts += header_words(header) }
   let file_header = bytes.concat([
     b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0",
     pack.field(1, 2)?, pack.field(code, 2)?, pack.field(1, 4)?, pack.field(0, 8)?, pack.field(0, 8)?, pack.field(table, 8)?, pack.field(0, 4)?,
@@ -625,7 +629,7 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
   let strtab_index = symtab_index + (if produced_shndx { 2 } else { 1 })
   let strings = strtab.build([entry.name for entry in entries])
   var table: List[Bytes] = []
-  for entry in entries { table += [encode_symbol(entry, strings)?] }
+  for entry in entries { table += symbol_words(entry, strings)? }
   let symtab = bytes.concat(table)
   sections += [Final(name: ".symtab", kind: abi.SHT_SYMTAB, flags: 0, align: 8, link: strtab_index, info: first_global, entry_size: SYMBOL_SIZE, size: symtab.len(), data: symtab)]
   if produced_shndx {
