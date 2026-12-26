@@ -22,9 +22,10 @@ export type Rules = {
   discard_locals: Bool = true,
   retained: List[Str]? = null,
   headers: Bool = true,
+  import_names: Map[Str] = {},
 }
 
-type Entry = {name: Str, info: Int, shndx: Int, value: Int, size: Int}
+type Entry = {name: Str, info: Int, shndx: Int, value: Int, size: Int, other: Int = 0}
 
 type Placement = {shndx: Int, value: Int}
 
@@ -82,13 +83,17 @@ pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[Lis
   }
 }
 
-pure entry(symbol: object.Symbol, bind: Int, at: Placement) -> Entry {
-  Entry(name: symnames.base(symbol.name), info: bind * 16 + symbol.kind, shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { symbol.size })
+pure entry(symbol: object.Symbol, bind: Int, at: Placement, other: Int = 0) -> Entry {
+  Entry(name: symnames.base(symbol.name), info: bind * 16 + symbol.kind, shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { symbol.size }, other: other)
+}
+
+pure undefined_entry(symbol: object.Symbol, name: Str, bind: Int) -> Entry {
+  Entry(name: name, info: bind * 16 + symbol.kind, shndx: abi.SHN_UNDEF, value: 0, size: 0)
 }
 
 pure encode(item: Entry, strings: strtab.Table) -> Result[Bytes, failure.LinkError] {
   Ok(bytes.concat([
-    pack.field(strtab.offset(strings, item.name), 4)?, pack.field(item.info, 1)?, pack.field(0, 1)?, pack.field(item.shndx, 2)?,
+    pack.field(strtab.offset(strings, item.name), 4)?, pack.field(item.info, 1)?, pack.field(item.other, 1)?, pack.field(item.shndx, 2)?,
     pack.word(item.value), pack.field(item.size, 8)?,
   ]))
 }
@@ -148,6 +153,19 @@ pure mergeable(resolution: plan.Resolution, unit: object.Object, symbol: object.
   }
 }
 
+const LINKER = "<linker>"
+
+# The st_other byte of a defined symbol's entry: input symbols keep their visibility, as the donor copies it, while
+# linker-synthesized symbols are written with default visibility.
+pure symbol_other(resolution: plan.Resolution, owner: Int, symbol: object.Symbol) -> Int {
+  if resolution.objects[owner].name == LINKER { return 0 }
+  match symbol.place {
+    object.InSection(_) => symbol.visibility
+    object.InObject(_, _) => symbol.visibility
+    else => 0
+  }
+}
+
 # Collects the local and global symbol entries of every object under the rules. Section and discarded-symbol locals are
 # left out; a .L name is kept only when rules.discard_locals is false and it is in an ordinary section. An undefined
 # symbol that nothing defines is written once with its binding and gets its index for --emit-relocs.
@@ -177,7 +195,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         let at = placement(resolution, layout, shndx, plan.Site(object: owner, symbol: index), in_file)?
         if at != null {
           local_position[owner][index] = locals.len()
-          locals += [entry(symbol, abi.STB_LOCAL, at)]
+          locals += [entry(symbol, abi.STB_LOCAL, at, symbol_other(resolution, owner, symbol))]
         }
         continue
       }
@@ -187,7 +205,8 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         if name not in resolution.sites and name not in undefined_seen {
           undefined_seen[name] = true
           undefined_position[name] = globals.len()
-          globals += [entry(symbol, symbol.bind, Placement(shndx: abi.SHN_UNDEF, value: 0))]
+          let shown = rules.import_names.get(name) ?? symnames.base(symbol.name)
+          globals += [undefined_entry(symbol, shown, symbol.bind)]
         }
         continue
       }
@@ -207,16 +226,17 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         }
         if in_plt {
           global_position[owner][index] = globals.len()
-          globals += [Entry(name: symbol.name, info: symbol.bind * 16 + symbol.kind, shndx: abi.SHN_UNDEF, value: 0, size: 0)]
+          let shown = rules.import_names.get(symnames.symbol_key(symbol)) ?? symbol.name
+          globals += [undefined_entry(symbol, shown, symbol.bind)]
           continue
         }
       }
       if symbol.visibility == VISIBILITY_HIDDEN or symbol.visibility == VISIBILITY_INTERNAL or symbol.name in resolution.localized {
         local_position[owner][index] = locals.len()
-        locals += [entry(symbol, abi.STB_LOCAL, at)]
+        locals += [entry(symbol, abi.STB_LOCAL, at, symbol_other(resolution, owner, symbol))]
       } else {
         global_position[owner][index] = globals.len()
-        globals += [entry(symbol, symbol.bind, at)]
+        globals += [entry(symbol, symbol.bind, at, symbol_other(resolution, owner, symbol))]
       }
     }
   }
