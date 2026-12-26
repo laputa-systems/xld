@@ -22,7 +22,7 @@ for name in "$@"; do
 done >.work/tmp/names
 [ -s .work/tmp/names ] || [ "$#" -eq 0 ] || { echo "cases: nothing matches $*" >&2; exit 2; }
 while read -r id; do
-    awk -F '\t' -v id="$id" '$1 == id { print $1 "\t" $2; found = 1 } END { exit !found }' conformance/cases.tsv >>.work/tmp/wanted ||
+    awk -F '\t' -v id="$id" '$1 == id && $4 != "excluded" { print $1 "\t" $2; found = 1 } END { exit !found }' conformance/cases.tsv >>.work/tmp/wanted ||
         { echo "cases: no such case: $id" >&2; exit 2; }
 done <.work/tmp/names
 if [ -n "${RESULTS:-}" ]; then
