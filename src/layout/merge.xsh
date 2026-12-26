@@ -277,6 +277,35 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
   Ok({...unit, sections: sections, symbols: symbols, first_global: unit.first_global + shift, relocations: relocations})
 }
 
+## Where a place lies in a mergeable section: the identity of its entry and the offset inside the entry.
+export type Fragment = {key: Str, offset: Int}
+
+## Whether merge splits the section into entries.
+export pure is_mergeable(unit: object.Object, index: Int) -> Bool {
+  if !is_candidate(unit, index) { return false }
+  let starts = entry_starts(unit.sections[index]) ?? []
+  !starts.is_empty()
+}
+
+## The identity and within-entry offset of a place in a mergeable section, or null when merge leaves the section
+## whole or the place is outside it.
+export pure fragment_at(unit: object.Object, index: Int, offset: Int) -> Fragment? {
+  if !is_candidate(unit, index) { return null }
+  let section = unit.sections[index]
+  let starts = entry_starts(section) ?? []
+  if starts.is_empty() or offset < 0 or offset >= section.size { return null }
+  var low = 0
+  var high = starts.len()
+  while high - low > 1 {
+    let middle = (low + high) / 2
+    if starts[middle] <= offset { low = middle } else { high = middle }
+  }
+  let start = starts[low]
+  let stop = if low + 1 < starts.len() { starts[low + 1] } else { section.size }
+  let content = section.data.slice(start, length: stop - start)
+  Fragment(key: f"{section.flags} {section.kind} {section.entry_size} {group_name(section)}|{content.hex()}", offset: offset - start)
+}
+
 ## Merges the equal entries of mergeable sections across all objects, keeping the first of each in input order.
 ## A section is left alone when it has relocations, is not loaded, or does not split into whole entries. A non-null
 ## comment is added to the merged .comment section.
