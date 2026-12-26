@@ -202,10 +202,10 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     return Err(failure.unsupported("too many output sections"))
   }
   var trace_lines: List[Str] = []
-  if effective.trace { trace_lines += report_trace.file_lines(sources)? }
+  if effective.trace { trace_lines += report_trace.file_lines(sources, loaded.libraries)? }
   if !effective.trace_symbols.is_empty() {
     let rooted = [effective.entry] + defsym.references(effective) + effective.require_defined
-    trace_lines += report_trace.symbol_lines(objects, selected.roots, effective.trace_symbols, rooted)
+    trace_lines += report_trace.symbol_lines(objects, selected.roots, effective.trace_symbols, rooted, loaded.libraries)
   }
   if effective.output_kind == request.Relocatable {
     var relocatable_objects = objects
@@ -362,7 +362,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll or effective.oformat_binary, rules, effective.oformat_binary)? } else { [] }
   let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }
-  let dependency_lines = if effective.print_dependencies { report_dependencies.lines(resolution) } else { [] }
+  let dependency_lines = if effective.print_dependencies { report_dependencies.lines(resolution, kept_libraries) } else { [] }
   let dependency_file_lines = if effective.dependency_file != null { report_dependencies.dependency_file(effective.output, loaded.opened) } else { [] }
   if debug_path != null {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules, gdb_index_bytes)?

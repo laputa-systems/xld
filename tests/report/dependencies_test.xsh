@@ -2,6 +2,8 @@ use src.contracts.abi
 use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
+use src.elf.shared as shared
+use src.io.inputs
 use src.report.dependencies
 
 pure section(name: Str, kind: Int, flags: Int) -> object.Section {
@@ -98,4 +100,43 @@ test a_definition_without_a_section_is_named_by_its_file {
 test dependency_file_lists_files_sorted_once_after_cleaning {
   let lines = dependencies.dependency_file("out/x", ["b.o", "./a.o", "libx.a", "a.o", "dir/../b.o", "libx.a(c.o)"])
   assert lines == ["out/x: a.o b.o libx.a libx.a(c.o)", "", "a.o:", "", "b.o:", "", "libx.a:", "", "libx.a(c.o):"]
+}
+
+pure shared_symbol(name: Str, undefined: Bool) -> shared.Symbol {
+  shared.Symbol(name: name, version: "", version_index: 0, default_version: false, hidden: false, value: 0, size: 0, kind: 0, bind: abi.STB_GLOBAL, visibility: 0, undefined: undefined, align: 1, writable: false)
+}
+
+pure shared_input(path: Str, symbols: List[shared.Symbol]) -> inputs.DynamicInput {
+  inputs.DynamicInput(
+    path: path,
+    library: shared.Library(name: path, soname: null, needed: [], audit: "", machine: request.Amd64, symbols: symbols),
+    searched: false, as_needed: false, order: 0,
+  )
+}
+
+test imports_name_their_library_and_shared_references_are_reported {
+  let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
+  let a = object.Object(
+    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
+    symbols: [symbol("start", object.InSection(1)), symbol("imported", object.Undefined)],
+    first_global: 0, relocations: [[], [reloc(1, 1)]],
+  )
+  let b = object.Object(
+    name: "b.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
+    symbols: [symbol("add", object.InSection(1))], first_global: 0, relocations: [[], []],
+  )
+  let linker = object.Object(
+    name: "<linker>", machine: request.Amd64,
+    sections: [section("", abi.SHT_NULL, 0), section(".plt", abi.SHT_PROGBITS, abi.SHF_ALLOC)],
+    symbols: [symbol("imported", object.InSection(1))], first_global: 0, relocations: [[], []],
+  )
+  let resolution = plan.Resolution(
+    objects: [a, b, linker],
+    sites: {imported: plan.Site(object: 2, symbol: 0), add: plan.Site(object: 1, symbol: 0)},
+  )
+  let library = shared_input("dir/../lib.so", [shared_symbol("imported", false), shared_symbol("add", true)])
+  let lines = dependencies.lines(resolution, [library])
+  assert lines[10] == "a.o:(.text)\tlib.so\tu\timported"
+  assert lines[11] == "lib.so\tb.o:(.text)\tu\tadd"
+  assert lines.len() == 12
 }
