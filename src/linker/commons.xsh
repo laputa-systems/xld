@@ -44,10 +44,10 @@ pure storage(commons: Map[object.Symbol], name: Str, flags: Int, first: Int) -> 
   Built(sections: [section], symbols: symbols, relocations: [[]])
 }
 
-## One .bss section holding every common symbol at its largest size and alignment, and one .tls_common for
+## One .common section holding every common symbol at its largest size and alignment, and one .tls_common for
 ## thread-local commons.
 export pure part(objects: List[object.Object], sites: Map[plan.Site]) -> linker.Part {
-  let plain = storage(largest(objects, sites, false), ".bss", abi.SHF_ALLOC + abi.SHF_WRITE, 0)
+  let plain = storage(largest(objects, sites, false), ".common", abi.SHF_ALLOC + abi.SHF_WRITE, 0)
   let tls = storage(largest(objects, sites, true), ".tls_common", abi.SHF_ALLOC + abi.SHF_WRITE + abi.SHF_TLS, plain.sections.len())
   linker.Part(
     sections: plain.sections + tls.sections,
