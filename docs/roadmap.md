@@ -54,23 +54,25 @@ The campaign is running. main holds the judge, the lab for both processors, a li
 
 ### Where it stands
 
-50 of 93 units are accepted, 32 are landed, 5 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively; the x86_64 column is the threadripper refresh at `835dbe1` (`1bfd928`, +17, no loss) and the aarch64 column the ratchet at `835dbe1` (+2):
+54 of 93 units are accepted, 29 are landed, 4 are pending and 6 are blocked on the owner. `make status` prints this and the recorded passes. Both columns ran natively; the x86_64 column is the threadripper refresh at `0229a7e` (`59deb7e`, +1, no loss) and the aarch64 column the ratchet at `0229a7e`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
 | Own ladder | 36 of 36 | 36 of 36 |
 | Donor, static | 45 of 46 | 53 of 54 |
-| Donor, dynamic | 394 of 395 | 431 of 433 |
+| Donor, dynamic | 394 of 395 | 432 of 433 |
 
-Five native rows remain unrecorded in the whole matrix: `donor/arch-x86_64-relax` on x86_64 (APX r16-r31 GOTPCRELX relaxations, owned by the pending `pack-amd64-apx-relax` follow-up) and the four `pack-non-utf8` rows (`donor/non-utf8-paths` aarch64+x86_64 static, `donor/symbol-name-bytes` aarch64+x86_64 dynamic), blocked on an XSH API for non-UTF-8 argv. All other donor and ladder cases pass natively on both processors.
+Four native rows remain unrecorded in the whole matrix, all owned by `pack-non-utf8` and blocked on an XSH API for non-UTF-8 argv: `donor/non-utf8-paths` (aarch64 and x86_64, static) and `donor/symbol-name-bytes` (aarch64 and x86_64, dynamic). Every other donor and ladder case passes natively on both processors; all landed packs are accepted. The 29 landed units are the components (`inputs`, `got`, `gc`, `dynamic-pie`, `shared-library`, `pack-static`, etc.) that the gates build on.
 
-Since the first dynamic slice, roughly forty units landed and most are accepted: the scripts/version/export/needed/relocatable/relr/TLS/diagnostics/map/emit-relocs/hardening/files/gc/icf/strip/gdb-index/debug-sections/weak/archives/dynamic/thunks/section-placement/copyrel-plt families, plus amd64 follow-ups (`pack-amd64-pie-copyrel`, `pack-amd64-misc`, `pack-amd64-exception`, `pack-amd64-dynamic-reloc`, `pack-amd64-tls-large`, `pack-amd64-dynamic-layout`) that fixed x86_64-only rows in already-landed packs. `pack-amd64-dynamic-reloc` and `pack-amd64-dynamic-layout` stay landed (not accepted) until `pack-amd64-apx-relax` lands and gives pack-dynamic its last x86_64 row. `static-gate` and `dynamic-gate` are not accepted: each misses the `pack-non-utf8` rows, the only remaining functional gap in the native matrix. The per-unit narrative for the earlier slices (TLS relaxation, RELR/APS2 packing, copy relocations, GOT relaxation, version scripts and symbol versions, RELRO/COMDAT/notes) is unchanged.
+Since the first dynamic slice, roughly forty pack and follow-up units landed: scripts/version/export/needed/relocatable/relr/TLS/diagnostics/map/emit-relocs/hardening/files/gc/icf/strip/gdb-index/debug-sections/weak/archives/dynamic/thunks/section-placement/copyrel-plt families, plus amd64 follow-ups (`pack-amd64-pie-copyrel`, `pack-amd64-misc`, `pack-amd64-exception`, `pack-amd64-dynamic-reloc`, `pack-amd64-tls-large`, `pack-amd64-dynamic-layout`, `pack-amd64-apx-relax`) that closed x86_64-only rows in already-landed packs (`donor/arch-x86_64-relax`'s APX r16-r31 GOTPCRELX relaxation was the last one).
+
+`static-gate` and `dynamic-gate` are pending, missing only the `pack-non-utf8` rows: each gate's remaining functional gap is the same four rows. `performance` is pending phase-timing instrumentation.
 
 An early fleet-scale static-link feasibility fixture (`dev/runtime-fixture`, `docs/runtime-fixture.md`) links an independently compiled XSH runtime object closure (1,309 objects, 36.7 MB on aarch64; 1,218 objects, 35.1 MB on x86_64 via `TARGET=x86_64`, landed at `9695f6c`) and compares `xld` with mold. Both produce correct, runnable binaries with equivalent semantics; on threadripper x86_64 (landed fixture, three rounds) xld takes 427-431 MB peak RSS and 56-63 s user time against mold 42-45 MB and 172-258 ms wall, output 24,304 B smaller than mold's. Phase timings are still not instrumented; the lab substrate-performance lane (LAB-9/LAB-10, `joshuarli/lab`) measured 68.2 GB allocated for the 36.7 MB aarch64 input, attributed 73% of execution bytes to `is_dead`/`got_relaxation`/`section_address`, and prototyped a shared-list evaluation change that cuts allocation bytes 76% and CPU 27% (xsh#1669, upstream review).
 
 ### Resume here
 
-Land `pack-amd64-apx-relax` (in flight) to complete pack-dynamic's x86_64 rows and let `pack-amd64-dynamic-reloc` and `pack-amd64-dynamic-layout` be accepted. Then the matrix is complete except `pack-non-utf8`, which needs an XSH byte-argv surface (owner decision) before `static-gate` and `dynamic-gate` can be accepted. `performance` remains pending on phase-timing instrumentation (`XLD_TIMING` or `link.profile`) and the lab's substrate proposals.
+The conformance campaign is at the owner-blocked boundary: the matrix is complete except `pack-non-utf8`, which needs an XSH byte-argv surface (owner decision) before `static-gate` and `dynamic-gate` can be accepted. The `performance` unit awaits an env-gated phase-timing hook (`XLD_TIMING` or `link.profile`) and the lab's substrate proposals; the fixture x86_64 parameterization is landed.
 
 ### Known gaps to carry into later units
 
