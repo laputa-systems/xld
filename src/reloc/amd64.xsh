@@ -57,6 +57,39 @@ export pure call_through_plt(kind: Int) -> Bool {
   kind == R_X86_64_PLT32 or kind == R_X86_64_PLTOFF64
 }
 
+## The ABI name of a relocation kind.
+export pure name(kind: Int) -> Str {
+  if kind == R_X86_64_NONE { return "R_X86_64_NONE" }
+  if kind == R_X86_64_64 { return "R_X86_64_64" }
+  if kind == R_X86_64_PC32 { return "R_X86_64_PC32" }
+  if kind == R_X86_64_PLT32 { return "R_X86_64_PLT32" }
+  if kind == R_X86_64_GOTPCREL { return "R_X86_64_GOTPCREL" }
+  if kind == R_X86_64_32 { return "R_X86_64_32" }
+  if kind == R_X86_64_32S { return "R_X86_64_32S" }
+  if kind == R_X86_64_16 { return "R_X86_64_16" }
+  if kind == R_X86_64_PC16 { return "R_X86_64_PC16" }
+  if kind == R_X86_64_8 { return "R_X86_64_8" }
+  if kind == R_X86_64_PC8 { return "R_X86_64_PC8" }
+  if kind == R_X86_64_PC64 { return "R_X86_64_PC64" }
+  if kind == R_X86_64_GOTOFF64 { return "R_X86_64_GOTOFF64" }
+  if kind == R_X86_64_GOTPC32 { return "R_X86_64_GOTPC32" }
+  if kind == R_X86_64_GOTPCREL64 { return "R_X86_64_GOTPCREL64" }
+  if kind == R_X86_64_GOTPC64 { return "R_X86_64_GOTPC64" }
+  if kind == R_X86_64_GOTPCRELX { return "R_X86_64_GOTPCRELX" }
+  if kind == R_X86_64_REX_GOTPCRELX { return "R_X86_64_REX_GOTPCRELX" }
+  if kind == R_X86_64_GOTPC32_TLSDESC { return "R_X86_64_GOTPC32_TLSDESC" }
+  if kind == R_X86_64_TLSDESC_CALL { return "R_X86_64_TLSDESC_CALL" }
+  if kind == R_X86_64_TLSDESC { return "R_X86_64_TLSDESC" }
+  if kind == R_X86_64_DTPOFF64 { return "R_X86_64_DTPOFF64" }
+  if kind == R_X86_64_TPOFF64 { return "R_X86_64_TPOFF64" }
+  if kind == R_X86_64_DTPOFF32 { return "R_X86_64_DTPOFF32" }
+  if kind == R_X86_64_TLSLD { return "R_X86_64_TLSLD" }
+  if kind == R_X86_64_DTPMOD64 { return "R_X86_64_DTPMOD64" }
+  if kind == R_X86_64_GOTTPOFF { return "R_X86_64_GOTTPOFF" }
+  if kind == R_X86_64_TPOFF32 { return "R_X86_64_TPOFF32" }
+  f"unknown (0x{kind})"
+}
+
 ## What S means for a relocation. PLT32 is a direct call: the symbol is defined in a static output.
 export pure reference(kind: Int) -> relocation.Reference {
   if kind in SLOT_RELATIVE { return relocation.Slot }
