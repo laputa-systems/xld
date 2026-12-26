@@ -196,6 +196,21 @@ test an_imported_or_non_load_initial_exec_keeps_its_slot {
   assert kept.relocations[1][0].kind == AMD64_GOTTPOFF
 }
 
+test a_large_model_general_dynamic_sequence_becomes_initial_exec_in_22_bytes {
+  let foo = tls_symbol("foo", abi.STB_GLOBAL, object.Undefined)
+  let call = object.Symbol(name: "__tls_get_addr", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)
+  let code = raw([72, 141, 61, 0, 0, 0, 0, 72, 184, 0, 0, 0, 0, 0, 0, 0, 0, 72, 1, 216, 255, 208])
+  let unit = amd64_unit([null_symbol(), foo, call], 1, code, [reloc(3, AMD64_TLSGD, 1, -4), reloc(9, AMD64_PLTOFF64, 2, 0)])
+  var imports: Map[Bool] = {}
+  imports["foo"] = true
+  let output = relaxed(unit, {}, imports, request.Pie)
+  assert output.sections[1].data.hex() == "64488b04250000000048030500000000660f1f440000"
+  assert output.relocations[1][0].kind == 0
+  assert output.relocations[1][1].kind == AMD64_GOTTPOFF
+  assert output.relocations[1][1].offset == 12
+  assert output.relocations[1][1].addend == -4
+}
+
 test a_large_model_general_dynamic_sequence_becomes_local_exec_in_22_bytes {
   let foo = tls_symbol("foo", abi.STB_GLOBAL, object.InSection(2))
   let call = object.Symbol(name: "__tls_get_addr", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 0, visibility: 0, place: object.Undefined)

@@ -170,8 +170,8 @@ export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: r
   linker.Part(sections: [section], symbols: symbols, relocations: [fills])
 }
 
-## The address of the table. The linker's object is the last of the resolution's objects.
-export pure base(resolution: plan.Resolution, layout: plan.Layout) -> Result[Int, failure.LinkError] {
+# The address of the table's slots. The linker's object is the last of the resolution's objects.
+pure table(resolution: plan.Resolution, layout: plan.Layout) -> Result[Int, failure.LinkError] {
   let owner = resolution.objects.len() - 1
   let unit = resolution.objects[owner]
   for index, section in unit.sections {
@@ -183,9 +183,26 @@ export pure base(resolution: plan.Resolution, layout: plan.Layout) -> Result[Int
   Err(failure.unsupported("relocation against the global offset table, which the output does not have"))
 }
 
+## The address the table's offset base has: `_GLOBAL_OFFSET_TABLE_`, which on a dynamic x86-64 output is the start of
+## `.got.plt` and otherwise the start of `.got`.
+export pure base(resolution: plan.Resolution, layout: plan.Layout) -> Result[Int, failure.LinkError] {
+  let owner = resolution.objects.len() - 1
+  let unit = resolution.objects[owner]
+  let dynamic = resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.Exec
+  if unit.machine == request.Amd64 and dynamic {
+    for index, section in unit.sections {
+      if unit.name != "<linker>" or section.name != ".got.plt" { continue }
+      let address = layout.addresses[owner][index]
+      if address == null { return Err(failure.unsupported("global offset table that is not loaded")) }
+      return Ok(address)
+    }
+  }
+  table(resolution, layout)
+}
+
 pure address_of(resolution: plan.Resolution, layout: plan.Layout, unit: object.Object, name: Str, symbol_name: Str) -> Result[Int, failure.LinkError] {
   match resolution.slots.get(name) {
-    Ok(slot) => Ok(base(resolution, layout)? + slot * SLOT_SIZE)
+    Ok(slot) => Ok(table(resolution, layout)? + slot * SLOT_SIZE)
     Err(_) => Err(failure.unsupported(f"{unit.name}: global offset table slot for {symbol_name}, which has none"))
   }
 }
