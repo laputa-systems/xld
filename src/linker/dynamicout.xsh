@@ -382,7 +382,7 @@ export pure cie_imports(sections: List[object.Section], symbols: List[object.Sym
     guard let source = library_symbol(name, libraries) else { continue }
     if !function_kind(source.symbol.kind) { continue }
     let resolved = versioning.resolve_import(name, libraries, objects)
-    if resolved.id.starts_with("u:") { continue }
+    if resolved.library == null { continue }
     let key = import_key(resolved)
     if kind == request.Exec {
       if key not in keys { keys += [key] }
@@ -413,7 +413,7 @@ pure plan_imports(objects: List[object.Object], sites: Map[plan.Site], extra: Ma
         if name in sites or name in extra or name not in import_set or name in seen_alias { continue }
         seen_alias[name] = true
         let target = versioning.resolve_import(name, libraries, objects)
-        if target.id.starts_with("u:") { continue }
+        if target.library == null { continue }
         let key = import_key(target)
         if key != name {
           aliases += [name]

@@ -266,11 +266,13 @@ test object_symbols_in_string_literals_with_pc_relative_addends_fold {
   let second = literal_unit("b.o", body, b"foo\0", 0, -4)
   let folded = icf.fold([first, second], asked(request.IcfAll))?
   assert folded.groups.len() == 1
-  assert folded.groups[0].leader == "a.o:(.text.f)"
-  assert folded.groups[0].members == ["b.o:(.text.f)"]
+  assert folded.groups[0].saved == 8
+  assert kinds(folded, 0) == [0, 1, 1]
+  assert kinds(folded, 1) == [0, 0, 1]
   let other = literal_unit("c.o", body, b"bar\0", 0, -4)
   let mixed = icf.fold([first, other], asked(request.IcfAll))?
   assert mixed.groups.is_empty()
+  assert kinds(mixed, 1) == [0, 1, 1]
 }
 
 test group_display_normalizes_object_paths {
