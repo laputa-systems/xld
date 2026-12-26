@@ -28,9 +28,20 @@ pure uuid_of(random: Bytes) -> Result[Bytes, failure.LinkError] {
   }
 }
 
-pure place(image: Bytes, offset: Int, id: Bytes) -> Result[Bytes, failure.LinkError] {
+## Replaces the bytes at offset in image with id.
+export pure place(image: Bytes, offset: Int, id: Bytes) -> Result[Bytes, failure.LinkError] {
   if offset < 0 or offset + id.len() > image.len() { return Err(failure.LinkError.Limit(limit: "build_id", message: "the build ID note is outside the output")) }
   Ok(bytes.concat([image[..offset], id, image[offset + id.len()..]]))
+}
+
+## The identifier a note holds: the fixed bytes, the digest of image with its note zeroed, or the UUID from random.
+export pure note_bytes(id: request.BuildId, image: Bytes, random: Bytes) -> Result[Bytes, failure.LinkError] {
+  match id {
+    request.NoId => Ok(b"")
+    request.Hex(fixed) => Ok(fixed)
+    request.Uuid => uuid_of(random)
+    else => of_image(id, image)
+  }
 }
 
 ## Writes the identifier into the note of a finished image. The image holds zeros there, so the digest does not depend on its own result.

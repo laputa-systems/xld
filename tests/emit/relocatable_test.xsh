@@ -3,7 +3,9 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.request
 use src.elf.object as reader
+use src.emit.digest
 use src.emit.relocatable
+use src.linker.packagemeta
 
 const EXEC_ALLOC = 6
 const R_PC32 = 2
@@ -176,6 +178,41 @@ test a_relocation_against_a_dropped_group_is_refused_by_name {
 
 test two_strong_definitions_are_refused {
   assert outcome([first(), first()]) == Duplicate
+}
+
+test build_id_and_package_notes_lead_the_output {
+  let metadata = bytes.from_text("{\"foo\":\"bar\"}")
+  let written = relocatable.combine([first()], request.Amd64, request.Limits(), build_id: request.Hex(b"\xde\xad\xbe\xef"), package_metadata: metadata)?
+  let out = reader.parse("out.o", written, request.Limits())?
+  assert out.sections[1].name == ".note.gnu.build-id"
+  assert out.sections[1].kind == abi.SHT_NOTE
+  assert out.sections[1].data == bytes.concat([b"\x04\0\0\0\x04\0\0\0\x03\0\0\0GNU\0", b"\xde\xad\xbe\xef"])
+  assert out.sections[2].name == ".note.package"
+  assert out.sections[2].data == packagemeta.part(metadata).sections[0].data
+  assert out.sections[3].name == ".text"
+  # Both notes have section symbols, and the symbols after them carry the shifted indices.
+  assert out.symbols[1].kind == abi.STT_SECTION
+  assert out.symbols[1].place == object.InSection(1)
+  assert out.symbols[2].place == object.InSection(2)
+  assert out.symbols[3].place == object.InSection(3)
+  assert named(out, "entry").place == object.InSection(3)
+}
+
+test a_hashed_build_id_is_the_digest_of_the_zeroed_output {
+  let zeroed = relocatable.combine([first()], request.Amd64, request.Limits(), build_id: request.Hex(bytes.zero(20)?))?
+  let hashed = relocatable.combine([first()], request.Amd64, request.Limits(), build_id: request.Sha1)?
+  let before = reader.parse("zero.o", zeroed, request.Limits())?
+  assert before.sections[1].data[16..36] == bytes.zero(20)?
+  let out = reader.parse("hashed.o", hashed, request.Limits())?
+  assert out.sections[1].data[16..36].hex() == zeroed.sha1().hex()
+}
+
+test a_uuid_comes_from_the_random_bytes {
+  let random = bytes.from_ints([n + 160 for n in range(16)])?
+  let zeroed = relocatable.combine([first()], request.Amd64, request.Limits(), build_id: request.Hex(bytes.zero(20)?))?
+  let written = relocatable.combine([first()], request.Amd64, request.Limits(), build_id: request.Uuid, random: random)?
+  let out = reader.parse("out.o", written, request.Limits())?
+  assert out.sections[1].data[16..32] == digest.note_bytes(request.Uuid, zeroed, random)?
 }
 
 # GCC puts the group signature in a local NOTYPE symbol whose section is the group section itself.

@@ -119,6 +119,7 @@ pure known_section_type(kind: Int, flags: Int, machine: request.Machine) -> Bool
   if kind >= SHT_LOUSER and kind <= SHT_HIUSER and flags.word_and(abi.SHF_ALLOC) == 0 { return true }
   if kind >= SHT_LOOS and kind <= SHT_HIOS and flags.word_and(SHF_OS_NONCONFORMING) == 0 { return true }
   if machine is request.Amd64 and kind == SHT_X86_64_UNWIND { return true }
+  if machine is request.Arm64 and kind == abi.SHT_AARCH64_ATTRIBUTES { return true }
   false
 }
 

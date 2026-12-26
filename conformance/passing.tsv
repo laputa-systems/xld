@@ -5,12 +5,16 @@ donor/absolute-symbols	aarch64	native
 donor/absolute-symbols	x86_64	native
 donor/allow-multiple-definition	aarch64	native
 donor/allow-multiple-definition	x86_64	native
+donor/arch-aarch64-emit-relocs-relax	aarch64	native
 donor/arch-aarch64-emit-relocs-tlsdesc-relax	aarch64	native
 donor/arch-aarch64-mcmodel-tiny	aarch64	native
 donor/arch-aarch64-note-property	aarch64	native
 donor/arch-aarch64-range-extension-thunk-disassembly	aarch64	native
 donor/arch-aarch64-tls-le-error	aarch64	native
 donor/arch-aarch64-tlsle-ldst	aarch64	native
+donor/arch-aarch64-z-force-bti	aarch64	native
+donor/arch-aarch64-z-gcs	aarch64	native
+donor/arch-aarch64-z-pac-plt	aarch64	native
 donor/arch-x86_64-comdat-signatures	x86_64	native
 donor/arch-x86_64-eh-frame-reloc-order	x86_64	native
 donor/arch-x86_64-empty-arg	x86_64	native
@@ -46,10 +50,16 @@ donor/bsymbolic-functions	aarch64	native
 donor/bsymbolic-functions	x86_64	native
 donor/bsymbolic-non-weak	aarch64	native
 donor/bsymbolic-non-weak-functions	aarch64	native
+donor/build-id	aarch64	native
 donor/canonical-plt	aarch64	native
 donor/canonical-plt	x86_64	native
+donor/chroot-output	aarch64	native
+donor/chroot-retain-symbols	aarch64	native
+donor/chroot-script	aarch64	native
+donor/chroot-thin-archive	aarch64	native
 donor/cmdline	aarch64	native
 donor/cmdline	x86_64	native
+donor/color-diagnostics	aarch64	native
 donor/comment	aarch64	native
 donor/comment	x86_64	native
 donor/common-archive	aarch64	native
@@ -67,8 +77,12 @@ donor/copyrel	aarch64	native
 donor/copyrel	x86_64	native
 donor/copyrel-alignment	aarch64	native
 donor/copyrel-alignment	x86_64	native
+donor/copyrel-norelro	aarch64	native
 donor/copyrel-protected	aarch64	native
 donor/copyrel-protected	x86_64	native
+donor/copyrel-relro	aarch64	native
+donor/copyrel-relro2	aarch64	native
+donor/crel	aarch64	native
 donor/default-symver	aarch64	native
 donor/default-symver	x86_64	native
 donor/default-symver-version-script	aarch64	native
@@ -91,6 +105,7 @@ donor/dependency-file	aarch64	native
 donor/dependency-file	x86_64	native
 donor/dependency-file-response-file	aarch64	native
 donor/dependency-file-response-file	x86_64	native
+donor/directory-dynamic-list	aarch64	native
 donor/disable-new-dtags	aarch64	native
 donor/disable-new-dtags	x86_64	native
 donor/discard	aarch64	native
@@ -205,6 +220,7 @@ donor/hello-dynamic	aarch64	native
 donor/hello-dynamic	x86_64	native
 donor/hello-static	aarch64	native
 donor/hello-static	x86_64	native
+donor/help	aarch64	native
 donor/icf	aarch64	native
 donor/icf	x86_64	native
 donor/icf-addrsig-mixed	aarch64	native
@@ -230,6 +246,7 @@ donor/initfirst	aarch64	native
 donor/interpose	aarch64	native
 donor/invalid-version-script	aarch64	native
 donor/invalid-version-script	x86_64	native
+donor/io-error	aarch64	native
 donor/issue646	aarch64	native
 donor/large-alignment	aarch64	native
 donor/large-alignment-dso	aarch64	native
@@ -266,6 +283,7 @@ donor/linker-script4	aarch64	native
 donor/linker-script4	x86_64	native
 donor/long-symbol-name	aarch64	native
 donor/long-symbol-name	x86_64	native
+donor/main-in-dso	aarch64	native
 donor/many-input-sections	aarch64	native
 donor/many-input-sections	x86_64	native
 donor/many-output-sections	aarch64	native
@@ -305,9 +323,11 @@ donor/oformat-binary	aarch64	native
 donor/oformat-binary	x86_64	native
 donor/omagic	aarch64	native
 donor/omagic	x86_64	native
+donor/openbsd-randomdata	aarch64	native
 donor/option-without-argument	aarch64	native
 donor/pack-dyn-relocs-android	aarch64	native
 donor/pack-dyn-relocs-android	x86_64	native
+donor/package-metadata	aarch64	native
 donor/physical-image-base	aarch64	native
 donor/physical-image-base	x86_64	native
 donor/pie	aarch64	native
@@ -348,6 +368,7 @@ donor/relax-got-load	x86_64	native
 donor/relocatable-archive	aarch64	native
 donor/relocatable-archive	x86_64	native
 donor/relocatable-common	aarch64	native
+donor/relocatable-crel	aarch64	native
 donor/relocatable-debug-info	aarch64	native
 donor/relocatable-debug-info	x86_64	native
 donor/relocatable-discard	aarch64	native
@@ -368,7 +389,11 @@ donor/relocatable-wrap-symver	aarch64	native
 donor/relocatable-wrap-symver	x86_64	native
 donor/relplt-info-link	aarch64	native
 donor/relplt-info-link	x86_64	native
+donor/relro	aarch64	native
 donor/relro-alignment	aarch64	native
+donor/repro	aarch64	native
+donor/repro-chdir	aarch64	native
+donor/repro-symlink-input	aarch64	native
 donor/require-defined	aarch64	native
 donor/require-defined	x86_64	native
 donor/response-file-nul	aarch64	native
@@ -426,6 +451,7 @@ donor/static-archive	x86_64	native
 donor/static-dso	aarch64	native
 donor/static-pie	aarch64	native
 donor/static-pie	x86_64	native
+donor/stdout	aarch64	native
 donor/strip	aarch64	native
 donor/strip	x86_64	native
 donor/strip-debug	aarch64	native
@@ -447,6 +473,7 @@ donor/symbol-version3	x86_64	native
 donor/symbol-version4	aarch64	native
 donor/symbol-version4	x86_64	native
 donor/symtab	aarch64	native
+donor/symtab-dso	aarch64	native
 donor/symtab-section-symbols	aarch64	native
 donor/symtab-section-symbols	x86_64	native
 donor/symver-dup	aarch64	native
@@ -505,6 +532,7 @@ donor/tlsdesc-static	aarch64	native
 donor/tlsdesc-static	x86_64	native
 donor/trace	aarch64	native
 donor/trace	x86_64	native
+donor/trace-symbol	aarch64	native
 donor/ttext-segment	aarch64	native
 donor/ttext-segment	x86_64	native
 donor/undefined	aarch64	native
@@ -523,6 +551,7 @@ donor/unresolved-symbols2	aarch64	native
 donor/unresolved-symbols2	x86_64	native
 donor/use-android-relr-tags	aarch64	native
 donor/use-android-relr-tags	x86_64	native
+donor/version	aarch64	native
 donor/version-script	aarch64	native
 donor/version-script	x86_64	native
 donor/version-script-backslash	aarch64	native
@@ -621,6 +650,7 @@ donor/whole-archive	aarch64	native
 donor/whole-archive	x86_64	native
 donor/wrap	aarch64	native
 donor/wrap	x86_64	native
+donor/z-cet-report	aarch64	native
 donor/z-global	aarch64	native
 donor/z-max-page-size	aarch64	native
 donor/z-max-page-size	x86_64	native
