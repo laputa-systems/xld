@@ -209,7 +209,7 @@ pure amd64_local_dynamic(data: Bytes, entries: List[object.Relocation], index: I
 }
 
 pure arm64_word(data: Bytes, entry: object.Relocation) -> Int {
-  bytes.unpack_le(data.slice(entry.offset, length: 4), width: 4) ?? 0
+  bytes.read_le(data, 4, entry.offset) ?? 0
 }
 
 pure arm64_instruction(word: Int) -> Bytes {
@@ -240,7 +240,7 @@ pure arm64_descriptor(data: Bytes, entry: object.Relocation, symbol: Int, frame:
 
 pure arm64_word_at(data: Bytes, offset: Int) -> Int {
   if offset < 0 or offset + 4 > data.len() { return -1 }
-  bytes.unpack_le(data.slice(offset, length: 4), width: 4) ?? -1
+  bytes.read_le(data, 4, offset) ?? -1
 }
 
 # adrp x0, foo; add x0, x0, :tlsgd_lo12:foo; bl __tls_get_addr become: mrs x0, tpidr_el0; add x0, x0, #hi12, lsl 12;

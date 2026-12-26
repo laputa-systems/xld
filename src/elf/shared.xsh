@@ -321,7 +321,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
   var symbols: List[Symbol] = []
   for index in range(first, total) {
     let at = index * SYMBOL_SIZE
-    let shndx = bytes.unpack_le(symbol_data, width: 2, offset: at + 6) ?? SHN_UNDEF
+    let shndx = bytes.read_le(symbol_data, 2, at + 6) ?? SHN_UNDEF
     let undefined = shndx == SHN_UNDEF
     var align = 1
     var writable = false
@@ -333,10 +333,10 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
       writable = home.flags.word_and(SHF_WRITE) != 0
       readonly = in_readonly(phdrs, fields.u64(name, symbol_data, at + 8)?)
     }
-    let raw = if versym.is_empty() { VER_NDX_GLOBAL } else { bytes.unpack_le(versym, width: 2, offset: index * 2) ?? VER_NDX_GLOBAL }
+    let raw = if versym.is_empty() { VER_NDX_GLOBAL } else { bytes.read_le(versym, 2, index * 2) ?? VER_NDX_GLOBAL }
     if is_compatibility_alias(raw, undefined) { continue }
     let number = raw.word_and(VERSYM_INDEX)
-    let symbol_name = text_at(name, symbol_strings, bytes.unpack_le(symbol_data, width: 4, offset: at) ?? -1)?
+    let symbol_name = text_at(name, symbol_strings, bytes.read_le(symbol_data, 4, at) ?? -1)?
     if number == VER_NDX_LOCAL and !undefined { return Err(failure.malformed(name, f"invalid version index 0 for defined symbol {symbol_name}")) }
     var version = ""
     if number > VER_NDX_GLOBAL {
@@ -351,8 +351,8 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[Libr
       version_index: if number > VER_NDX_GLOBAL { number } else { 0 },
       default_version: version != "" and !hidden and !undefined,
       hidden: hidden,
-      value: bytes.unpack_le(symbol_data, width: 8, offset: at + 8) ?? 0,
-      size: bytes.unpack_le(symbol_data, width: 8, offset: at + 16) ?? 0,
+      value: bytes.read_le(symbol_data, 8, at + 8) ?? 0,
+      size: bytes.read_le(symbol_data, 8, at + 16) ?? 0,
       kind: info % 16,
       bind: info / 16,
       visibility: (symbol_data.byte_at(at + 5) ?? 0) % 4,

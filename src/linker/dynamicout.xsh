@@ -1195,7 +1195,7 @@ pure plan_relr(places: List[PlacedRelative], chunks_len: Int) -> Result[RelrPlan
     if !encoded.unpacked.is_empty() { return Err(failure.malformed("<linker>", "a relative relocation that RELR cannot encode")) }
     var words: List[Int] = []
     let count = encoded.data.len() / WORD_SIZE
-    for index in range(count) { words += [bytes.unpack_le(encoded.data, width: 8, offset: index * WORD_SIZE) ?? 0] }
+    for index in range(count) { words += [bytes.read_le(encoded.data, 8, index * WORD_SIZE) ?? 0] }
     groups += [RelrGroup(chunk: chunk_index, words: words)]
     for item in ordered { removed[f"{item.index}"] = true }
   }

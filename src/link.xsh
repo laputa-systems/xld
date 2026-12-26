@@ -440,7 +440,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   var settings = placement.settings_of(effective)
   if settings.shuffle is request.ShuffledRandomly {
     let drawn = entropy.secure(8)?
-    let seed = bytes.unpack_le(drawn, width: 8, offset: 0) ?? 0
+    let seed = bytes.read_le(drawn, 8, 0) ?? 0
     settings = {...settings, shuffle: request.ShuffledSeed(seed)}
   }
   let policy = segs.policy(machine, shaping)?

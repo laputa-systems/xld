@@ -10,7 +10,7 @@ proc staged_path(target: Str) -> Result[Str, failure.LinkError] {
   let parent = host_paths.parent(target)
   let dir = if parent.is_empty() { "." } else { parent }
   let drawn = entropy.secure(4)?
-  let number = (bytes.unpack_le(drawn, width: 4, offset: 0) ?? 0).word_and(2147483647)
+  let number = (bytes.read_le(drawn, 4, 0) ?? 0).word_and(2147483647)
   let leaf = host_paths.leaf(target)
   Ok(f"{dir}/.{leaf}.{number}")
 }

@@ -20,26 +20,27 @@ const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2
 # The count bits from position, least significant first, read a word at a time. Bits past the end read as zero;
 # the caller checks the end.
 pure take(data: Bytes, position: Int, count: Int) -> Int {
-  if count == 0 { return 0 }
   let byte = position / 8
   let shift = position % 8
   let need = shift + count
   let width = if need <= 8 { 1 } else if need <= 16 { 2 } else if need <= 32 { 4 } else { 8 }
   let mask = 1.word_shl(count) - 1
   if byte >= 0 and byte + width <= data.len() {
-    let word = bytes.unpack_le(data, width: width, offset: byte) ?? 0
-    return word.word_shr(shift).word_and(mask)
+    (bytes.read_le(data, width, byte) ?? 0).word_shr(shift).word_and(mask)
+  } else {
+    var value = 0
+    for index in range(width) {
+      let at = byte + index
+      let part = if at >= 0 and at < data.len() { data.byte_at(at) ?? 0 } else { 0 }
+      value += part.word_shl(index * 8)
+    }
+    value.word_shr(shift).word_and(mask)
   }
-  var value = 0
-  for index in range(width) {
-    let at = byte + index
-    let part = if at >= 0 and at < data.len() { data.byte_at(at) ?? 0 } else { 0 }
-    value += part.word_shl(index * 8)
-  }
-  value.word_shr(shift).word_and(mask)
 }
 
 # Builds the decoding table for code lengths, or null when the lengths over-subscribe the code space.
+# symbol lists the nonzero-length symbols in canonical order (9 bits: a per-length comprehension, since a
+# random-access write to a List copies it).
 pure build(lengths: List[Int]) -> Table? {
   var count = [0 for _ in range(MAX_BITS + 1)]
   for length in lengths { count[length] += 1 }
@@ -48,13 +49,10 @@ pure build(lengths: List[Int]) -> Table? {
     left = left * 2 - count[length]
     if left < 0 { return null }
   }
-  var offsets = [0 for _ in range(MAX_BITS + 2)]
-  for length in range(1, MAX_BITS + 1) { offsets[length + 1] = offsets[length] + count[length] }
-  var symbol = [0 for _ in range(lengths.len())]
-  for index, length in lengths {
-    if length != 0 {
-      symbol[offsets[length]] = index
-      offsets[length] += 1
+  var symbol: List[Int] = []
+  for target in range(1, MAX_BITS + 1) {
+    if count[target] > 0 {
+      symbol += [index for index in range(lengths.len()) if lengths[index] == target]
     }
   }
   Table(count: count, symbol: symbol)
@@ -63,17 +61,27 @@ pure build(lengths: List[Int]) -> Table? {
 # Reads one symbol from at most 15 bits, or null when no code matches.
 pure decode(data: Bytes, position: Int, table: Table) -> Decoded? {
   let peek = take(data, position, MAX_BITS)
+  let counts = table.count
+  let symbols = table.symbol
   var code = 0
   var first = 0
   var index = 0
-  for length in range(1, MAX_BITS + 1) {
-    code = code * 2 + peek.word_shr(length - 1).word_and(1)
-    let count = table.count[length]
-    if code - count < first { return Decoded(value: table.symbol[index + (code - first)], position: position + length) }
-    index += count
-    first = (first + count) * 2
+  var found = -1
+  var length = 0
+  for step in range(1, MAX_BITS + 1) {
+    if found < 0 {
+      code = code * 2 + peek.word_shr(step - 1).word_and(1)
+      let count = counts[step]
+      if code - count < first {
+        found = symbols[index + (code - first)]
+        length = step
+      } else {
+        index += count
+        first = (first + count) * 2
+      }
+    }
   }
-  null
+  if found < 0 { null } else { Decoded(value: found, position: position + length) }
 }
 
 pure fixed_literals() -> List[Int] {

@@ -30,7 +30,7 @@ type Laid = {offsets: List[Int], sections: List[object.Section]}
 
 type Entries = {
   groups: List[Group],
-  splits: Map[Split],
+  splits: List[Map[Int, Split]],
   data: List[Bytes],
   group_of: List[Int],
   align: List[Int],
@@ -44,7 +44,7 @@ type Entries = {
 pure pc_bias(machine: request.Machine, kind: Int) -> Int {
   match machine {
     request.Amd64 => {
-      if kind in [2, 4, 9, 41, 42] { return 4 }
+      if kind == 2 or kind == 4 or kind == 9 or kind == 41 or kind == 42 { return 4 }
       if kind == 13 { return 2 }
       if kind == 15 { return 1 }
       if kind == 24 { return 8 }
@@ -118,7 +118,8 @@ pure collect(objects: List[object.Object], comment: Str?) -> Entries {
   let dwarf32 = debug_sort.classes(objects)
   var groups: List[Group] = []
   var group_ids: Map[Int] = {}
-  var splits: Map[Split] = {}
+  var splits: List[Map[Int, Split]] = []
+  for unit in objects { splits += [{}] }
   var entry_ids: Map[Int] = {}
   var data: List[Bytes] = []
   var group_of: List[Int] = []
@@ -158,7 +159,7 @@ pure collect(objects: List[object.Object], comment: Str?) -> Entries {
         }
         entries += [entry]
       }
-      splits[f"{object_index} {index}"] = Split(group: group, starts: starts, entries: entries)
+      splits[object_index][index] = Split(group: group, starts: starts, entries: entries)
     }
   }
   if comment != null {
@@ -393,23 +394,24 @@ pure refusal(unit: object.Object, what: Str) -> failure.LinkError {
 # Rewrites one object. A symbol in a merged section moves to its entry. A relocation against a section symbol picks
 # its entry by symbol value, addend and PC bias, then refers to a new section symbol of the merged section.
 pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries, offsets: List[Int]) -> Result[object.Object, failure.LinkError] {
+  let object_splits = found.splits[object_index]
   var merged: List[Int] = []
   var order: List[Int] = []
-  var fresh: Map[Int] = {}
+  var fresh: Map[Int, Int] = {}
   for index in range(unit.sections.len()) {
-    if let Ok(split) = found.splits.get(f"{object_index} {index}") {
+    if let Ok(split) = object_splits.get(index) {
       merged += [index]
       if split.group not in order { order += [split.group] }
     }
   }
   if merged.is_empty() { return Ok(unit) }
-  for position, group in order { fresh[f"{group}"] = unit.first_global + position }
+  for position, group in order { fresh[group] = unit.first_global + position }
   let shift = order.len()
 
   var moved: List[object.Symbol] = []
   for symbol in unit.symbols {
     if let object.InSection(index) = symbol.place {
-      if let Ok(split) = found.splits.get(f"{object_index} {index}") {
+      if let Ok(split) = object_splits.get(index) {
         let entry = locate(split, unit.sections[index].size, symbol.value)
         if entry < 0 { return Err(refusal(unit, f"symbol {symbol.name} lies outside section {unit.sections[index].name}")) }
         let value = offsets[split.entries[entry]] + symbol.value - split.starts[entry]
@@ -425,26 +427,44 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
   }
   let symbols = moved[..unit.first_global] + sections_symbols + moved[unit.first_global..]
 
+  let symbols_len = unit.symbols.len()
+  var section_target = [-1 for _ in range(symbols_len)]
+  for index in range(symbols_len) {
+    let symbol = unit.symbols[index]
+    if symbol.kind == abi.STT_SECTION {
+      if let object.InSection(target) = symbol.place {
+        if let Ok(_) = object_splits.get(target) { section_target[index] = target }
+      }
+    }
+  }
+  var biases: Map[Int, Int] = {}
   var relocations: List[List[object.Relocation]] = []
   for index, entries in unit.relocations {
     var rewritten: List[object.Relocation] = []
     for entry in entries {
-      let old = unit.symbols[entry.symbol]
       let symbol = if entry.symbol >= unit.first_global { entry.symbol + shift } else { entry.symbol }
-      if old.kind == abi.STT_SECTION {
-        if let object.InSection(target) = old.place {
-          if let Ok(split) = found.splits.get(f"{object_index} {target}") {
-            let bias = pc_bias(unit.machine, entry.kind)
-            let wanted = old.value + entry.addend + bias
-            let found_entry = locate(split, unit.sections[target].size, wanted)
-            if found_entry < 0 { return Err(refusal(unit, f"a relocation in {unit.sections[index].name} lies outside section {unit.sections[target].name}")) }
-            let start = offsets[split.entries[found_entry]]
-            rewritten += [{...entry, symbol: fresh[f"{split.group}"], addend: start + wanted - split.starts[found_entry] - bias}]
-            continue
+      let target = section_target[entry.symbol]
+      if target >= 0 {
+        if let Ok(split) = object_splits.get(target) {
+          let old = unit.symbols[entry.symbol]
+          var bias = biases.get(entry.kind) ?? -1
+          if bias < 0 {
+            bias = pc_bias(unit.machine, entry.kind)
+            biases[entry.kind] = bias
           }
+          let wanted = old.value + entry.addend + bias
+          let found_entry = locate(split, unit.sections[target].size, wanted)
+          if found_entry < 0 { return Err(refusal(unit, f"a relocation in {unit.sections[index].name} lies outside section {unit.sections[target].name}")) }
+          let start = offsets[split.entries[found_entry]]
+          rewritten += [{...entry, symbol: fresh[split.group] ?? 0, addend: start + wanted - split.starts[found_entry] - bias}]
+          continue
         }
       }
-      rewritten += [{...entry, symbol: symbol}]
+      if symbol == entry.symbol {
+        rewritten += [entry]
+      } else {
+        rewritten += [{...entry, symbol: symbol}]
+      }
     }
     relocations += [rewritten]
   }

@@ -175,8 +175,7 @@ export pure symbol_index(name: Str, data: Bytes) -> Result[List[Entry]?, failure
 }
 
 pure unpack(name: Str, data: Bytes, width: Int, at: Int) -> Result[Int, failure.LinkError] {
-  match bytes.unpack_be(data, width: width, offset: at) {
-    Ok(value) => Ok(value)
-    Err(_) => Err(failure.malformed(name, "the symbol index is truncated"))
-  }
+  let value = bytes.read_be(data, width, at)
+  if value == null { return Err(failure.malformed(name, "the symbol index is truncated")) }
+  Ok(value ?? 0)
 }

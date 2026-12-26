@@ -30,10 +30,9 @@ export pure uint(data: Bytes, at: Int, width: Int) -> Result[Step, failure.LinkE
     return Ok(Step(value: data.byte_at(at) ?? 0, next: at + 1))
   }
   if width == 2 or width == 4 or width == 8 {
-    match bytes.unpack_le(data, width: width, offset: at) {
-      Ok(value) => return Ok(Step(value: value, next: at + width))
-      Err(_) => return Err(truncated())
-    }
+    let value = bytes.read_le(data, width, at)
+    if value == null { return Err(truncated()) }
+    return Ok(Step(value: value ?? 0, next: at + width))
   }
   if width == 3 {
     let low = (data.byte_at(at) ?? 0).word_or((data.byte_at(at + 1) ?? 0).word_shl(8))

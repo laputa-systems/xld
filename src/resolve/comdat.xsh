@@ -37,13 +37,6 @@ pure tolerant(section: object.Section) -> Bool {
   section.flags.word_and(abi.SHF_ALLOC) == 0 or section.name == ".eh_frame"
 }
 
-pure redirected(unit: object.Object, dropped: List[Bool], entry: object.Relocation) -> object.Relocation {
-  match unit.symbols[entry.symbol].place {
-    object.InSection(target) => if entry.symbol < unit.first_global and dropped[target] { {...entry, symbol: 0} } else { entry }
-    else => entry
-  }
-}
-
 pure undefined_if_dropped(unit: object.Object, dropped: List[Bool], owners: List[Int], object_index: Int, index: Int) -> object.Symbol {
   let symbol = unit.symbols[index]
   match symbol.place {
@@ -65,12 +58,16 @@ pure drop(unit: object.Object, dropped: List[Bool], owners: List[Int], object_in
   }
   let symbols = [undefined_if_dropped(unit, dropped, owners, object_index, index) for index in range(unit.symbols.len())]
   let null_symbol = unit.symbols.len() > 0 and unit.symbols[0].place is object.Undefined
+  let redirect = [match unit.symbols[index].place {
+    object.InSection(target) => target < dropped.len() and dropped[target]
+    else => false
+  } for index in range(unit.first_global)]
   var relocations: List[List[object.Relocation]] = []
   for index, entries in unit.relocations {
     if gone[index] {
       relocations += [[]]
     } else if null_symbol and tolerant(unit.sections[index]) {
-      relocations += [[redirected(unit, dropped, entry) for entry in entries]]
+      relocations += [[if entry.symbol < redirect.len() and redirect[entry.symbol] { {...entry, symbol: 0} } else { entry } for entry in entries]]
     } else {
       relocations += [entries]
     }

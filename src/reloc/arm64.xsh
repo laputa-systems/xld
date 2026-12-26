@@ -268,7 +268,7 @@ pure instruction_word(word: Int) -> Result[Bytes, relocation.EncodeError] {
 }
 
 pure instruction(before: Bytes, mask: Int, immediate: Int) -> Result[Bytes, relocation.EncodeError] {
-  let word = bytes.unpack_le(before, width: 4) ?? 0
+  let word = bytes.read_le(before, 4) ?? 0
   instruction_word(word.word_and(4294967295 - mask).word_or(immediate.word_and(mask)))
 }
 
@@ -279,7 +279,7 @@ pure move_wide(before: Bytes, value: Int, shift: Int) -> Result[Bytes, relocatio
 
 # Turns the instruction into MOVZ for a value that is not negative and MOVN for one that is.
 pure move_signed(before: Bytes, value: Int, shift: Int) -> Result[Bytes, relocation.EncodeError] {
-  let word = bytes.unpack_le(before, width: 4) ?? 0
+  let word = bytes.read_le(before, 4) ?? 0
   let negative = value < 0
   let operand = if negative { -1 - value } else { value }
   let opcode = if negative { MOVN_OPCODE } else { MOVZ_OPCODE }
@@ -372,8 +372,8 @@ pure ldr_word(word: Int) -> Bool {
 ## The ADRP and ADD instructions that replace an ADRP+LDR pair loading a link-time constant address, or null for another pair.
 export pure relax_got_pair(adrp: Bytes, ldr: Bytes, target: Int, place: Int) -> Result[Bytes?, relocation.EncodeError] {
   if adrp.len() < 4 or ldr.len() < 4 { return Ok(null) }
-  let high_word = bytes.unpack_le(adrp, width: 4) ?? 0
-  let low_word = bytes.unpack_le(ldr, width: 4) ?? 0
+  let high_word = bytes.read_le(adrp, 4) ?? 0
+  let low_word = bytes.read_le(ldr, 4) ?? 0
   if !adrp_word(high_word) or !ldr_word(low_word) { return Ok(null) }
   let register = high_word.word_and(31)
   let rn = low_word.word_shr(5).word_and(31)
@@ -390,8 +390,8 @@ export pure relax_got_pair(adrp: Bytes, ldr: Bytes, target: Int, place: Int) -> 
 ## The NOP and ADR instructions that replace an ADRP+ADD pair whose target is within the ADR range, or null for another pair.
 export pure relax_address_pair(adrp: Bytes, add: Bytes, target: Int, place: Int) -> Result[Bytes?, relocation.EncodeError] {
   if adrp.len() < 4 or add.len() < 4 { return Ok(null) }
-  let high_word = bytes.unpack_le(adrp, width: 4) ?? 0
-  let low_word = bytes.unpack_le(add, width: 4) ?? 0
+  let high_word = bytes.read_le(adrp, 4) ?? 0
+  let low_word = bytes.read_le(add, 4) ?? 0
   if !adrp_word(high_word) or low_word.word_and(ADD_X_MASK) != ADD_X { return Ok(null) }
   let register = high_word.word_and(31)
   if low_word.word_shr(5).word_and(31) != register or low_word.word_and(31) != register { return Ok(null) }
