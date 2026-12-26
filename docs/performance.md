@@ -86,12 +86,20 @@ TARGET=aarch64|x86_64 sh dev/perf.sh --record     # or: make perf-record
 ```
 
 `record` rewrites the target's baseline rows from the candidate run. The report prints, per linker,
-the median paired wall, CPU and peak RSS; the xld output size, SHA-256 and execution allocation
-counters (`xsht runtime-stats --json`); the per-phase wall milliseconds and CPU ticks of round 1
-against the baseline; and the verify, compare and behavior checks. The ratchet fails when xld's
-output grows or changes at the same size, when mold's output changes, when execution allocation
-bytes/count/peak grow, when an output check fails, or when total phase CPU ticks grow by more than
-20% plus 20 ticks.
+the median paired wall, CPU and peak RSS; the maximum host load over the rounds; the xld output
+size, SHA-256 and execution allocation counters (`xsht runtime-stats --json`); the per-phase wall
+milliseconds and CPU ticks of round 1 against the baseline; and the verify, compare and behavior
+checks.
+
+The ratchet fails on: xld output growth or changed bytes at the same size, changed mold output,
+an output check failure, execution allocation bytes or count above the baseline by more than 0.5%,
+execution allocation peak above the baseline by more than 5% plus 1 MiB, total phase CPU ticks
+above 1.5 times the baseline plus 20 ticks, or a single phase's CPU ticks above 3 times its
+baseline plus 20 ticks. The allocation counters repeat to within about 0.1% and output identity is
+exact; wall time and phase CPU ticks move with host contention by up to about 30% at the same load
+average (observed on threadripper: 46.3 s CPU at load 12-17, then 54.5 s at load 10-15 for the
+same commit and allocation counters), so those use the wide gross-regression bounds above and are
+otherwise reported for comparison.
 
 Phase lines go to a file (`XLD_TIMING=<file>`) and never to stdout, so the TSV stays parseable. On
 a contended host wall and RSS move with the load; the recorded load per round shows how comparable

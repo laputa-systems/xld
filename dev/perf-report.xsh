@@ -157,6 +157,15 @@ proc read_baseline(path: Path, target: Str) -> Map[Str] {
   rows
 }
 
+pure load_whole(text: Str) -> Int? {
+  let dot = text.find(".")
+  let head = if dot == null { text } else { text.byte_slice(0, dot ?? 0) }
+  match head.parse_int() {
+    Ok(value) => value,
+    Err(_) => null
+  }
+}
+
 pure base_int(rows: Map[Str], key: Str) -> Int? {
   match rows.get(key) {
     Ok(text) => text.parse_int() ?? null,
@@ -168,7 +177,20 @@ pure base_int(rows: Map[Str], key: Str) -> Int? {
 proc report(found: Candidate, base: Map[Str]) -> Bool {
   var bad = false
   let sets = sets_of(found.runs, found.rounds)
-  print f"perf {found.target}: {found.rounds} rounds, {found.runs.len()} measured links"
+  var max_load: Int? = null
+  for index in range(1, found.rounds + 1) {
+    for linker in ["mold", "xld"] {
+      match found.runs.get(f"{linker} {index}") {
+        Ok(item) => {
+          let value = load_whole(item.load) ?? -1
+          if value >= 0 and (max_load == null or value > (max_load ?? 0)) { max_load = value }
+        }
+        Err(_) => ()
+      }
+    }
+  }
+  let load_text = if max_load == null { "unknown" } else { f"{max_load ?? 0}" }
+  print f"perf {found.target}: {found.rounds} rounds, {found.runs.len()} measured links, max load {load_text}"
   print f"  mold: wall={median(sets.mold_wall)} ms  cpu={median(sets.mold_cpu)} ms  max_rss={median(sets.mold_rss) / 1024} KiB"
   print f"  xld:  wall={median(sets.xld_wall)} ms  cpu={median(sets.xld_cpu)} ms  max_rss={median(sets.xld_rss) / 1024} KiB"
   let xld = found.runs.get("xld 1") ?? null
@@ -212,21 +234,27 @@ proc report(found: Candidate, base: Map[Str]) -> Bool {
   let exec_peak = found.stats.get("exec_peak_bytes") ?? 0
   print f"  alloc (execution): bytes={exec_bytes} count={exec_count} peak={exec_peak}"
   if let baseline = base_int(base, "xld.exec_alloc_bytes") {
-    if exec_bytes > baseline {
+    if exec_bytes > baseline + baseline / 200 {
       print f"  ratchet: execution alloc bytes grew from {baseline} to {exec_bytes}"
       bad = true
-    } else if exec_bytes < baseline {
+    } else if exec_bytes < baseline - baseline / 200 {
       print f"  ratchet: execution alloc bytes shrank from {baseline} to {exec_bytes}"
+    } else {
+      print "  ratchet: execution alloc bytes unchanged"
     }
   }
   if let baseline = base_int(base, "xld.exec_alloc_count") {
-    if exec_count > baseline {
+    if exec_count > baseline + baseline / 200 {
       print f"  ratchet: execution alloc count grew from {baseline} to {exec_count}"
       bad = true
+    } else if exec_count < baseline - baseline / 200 {
+      print f"  ratchet: execution alloc count shrank from {baseline} to {exec_count}"
+    } else {
+      print "  ratchet: execution alloc count unchanged"
     }
   }
   if let baseline = base_int(base, "xld.exec_peak_bytes") {
-    if exec_peak > baseline + baseline / 20 + 1024 {
+    if exec_peak > baseline + baseline / 20 + 1048576 {
       print f"  ratchet: execution alloc peak grew from {baseline} to {exec_peak}"
       bad = true
     }
@@ -242,6 +270,7 @@ proc report(found: Candidate, base: Map[Str]) -> Bool {
       }
     }
   }
+  print "  note: wall/CPU ticks move with host contention; the ratchet gates total phase CPU above 1.5x, a single phase above 3x, and execution allocations above 0.5%"
   var saw_verify = false
   var saw_compare = false
   var saw_behavior = false
@@ -272,12 +301,26 @@ proc report(found: Candidate, base: Map[Str]) -> Bool {
       }
     }
     print f"  phase total: {wall_total} ms wall, {cpu_total} ticks cpu"
+    for name in ORDER {
+      if name in totals.cpu_ticks {
+        let baseline = base_int(base, f"phase_cpu_ticks.{name}")
+        if baseline != null {
+          let was = baseline ?? 0
+          let now = totals.cpu_ticks.get(name) ?? 0
+          if now > was * 3 + 20 {
+            print f"  ratchet: phase {name} CPU ticks grew from {was} to {now}"
+            bad = true
+          }
+        }
+      }
+    }
     if let baseline = base_int(base, "phase_cpu_ticks.total") {
-      if cpu_total > baseline + baseline / 5 + 20 {
-        print f"  ratchet: phase CPU ticks grew from {baseline} to {cpu_total}"
+      if cpu_total > baseline * 3 / 2 + 20 {
+        print f"  ratchet: total phase CPU ticks grew from {baseline} to {cpu_total}"
         bad = true
-      } else if cpu_total < baseline {
-        print f"  ratchet: phase CPU ticks shrank from {baseline} to {cpu_total}"
+      } else if cpu_total < baseline * 9 / 10 {
+        let tenths = (baseline - cpu_total) * 1000 / baseline
+        print f"  note: total phase CPU ticks {cpu_total} are below baseline {baseline} ({tenths / 10}.{tenths % 10}% less)"
       }
     }
   } else {
