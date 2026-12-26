@@ -1,7 +1,9 @@
 #!/bin/sh
 # Runs in the pinned XSH image: extracts every object in the selected XSH runtime closure
 # into /out/objects.tar and writes /out/inputs.tsv.
+# Proposal for xld dev/runtime-fixture/extract.sh: the target follows FIXTURE_TRIPLE.
 set -eu
+TRIPLE=${FIXTURE_TRIPLE:-aarch64-unknown-linux-musl}
 ROOT=/tmp/runtime-fixture-extract
 rm -rf "$ROOT"
 mkdir -p "$ROOT/objects"
@@ -48,14 +50,14 @@ add_object() {
     cp "$source" "$ROOT/objects/$name"
     printf '%s\t%s\t-\n' "$name" "$origin" >>"$ROOT/provenance.tsv"
 }
-find /out/target/aarch64-unknown-linux-musl/verification/build -path '*/out/lib*.rlib' -type f >"$ROOT/rlibs.list"
+find "/out/target/$TRIPLE/verification/build" -path '*/out/lib*.rlib' -type f >"$ROOT/rlibs.list"
 LC_ALL=C sort -o "$ROOT/rlibs.list" "$ROOT/rlibs.list"
 while IFS= read -r archive; do
     [ -n "$archive" ] || continue
     crate=$(basename "$(dirname "$(dirname "$(dirname "$archive")")")")
     extract_archive "$archive" "$crate/$(basename "$archive")"
 done <"$ROOT/rlibs.list"
-find /out/target/aarch64-unknown-linux-musl/verification/build -path '*/out/lib*.a' -type f >"$ROOT/archives.list"
+find "/out/target/$TRIPLE/verification/build" -path '*/out/lib*.a' -type f >"$ROOT/archives.list"
 LC_ALL=C sort -o "$ROOT/archives.list" "$ROOT/archives.list"
 while IFS= read -r archive; do
     [ -n "$archive" ] || continue
@@ -71,7 +73,8 @@ while IFS= read -r file; do
     add_object "$file" "entry.rs/$(basename "$(dirname "$file")")" "$(basename "$file")"
 done <"$ROOT/entry.list"
 [ "$found" -eq 1 ] || { echo "extract: /out/entry-inputs is missing" >&2; exit 1; }
-rustlib=/root/.rustup/toolchains/nightly-2026-11-09-aarch64-unknown-linux-musl/lib/rustlib/aarch64-unknown-linux-musl/lib
+toolchain=$(ls -d /root/.rustup/toolchains/nightly-2026-11-09-* | head -1)
+rustlib=$toolchain/lib/rustlib/$TRIPLE/lib
 for name in panic_abort std object memchr addr2line gimli cfg_if rustc_demangle std_detect hashbrown \
     rustc_std_workspace_alloc miniz_oxide adler2 unwind libc rustc_std_workspace_core alloc core compiler_builtins; do
     found=0
@@ -83,8 +86,13 @@ for name in panic_abort std object memchr addr2line gimli cfg_if rustc_demangle 
     [ "$found" -eq 1 ] || { echo "extract: missing std rlib $name" >&2; exit 1; }
 done
 for file in crtbegin.o crtend.o; do
-    [ -f "$rustlib/$file" ] || { echo "extract: missing $rustlib/$file" >&2; exit 1; }
-    add_object "$rustlib/$file" "std/$file" "$file"
+    if [ -f "$rustlib/$file" ]; then
+        add_object "$rustlib/$file" "std/$file" "$file"
+    elif [ -f "$rustlib/self-contained/$file" ]; then
+        add_object "$rustlib/self-contained/$file" "std/self-contained/$file" "$file"
+    else
+        echo "extract: missing $rustlib/$file and self-contained/$file" >&2; exit 1
+    fi
 done
 [ -f "$rustlib/self-contained/libunwind.a" ] || { echo "extract: missing $rustlib/self-contained/libunwind.a" >&2; exit 1; }
 extract_archive "$rustlib/self-contained/libunwind.a" "std/self-contained/libunwind.a"
