@@ -6,6 +6,7 @@ use src.contracts.failure
 use src.contracts.request
 use src.elf.fields
 use src.elf.shared as elfshared
+use src.io.repro
 use src.io.rooting
 use src.io.scripts
 use src.resolve.select as selection
@@ -26,6 +27,7 @@ type Walk = {
   sources: List[selection.Source],
   libraries: List[DynamicInput],
   opened: List[Str],
+  captures: List[repro.Capture] = [],
   scripts: Int,
   found: scripts.Contents,
 }
@@ -40,6 +42,7 @@ export type Loaded = {
   versions: List[scripts.VersionBlock],
   libraries: List[DynamicInput] = [],
   opened: List[Str] = [],
+  captures: List[repro.Capture] = [],
 }
 
 # Scripts may name scripts. The donor does not bound that; a script that names itself would never end.
@@ -120,6 +123,7 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, search
   var next = walk
   next.opened += [path]
   let data = read_file(path, next, wanted.limits)?
+  next.captures += [repro.Capture(name: path, data: data)]
   next.total += data.len()
   match kind_of(path, data) {
     SharedObject => {
@@ -147,6 +151,7 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, search
       let at = if member.name.starts_with("/") { fp"{rooting.under(chroot, member.name)}" } else { base / member.name }
       next.opened += [at.display()]
       let contents = read_file(at.display(), next, wanted.limits)?
+      next.captures += [repro.Capture(name: at.display(), data: contents)]
       next.total += contents.len()
       external[member.name] = contents
     }
@@ -228,7 +233,7 @@ export proc load_all(wanted: request.Request) -> Result[Loaded, failure.LinkErro
       request.State(state) => walk = change(walk, state)
     }
   }
-  Ok(Loaded(sources: walk.sources, provides: walk.found.provides, assignments: walk.found.assignments, versions: walk.found.versions, libraries: walk.libraries, opened: walk.opened))
+  Ok(Loaded(sources: walk.sources, provides: walk.found.provides, assignments: walk.found.assignments, versions: walk.found.versions, libraries: walk.libraries, opened: walk.opened, captures: walk.captures))
 }
 
 ## Reads every input in order, as `select.select` takes them.

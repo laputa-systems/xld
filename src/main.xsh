@@ -16,11 +16,11 @@ proc report(problem: failure.LinkError, color: Bool) {
 }
 
 proc run_command(argv: List[Str]) -> Result[Unit, Failure] {
-  let expanded = match response_files.expand(argv) {
+  let expanded = match response_files.expand_collect(argv) {
     Ok(found) => found
     Err(problem) => { return Err(Failure(problem: problem, color: false)) }
   }
-  let action = match arguments.parse(expanded) {
+  let action = match arguments.parse(expanded.args) {
     Ok(found) => found
     Err(problem) => { return Err(Failure(problem: problem, color: false)) }
   }
@@ -34,7 +34,7 @@ proc run_command(argv: List[Str]) -> Result[Unit, Failure] {
         Ok(value) => { if !value.is_empty() { effective = {...effective, repro: true} } }
         Err(_) => ()
       }
-      match link.link(effective, command_line: expanded) {
+      match link.link(effective, command_line: expanded.args, captured: expanded.captures) {
         Ok(_) => ()
         Err(problem) => { return Err(Failure(problem: problem, color: effective.color_diagnostics)) }
       }

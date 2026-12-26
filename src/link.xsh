@@ -16,6 +16,7 @@ use src.io.entropy
 use src.io.files
 use src.io.inputs
 use src.io.report
+use src.io.repro
 use src.io.rooting
 use src.io.scripts
 use src.io.version_files
@@ -127,7 +128,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
 
-    Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
@@ -162,20 +162,29 @@ type Built = {
   dependency_lines: List[Str] = [],
   dependency_file_lines: List[Str] = [],
   map_lines: List[Str] = [],
+  repro_files: List[repro.Capture] = [],
 }
 
-proc read_retained(path: Str) -> Result[List[Str], failure.LinkError] {
+type Retained = {names: List[Str], data: Bytes}
+
+proc read_retained(path: Str) -> Result[Retained, failure.LinkError] {
   match fp"{path}".read_bytes() {
-    Ok(data) => Ok(symtab.retained_names(data))
+    Ok(data) => Ok(Retained(names: symtab.retained_names(data), data: data))
     Err(error) => Err(failure.LinkError.Io(path: path, message: f"cannot open {path}: {diagnostics.reason(error.message)}"))
   }
 }
 
-proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
+proc build_report(wanted: request.Request, captured: List[repro.Capture] = []) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
   var retained: List[Str]? = null
-  if let path = wanted.retain_symbols_file { retained = read_retained(path)? }
+  var repro_files: List[repro.Capture] = captured
+  if let path = wanted.retain_symbols_file {
+    let kept = read_retained(path)?
+    retained = kept.names
+    repro_files += [repro.Capture(name: path, data: kept.data)]
+  }
   let loaded = inputs.load_all(wanted)?
+  repro_files += loaded.captures
   let version_sources = version_files.read(wanted, loaded.versions)?
   let sources = loaded.sources
   if sources.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
@@ -212,7 +221,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     var relocatable_objects = objects
     if effective.gdb_index { relocatable_objects = debug_inputs.scan(objects)?.objects }
     if effective.strip != request.KeepAll { relocatable_objects = discard.strip_debug(relocatable_objects) }
-    return Ok(Built(image: relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], trace_lines: trace_lines))
+    return Ok(Built(image: relocatable.combine(relocatable_objects, machine, effective.limits, effective.compress_debug_sections)?, removed: [], groups: [], trace_lines: trace_lines, repro_files: repro_files))
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   let chosen_provides = provides.choose(loaded.provides, objects, effective)
@@ -367,16 +376,16 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   let dependency_file_lines = if effective.dependency_file != null { report_dependencies.dependency_file(effective.output, loaded.opened) } else { [] }
   if debug_path != null {
     let split = separate_debug.split(resolution, layout, machine, entry, effective.build_id, random, pie, effective.strip == request.StripAll, debug_path ?? "", effective.compress_debug_sections, rules, gdb_index_bytes)?
-    return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
+    return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines, repro_files: repro_files))
   }
   let built = image.image(resolution, layout, machine, entry, effective.strip == request.StripAll, pie, compression: effective.compress_debug_sections, rules: rules, gdb_index: gdb_index_bytes, emit_relocs: effective.emit_relocs, binary: effective.oformat_binary)?
   let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
-  Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines))
+  Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines, repro_files: repro_files))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.
 export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
-  Ok(build_report(wanted)?.image)
+  Ok(build_report(wanted, [])?.image)
 }
 
 # Resolves the files the donor reads before `-C` changes the directory: --retain-symbols-file and dynamic lists.
@@ -397,10 +406,13 @@ pure resolve_pre(wanted: request.Request, cwd: Path) -> request.Request {
   r
 }
 
-proc link_here(wanted: request.Request, command_line: List[Str]) -> Result[Unit, failure.LinkError] {
+proc link_here(wanted: request.Request, command_line: List[Str], captured: List[repro.Capture]) -> Result[Unit, failure.LinkError] {
   let chroot = wanted.chroot ?? ""
   let mode = if wanted.output_kind == request.Relocatable { 0o644 } else { 0o755 }
-  let built = build_report(wanted)?
+  let built = build_report(wanted, captured)?
+  if wanted.repro {
+    repro.write_archive(wanted.output, chroot, command_line, built.repro_files)?
+  }
   for message in built.warnings { eprint diagnostics.warning(wanted.color_diagnostics, message) }
   if !built.trace_lines.is_empty() { report.publish_text(request.ToStdout, built.trace_lines.join("\n"))? }
   if wanted.gc_sections {
@@ -426,20 +438,19 @@ proc link_here(wanted: request.Request, command_line: List[Str]) -> Result[Unit,
     let target = wanted.map
     report.publish_text(target, built.map_lines.join("\n"), option: "--print-map")?
   }
-  let _ = command_line
   Ok(())
 }
 
 ## Links and publishes the output. On failure the output path is untouched.
-export proc link(wanted: request.Request, command_line: List[Str] = []) -> Result[Unit, failure.LinkError] {
+export proc link(wanted: request.Request, command_line: List[Str] = [], captured: List[repro.Capture] = []) -> Result[Unit, failure.LinkError] {
   let cwd = match fs.cwd() {
     Ok(path) => path
     Err(error) => { return Err(failure.LinkError.Io(path: "", message: f"cannot get current directory: {diagnostics.reason(error.message)}")) }
   }
   let prepared = resolve_pre(wanted, cwd)
   let dir = prepared.directory ?? ""
-  if dir.is_empty() { return link_here(prepared, command_line) }
-  match cd (fp"{dir}") { link_here(prepared, command_line) } {
+  if dir.is_empty() { return link_here(prepared, command_line, captured) }
+  match cd (fp"{dir}") { link_here(prepared, command_line, captured) } {
     Ok(inner) => inner
     Err(error) => Err(failure.LinkError.Io(path: dir, message: f"chdir failed: {dir}: {diagnostics.reason(error.message)}"))
   }

@@ -398,7 +398,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--no-apply-dynamic-relocs"],
     ["--package-metadata=x"],
     ["--compact-debug"],
-    ["--repro"],
     ["--start-stop"],
     ["-z", "nodelete"],
     ["-z", "start-stop-visibility=protected"],
@@ -437,6 +436,9 @@ test segment_shape_options_are_honored {
   }
   assert parsed(["-C", "d"]).directory == "d"
   assert parsed(["--chroot=/root"]).chroot == "/root"
+  assert parsed(["--chroot=/root", "-Map=m.map"]).map == request.ToFile("/root/m.map")
+  assert parsed(["--chroot=/root", "--dependency-file=dep"]).dependency_file == request.ToFile("/root/dep")
+  assert parsed(["--repro"]).repro
   assert parsed(["-N"]).omagic
   assert parsed(["-n"]).nmagic
   assert parsed(["--nmagic"]).nmagic
