@@ -173,11 +173,17 @@ published release until one carries the same commits.
 | substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | aarch64-apple-darwin | 23,666,000 / `77dba48c63cf5eea4e3ebb1923a2fbfc02e87b8b0554c27a81965b18ef079cef` | 34,980,512 / `1996e8087690e04666fa9ae7217f40a12c041afb0000db453f30c0281b943ea2` |
 | substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | aarch64-linux-musl | 23,996,208 / `fdb517a3fa3ae85fde6e8b287bbe597e47254ed75657955fcf55ee360d4a9182` | 35,438,256 / `18bd9393ba7e88f563392a3d0f5a469de42afe2b56ccfd8a9f31cdaf97465912` |
 | substrate + P1 | `96ab6516f87a40bd270b0a628098ff9135f590c6` | x86_64-linux-musl | 30,926,040 / `21007780d9c39d77fc4c0968ca7abbc2143437f1eb02da278ef5c392772438d5` | 44,398,808 / `f50f6831cb51486b05ce65975f51017ce858e0caa739cd53533844f2a4b5e8c9` |
+| substrate + P1 + #1696 | `cbfcff1791a41ceecc43db100081303af6355549` | x86_64-linux-musl | 30,926,808 / `96555d3fd62cfc00fb117af53744e760f6995f4115a429054178d88506a00d7b` | 44,400,344 / `5b1d0b70034531b895ad6e295a8f7380f0ffc75ccda264b45acacc87d3b454de` |
 | base | `be6de06694f173768f54a60d178e327a070ff3aa` | x86_64-linux-musl | 33,144,024 / `40702c61193c5f2b44620d859fd1b62a4f0cb06448412c28a916f75248832878` | 48,441,560 / `9b6d75c630710b87dd2fca6c99c9570f775410b017420f5d6436623e02ba007c` |
 
 `2be6974b1` contains #1669 shared lists, #1686 byte-native Path accessors, #1688 iteration
 borrowing, #1689 `bytes.read_le`/`read_be`, #1690 inline method args and #1691 in-place
-copy-on-write `bytes.with_le`/`with_bytes`; `96ab6516f` adds #1693 dense scalar lists.
+copy-on-write `bytes.with_le`/`with_bytes`; `96ab6516f` adds #1693 dense scalar lists;
+`cbfcff179` adds #1696, which makes an optional-fallback `??` match inline in a
+Result-returning proc so `bytes.read_le(data, w, at) ?? 0` no longer copies the receiver.
+The dist build's final native-receipt step reads `.git` inside the container and fails in
+a worktree (its `.git` is a file pointing outside the container); the binaries are produced
+before it and report the commit with `xsh --version`.
 
 Measured on threadripper with the runtime fixture, paired alternating rounds, container-local
 objects and `XSH_PREPARED_CACHE=off`, xld `f64114f` unmodified (runtime-only):
@@ -298,3 +304,24 @@ Adopting the columnar representation in the linker needs the whole `object.Objec
 same typed accessors (sections and groups included) and the runtime-fixture ratchet; the
 accessors must also avoid `table.field[index]` inside hot loops (the table record's field lookup
 repeats per iteration; binding the column to a local first is ~10x faster in a loop).
+
+### `read_le`/`read_be` adoption after #1696
+
+With XSH #1696 merged, the same adoption patches were re-measured against the
+`cbfcff179` pair on threadripper (x86_64 fixture, two rounds per variant, load 3.3-4.7,
+`XSH_PREPARED_CACHE=off`, xld `d833c04` plus the patch):
+
+| variant | execution bytes | execution count | execution peak | output SHA-256 |
+| --- | --- | --- | --- | --- |
+| xld unmodified | 19.651 GB | 80.42 M | 398.76 MB | `e710c9c1…` |
+| `read_le`/`read_be` only | 19.384 GB (-1.36%) | 75.36 M (-6.30%) | 398.76 MB | `e710c9c1…` |
+| `read_le` + in-place `with_bytes` | 19.297 GB (-1.80%) | 75.10 M (-6.65%) | 398.76 MB | `e710c9c1…` |
+
+The receiver copy is gone: the field readers alone now save 267.6 MB and 5.06 M allocations on
+the fixture, and the in-place relocation buffer saves 86.8 MB and 0.26 M more. Wall medians
+(38.4 / 39.2 / 38.7 s) stay inside host-load noise. The patches are not landed while
+`tools.toml` still pins the published release, which lacks #1696; they land with the pin bump
+once a release carries `cbfcff179`. The columnar fixture probe on the `cbfcff179` pair
+reproduces the P1-pair counters exactly (records 979.6 MB / 7.615 M / 177.56 MB; direct
+columnar parse 977.8 MB / 6.690 M / 108.35 MB; same checksum 53,146,087,204) at 2.98 s and
+3.25 s wall.
