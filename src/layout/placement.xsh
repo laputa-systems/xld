@@ -115,7 +115,7 @@ const SHT_X86_64_UNWIND = 1879048193
 const SHF_OS_NONCONFORMING = 256
 
 pure known_section_type(kind: Int, flags: Int, machine: request.Machine) -> Bool {
-  if kind in [abi.SHT_NULL, abi.SHT_PROGBITS, abi.SHT_SYMTAB, abi.SHT_STRTAB, abi.SHT_RELA, abi.SHT_NOTE, abi.SHT_NOBITS, abi.SHT_INIT_ARRAY, abi.SHT_FINI_ARRAY, abi.SHT_PREINIT_ARRAY, abi.SHT_GROUP, abi.SHT_SYMTAB_SHNDX] { return true }
+  if kind in [abi.SHT_NULL, abi.SHT_PROGBITS, abi.SHT_SYMTAB, abi.SHT_STRTAB, abi.SHT_RELA, abi.SHT_CREL, abi.SHT_NOTE, abi.SHT_NOBITS, abi.SHT_INIT_ARRAY, abi.SHT_FINI_ARRAY, abi.SHT_PREINIT_ARRAY, abi.SHT_GROUP, abi.SHT_SYMTAB_SHNDX] { return true }
   if kind >= SHT_LOUSER and kind <= SHT_HIUSER and flags.word_and(abi.SHF_ALLOC) == 0 { return true }
   if kind >= SHT_LOOS and kind <= SHT_HIOS and flags.word_and(SHF_OS_NONCONFORMING) == 0 { return true }
   if machine is request.Amd64 and kind == SHT_X86_64_UNWIND { return true }

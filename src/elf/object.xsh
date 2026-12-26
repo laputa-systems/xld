@@ -4,6 +4,7 @@ use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
 use src.contracts.request
+use src.elf.crel
 use src.elf.fields
 use src.codec.inflate
 use src.codec.zstd
@@ -267,11 +268,17 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
   var groups: List[object.Group] = []
   for index, section in sections {
     if section.kind == abi.SHT_GROUP { groups += [read_group(name, index, sections, symbols, symbol_table)?] }
-    if section.kind != abi.SHT_RELA { continue }
+    if section.kind != abi.SHT_RELA and section.kind != abi.SHT_CREL { continue }
     if section.info >= count { return Err(failure.malformed(name, "a relocation section names a missing section")) }
     if section.link != symbol_table { return Err(failure.malformed(name, "a relocation section names a missing symbol table")) }
-    if section.size / RELA_SIZE > limits.relocations { return Err(failure.LinkError.Limit(limit: "relocations", message: f"{name}: too many relocations")) }
-    relocations[section.info] = relocations[section.info] + read_relocations(name, section.data, symbols.len(), sections[section.info].size)?
+    if section.kind == abi.SHT_RELA {
+      if section.size / RELA_SIZE > limits.relocations { return Err(failure.LinkError.Limit(limit: "relocations", message: f"{name}: too many relocations")) }
+      relocations[section.info] = relocations[section.info] + read_relocations(name, section.data, symbols.len(), sections[section.info].size)?
+    } else {
+      let decoded = crel.decode(name, section.name, section.data, symbols.len(), sections[section.info].size)?
+      if decoded.len() > limits.relocations { return Err(failure.LinkError.Limit(limit: "relocations", message: f"{name}: too many relocations")) }
+      relocations[section.info] = relocations[section.info] + decoded
+    }
   }
   Ok(object.Object(name: name, machine: machine, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations, groups: groups))
 }

@@ -28,6 +28,8 @@ export const SHT_PREINIT_ARRAY = 16
 export const SHT_GROUP = 17
 ## Extended section indices.
 export const SHT_SYMTAB_SHNDX = 18
+## Compact relocations with addends, an LLVM extension.
+export const SHT_CREL = 1073741844
 
 ## Writable at run time.
 export const SHF_WRITE = 1

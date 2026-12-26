@@ -108,7 +108,7 @@ pure survey(objects: List[object.Object]) -> Result[Survey, failure.LinkError] {
 # Whether the output makes its own sections for the input section instead of copying it.
 pure regenerated(unit: object.Object, index: Int) -> Result[Bool, failure.LinkError] {
   let section = unit.sections[index]
-  if index == 0 or section.kind in [abi.SHT_NULL, abi.SHT_SYMTAB, abi.SHT_SYMTAB_SHNDX, abi.SHT_RELA, abi.SHT_GROUP, SHT_LLVM_ADDRSIG] { return Ok(true) }
+  if index == 0 or section.kind in [abi.SHT_NULL, abi.SHT_SYMTAB, abi.SHT_SYMTAB_SHNDX, abi.SHT_RELA, abi.SHT_CREL, abi.SHT_GROUP, SHT_LLVM_ADDRSIG] { return Ok(true) }
   if section.kind == abi.SHT_STRTAB {
     if section.name in [".strtab", ".shstrtab"] { return Ok(true) }
     return Err(failure.unsupported(f"{unit.name}: string table {section.name}"))
