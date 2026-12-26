@@ -171,7 +171,7 @@ published release until one carries the same commits.
 | --- | --- | --- | --- | --- |
 | substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | x86_64-linux-musl | 30,898,392 / `706ebe57105873914fb7e09ce015c62865a7f81517ab16fc86eb9117364e092b` | 44,372,824 / `3a1e6a61df0bb76143577ad5ef001ed1c7e9a85160e7a10cfb792017b7806c4c` |
 | substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | aarch64-apple-darwin | 23,666,000 / `77dba48c63cf5eea4e3ebb1923a2fbfc02e87b8b0554c27a81965b18ef079cef` | 34,980,512 / `1996e8087690e04666fa9ae7217f40a12c041afb0000db453f30c0281b943ea2` |
-| substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | aarch64-linux-musl | 23,996,208 / `fdb517a3fa3ae85fde6e8b287bbe597e47254ed75657955fcf55ee360d4a9182` | building |
+| substrate | `2be6974b152c4e740357e041c03595c04cd6865d` | aarch64-linux-musl | 23,996,208 / `fdb517a3fa3ae85fde6e8b287bbe597e47254ed75657955fcf55ee360d4a9182` | 35,438,256 / `18bd9393ba7e88f563392a3d0f5a469de42afe2b56ccfd8a9f31cdaf97465912` |
 | substrate + P1 | `96ab6516f87a40bd270b0a628098ff9135f590c6` | x86_64-linux-musl | 30,926,040 / `21007780d9c39d77fc4c0968ca7abbc2143437f1eb02da278ef5c392772438d5` | 44,398,808 / `f50f6831cb51486b05ce65975f51017ce858e0caa739cd53533844f2a4b5e8c9` |
 | base | `be6de06694f173768f54a60d178e327a070ff3aa` | x86_64-linux-musl | 33,144,024 / `40702c61193c5f2b44620d859fd1b62a4f0cb06448412c28a916f75248832878` | 48,441,560 / `9b6d75c630710b87dd2fca6c99c9570f775410b017420f5d6436623e02ba007c` |
 
@@ -209,3 +209,70 @@ with `bytes.read_le` in the ELF field readers raised execution bytes from 19.49 
 Result-returning proc in `2be6974b1` (kernel: 13.9 MB vs 0.99 MB over 5,000 calls), and the
 in-place `bytes.with_bytes` form saves only ~0.4% in `relocated`. The copy is reported upstream;
 adoption lands once XSH fixes the read and the full native matrix confirms identical outputs.
+
+On aarch64 the mac lab ran the runtime fixture in three paired rounds of the local
+aarch64-linux-musl pair (`2be6974b1`, xld `f64114f` unmodified, container-local `objects-aarch64`
+of 1,309 objects, `XSH_PREPARED_CACHE=off`, host load 1.2-1.5) against the recorded `ceb66f6`
+baseline: output bytes and SHA-256 unchanged (`6,823,728` / `f6adabb3...`), execution allocations
+dropped from 47.91 GB to 14.98 GB (-68.7%) and from 95.2 M to 72.6 M (-23.7%), execution peak
+stayed 452.4 MB (baseline 452.3 MB), and `relocate` fell from 20.6 s to 12.5-14.8 s per round
+while `select` (7.0-9.1 s) and `merge` (9.6-11.5 s) moved with host load. The platform difference
+from x86_64 (-68.7% vs -58.4% execution bytes) is in the allocator accounting of the old pin,
+not in the link.
+
+## Columnar symbol and relocation tables (experiment)
+
+The record representation of `object.Symbol` and `object.Relocation` is the largest single
+consumer of retained parse memory. The `perf-columnar` experiment (branch `hill/perf-columnar`,
+commit `7938099`; not landed) stores each numeric field in a dense scalar column of its own and
+keeps text in side lists, with typed accessors that materialize contract records only on demand:
+
+- `Symbols` (in `src/elf/columns.xsh`): `names`, `labels` and `suffixes` side lists; dense
+  `values`, `sizes`, `flags` (bind, kind, visibility, variant_pcs and place tag packed in one
+  Int), `sections` and `subsections` (place numeric payloads, -1 unused) and `discarded`
+  (`discarded_from`, -1 null).
+- `Relocations`: dense `offsets`, `kinds`, `symbols`, `addends`, a `sources` index column (-1
+  none) and four dense `source_*` columns for the replacements `--emit-relocs` keeps.
+- `symbol_at`, `relocation_at`, `symbols_of`, `relocations_of`, `columns_of_symbols`,
+  `columns_of_relocations` and per-field accessors preserve `object.Place` and optional
+  `SourceRelocation` semantics; `tests/elf/columns_test.xsh` round-trips every `Place` variant.
+
+Reduced kernel `dev/perf-columnar.xsh` on threadripper with the P1 pair (`96ab6516f`, dist
+build, `xsht runtime-stats --json`, one run per cell, host load 6-12). Per-entry cost is flat
+across N (1,024 to 1,048,576), so both forms are linear; the constants differ:
+
+| kernel (per entry, N=1,048,576) | records | columns | ratio |
+| --- | --- | --- | --- |
+| symbols: allocated bytes | 1,562 B | 457 B | 0.29x |
+| symbols: allocation count | 20.3 | 8.05 | 0.40x |
+| symbols: retained peak | 649 B | 368 B | 0.57x |
+| symbols: build time | 6.7 us | 4.1 us | 0.61x |
+| relocations: allocated bytes | 498 B | 201 B | 0.40x |
+| relocations: allocation count | 5.03 | 0.001 | ~0 |
+| relocations: retained peak | 273 B | 169 B | 0.62x |
+| relocations: build time | 2,591 ns | 625 ns | 0.24x |
+
+The symbol build includes one `f"_sym{index}"` name per entry in both forms, so the record
+column shows only the record, enum box and list-growth traffic; for relocations the dense
+columns grow in place and add no allocation per element. Reading costs are dominated by
+interpreter constant factors, not by column storage: `table.field[index]` inside a loop (the
+record field lookup repeats every iteration) ran 10x slower than binding `let offsets =
+table.offsets` before the loop (50.1 ms vs 4.6 ms at 65,536 relocations). With local bindings
+relocation iteration was 70 ns/entry against 90 ns/entry for record iteration, and symbol
+iteration 826 ns/entry against 520 ns/entry; `symbol_at` materialization is ~2.5-10 us/entry.
+
+Fixture probe `dev/perf-columnar-fixture.xsh` over the 1,217 x86_64 fixture objects through the
+real `object.parse` (P1 pair, `xsht runtime-stats`):
+
+| mode | execution bytes | allocation count | retained peak |
+| --- | --- | --- | --- |
+| records (all objects kept) | 979.5 MB | 7.61 M | 177.5 MB |
+| columns (parse, then convert per object) | 1,265.9 MB | 8.68 M | 102.6 MB |
+
+The checksums match (53,146,087,204). Holding columns rather than records cuts the retained
+parse-table peak 42% (-74.9 MB); the measured execution bytes rise because the probe parses
+records first and then converts. A reader that builds columns directly avoids that conversion and
+should land near the kernel ratio (0.29-0.40x bytes); adoption must also bind column lists to
+locals before hot loops (or expose the column vectors rather than the table record) to avoid
+the field-lookup penalty measured above. The next step is a columnar `object.Object` behind
+the same typed accessors, then the runtime fixture ratchet and the native matrix.
