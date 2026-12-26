@@ -7,7 +7,7 @@ set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 TARGET=${TARGET:-aarch64}
 case "$TARGET" in
-    aarch64) OBJECTS=$ROOT/.work/tmp/runtime-fixture/objects MANIFEST=$ROOT/dev/runtime-fixture/inputs.tsv ;;
+    aarch64) OBJECTS=$ROOT/.work/tmp/runtime-fixture/objects-aarch64 MANIFEST=$ROOT/dev/runtime-fixture/inputs.tsv ;;
     x86_64) OBJECTS=$ROOT/.work/tmp/runtime-fixture/objects-x86_64 MANIFEST=$ROOT/dev/runtime-fixture/inputs.x86_64.tsv ;;
     *) echo "run: unknown TARGET: $TARGET" >&2; exit 2 ;;
 esac

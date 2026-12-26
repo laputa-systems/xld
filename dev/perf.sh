@@ -25,7 +25,7 @@ if [ -z "$TARGET" ]; then
     esac
 fi
 case "$TARGET" in
-    aarch64) OBJECTS=$ROOT/.work/tmp/runtime-fixture/objects MANIFEST=$ROOT/dev/runtime-fixture/inputs.tsv ;;
+    aarch64) OBJECTS=$ROOT/.work/tmp/runtime-fixture/objects-aarch64 MANIFEST=$ROOT/dev/runtime-fixture/inputs.tsv ;;
     x86_64) OBJECTS=$ROOT/.work/tmp/runtime-fixture/objects-x86_64 MANIFEST=$ROOT/dev/runtime-fixture/inputs.x86_64.tsv ;;
     *) echo "perf: unknown target: $TARGET" >&2; exit 2 ;;
 esac

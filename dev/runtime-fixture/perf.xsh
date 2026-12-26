@@ -22,7 +22,7 @@ pure manifest_of(target: Str) -> Str {
 }
 
 pure objects_of(target: Str) -> Str {
-  if target == "x86_64" { "/xld/.work/tmp/runtime-fixture/objects-x86_64" } else { "/xld/.work/tmp/runtime-fixture/objects" }
+  if target == "x86_64" { "/xld/.work/tmp/runtime-fixture/objects-x86_64" } else { "/xld/.work/tmp/runtime-fixture/objects-aarch64" }
 }
 
 pure sysroot_of(target: Str) -> Str {

@@ -97,6 +97,46 @@ Phase lines go to a file (`XLD_TIMING=<file>`) and never to stdout, so the TSV s
 a contended host wall and RSS move with the load; the recorded load per round shows how comparable
 a run was.
 
+## Baselines
+
+`conformance/perf.tsv` holds the recorded baselines, measured at `71e0ce9`. Both are three
+alternating rounds with `XLD_TIMING` on for xld, on native hosts:
+
+| | x86_64 mold | x86_64 xld | aarch64 mold | aarch64 xld |
+| --- | --- | --- | --- | --- |
+| host | threadripper, load 12-17 | same | mac lab, load 2-5 in VM | same |
+| wall (median) | 197 ms | 46,864 ms | 2,086 ms | 75,362 ms |
+| CPU, user+system (median) | 2 ms | 46,340 ms | 79 ms | 72,473 ms |
+| peak RSS (median) | 45.2 MB | 482.2 MB | 37.1 MB | 533.4 MB |
+| output bytes | 6,418,552 | 6,393,936 | 6,827,608 | 6,823,728 |
+| execution allocations (`runtime-stats`) | — | 113.8 M, 46.82 GB, 400 MB peak | — | 95.2 M, 47.91 GB, 450 MB peak |
+
+Round 1 phase wall ms (CPU ticks in parentheses):
+
+| phase | x86_64 | aarch64 |
+| --- | --- | --- |
+| load | 102 (8) | 1,100 (112) |
+| select | 17,120 (1,707) | 8,057 (802) |
+| prepass | 715 (71) | 1,186 (118) |
+| gc | 1,619 (160) | 2,595 (254) |
+| icf | 13 (0) | 8 (0) |
+| merge | 7,180 (715) | 11,550 (1,154) |
+| resolve | 880 (89) | 2,030 (201) |
+| dynamic | 585 (58) | 1,025 (102) |
+| resolve2 | 62 (5) | 268 (22) |
+| layout | 1,213 (121) | 2,542 (252) |
+| emit | 13,881 (1,385) | 30,240 (3,024) |
+| stamp | 25 (2) | 307 (30) |
+| publish | 56 (6) | 1,656 (227) |
+| total | 43,451 (4,327) | 62,564 (6,298) |
+
+`select` and `emit` dominate on both processors (`emit` 48% on aarch64, `select` 39% on x86_64);
+`merge` is 16-18%. The rest of the wall time is XSH preparation before `enter`. On x86_64 the
+phase total is 43.5 s of the 46.9 s wall and the `runtime-stats` execution figures are 46.8 GB in
+113.8 M allocations. Both outputs are smaller than mold's (24,616 B on x86_64, 3,880 B on aarch64)
+and pass `verify.xsh`, `compare.xsh` and the runtime behavior check. The aarch64 samples moved
+between 73.3 s and 81.2 s wall across rounds, so wall and RSS are context, not ratchet gates.
+
 ## Substrate adoption
 
 Generic XSH improvements measured by the LAB-9/LAB-10 lane (shared/frozen list evaluation,

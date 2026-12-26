@@ -65,7 +65,7 @@ prepared objects against the manifest before entering the lab.
 `TARGET=x86_64 sh dev/runtime-fixture/prepare.sh` builds the same runtime crate closure for
 `x86_64-unknown-linux-musl` from the pinned image's precompiled x86_64 std (`+aes,+sha,+crt-static`).
 Its manifest is `dev/runtime-fixture/inputs.x86_64.tsv` (1217 objects, 35,138,392 bytes), and its
-objects live in `.work/tmp/runtime-fixture/objects-x86_64`. `TARGET=x86_64 sh
+objects live in `.work/tmp/runtime-fixture/objects-x86_64` (the aarch64 objects in `objects-aarch64`). `TARGET=x86_64 sh
 dev/runtime-fixture/run.sh` links with `-m elf_x86_64` and `/opt/sysroot/x86_64` and passes the
 target to `compare.xsh`. The x86_64 closure was built and measured on the native amd64 threadripper
 lab host; the macOS arm64 host only builds and runs the aarch64 target. Two prepares on the pinned

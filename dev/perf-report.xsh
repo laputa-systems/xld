@@ -327,7 +327,7 @@ proc record(found: Candidate, path: Path) -> Result[Unit] {
   var kept: List[Str] = []
   if path.exists() {
     for line in path.read_text().lines() {
-      if line.is_empty() { continue }
+      if line.is_empty() or line.starts_with("#") { continue }
       let fields = line.split("\t")
       if fields.len() > 1 and fields[0] == "baseline" and fields[1] == found.target { continue }
       kept += [line]
