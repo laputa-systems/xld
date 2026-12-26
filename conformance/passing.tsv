@@ -50,6 +50,7 @@ donor/arch-x86_64-note-section-order	x86_64	native
 donor/arch-x86_64-note2	x86_64	native
 donor/arch-x86_64-personality-endbr	x86_64	native
 donor/arch-x86_64-plt	x86_64	native
+donor/arch-x86_64-relax	x86_64	native
 donor/arch-x86_64-reloc	x86_64	native
 donor/arch-x86_64-reloc-overflow	x86_64	native
 donor/arch-x86_64-section-alignment	x86_64	native
