@@ -380,6 +380,9 @@ test a_plain_static_link_is_let_through {
   assert refused_option(["-static", "-z", "cet-report=none", "-z", "bti-report=none", "-z", "gcs-report=none", "a.o"]) == ""
   assert refused_option(["-static", "-pie", "-Bsymbolic", "a.o"]) == ""
   assert refused_option(["-r", "-Bsymbolic", "a.o"]) == ""
+  assert refused_option(["--dynamic-list-data", "a.o"]) == ""
+  assert refused_option(["--start-stop", "a.o"]) == ""
+  assert refused_option(["-z", "start-stop-visibility=protected", "a.o"]) == ""
   assert refused_option(["-pie", "--pack-dyn-relocs=relr", "a.o"]) == ""
   assert refused_option(["-pie", "-z", "pack-relative-relocs", "a.o"]) == ""
   assert refused_option(["-pie", "--use-android-relr-tags", "a.o"]) == ""
@@ -391,16 +394,13 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-soname", "x"],
     ["--relocatable-merge-sections"],
     ["--no-allow-shlib-undefined"],
-    ["--dynamic-list-data"],
     ["-rpath", "x"],
     ["--disable-new-dtags"],
     ["--exclude-libs=ALL"],
     ["--no-apply-dynamic-relocs"],
     ["--package-metadata=x"],
     ["--compact-debug"],
-    ["--start-stop"],
     ["-z", "nodelete"],
-    ["-z", "start-stop-visibility=protected"],
     ["-z", "rewrite-endbr"],
     ["-z", "dynamic-undefined-weak"],
     ["-z", "gcs-report-dynamic=warning"],
