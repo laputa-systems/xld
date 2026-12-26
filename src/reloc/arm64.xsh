@@ -73,7 +73,8 @@ export const R_AARCH64_TLSDESC_ADD_LO12 = 564
 export const R_AARCH64_TLSDESC_CALL = 569
 ## The dynamic relocation that fills a thread-local descriptor.
 export const R_AARCH64_TLSDESC = 1031
-const R_AARCH64_TLS_DTPREL64 = 1029
+## The 64-bit offset from the start of a thread-local block, which fills a general-dynamic slot.
+export const R_AARCH64_TLS_DTPREL64 = 1029
 ## The 64-bit offset from the thread pointer, which fills a thread-pointer slot.
 export const R_AARCH64_TLS_TPREL64 = 1030
 
@@ -470,6 +471,7 @@ export pure encode(kind: Int, before: Bytes, operands: relocation.Operands) -> R
     if !fits(distance, -32768, 32768) { return Err(out_of_range(distance, -32768, 32768)) }
     return instruction(before, IMMEDIATE_14, distance.word_sar(2).word_shl(5))
   }
+  if operands.weak_undefined and (kind == R_AARCH64_CALL26 or kind == R_AARCH64_JUMP26) { return instruction_word(3573751839) }
   if distance.word_and(3) != 0 { return Err(misaligned(distance, 4)) }
   if !fits(distance, -134217728, 134217728) { return Err(out_of_range(distance, -134217728, 134217728)) }
   instruction(before, IMMEDIATE_26, distance.word_sar(2))

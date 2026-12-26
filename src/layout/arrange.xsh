@@ -5,6 +5,7 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
+use src.layout.debug_sort
 use src.layout.initfini
 use src.layout.names
 use src.layout.notes
@@ -124,7 +125,7 @@ pure sort_key(chunk: plan.Chunk, pie: Bool, bind_now: Bool) -> Int {
   base * 16 + tie
 }
 
-pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: placement.Prepared, order_regular: Bool, binary: Bool) -> Result[List[plan.Chunk], failure.LinkError] {
+pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: placement.Prepared, order_regular: Bool, binary: Bool, sort_debug: Bool = false) -> Result[List[plan.Chunk], failure.LinkError] {
   var chunks: List[plan.Chunk] = []
   var known: Map[Int] = {}
   for object_index, unit in objects {
@@ -154,7 +155,7 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
     }
   }
   let aligned = placement.section_aligned(chunks, prepared)
-  let ordered = placement.ordered_members(aligned, objects, prepared)
+  let ordered = debug_sort.sort_chunks(placement.ordered_members(aligned, objects, prepared), objects, sort_debug)
   if !order_regular { return Ok(ordered) }
   let code = [chunk for chunk in ordered if rank(chunk.kind, chunk.flags) == 1] |> sort-by { |chunk| chunk.name }
   var named: List[plan.Chunk] = []
@@ -207,14 +208,14 @@ pure template_segment(chunks: List[plan.Chunk]) -> plan.Segment {
 ## Lays out an output. Segments with different permissions never share a page. Thread-local sections form a PT_TLS segment
 ## inside the data segment. A position-independent output has base address 0, and its RELRO region (see
 ## src/layout/relro.xsh) comes first among the writable sections and ends on a page boundary.
-export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind = request.Static, bind_now: Bool = false, options: segs.Options = segs.Options(), settings: placement.Settings = placement.Settings()) -> Result[plan.Layout, failure.LinkError] {
+export pure arrange(resolution: plan.Resolution, machine: request.Machine, limits: request.Limits, kind: request.OutputKind = request.Static, bind_now: Bool = false, options: segs.Options = segs.Options(), settings: placement.Settings = placement.Settings(), sort_debug: Bool = false) -> Result[plan.Layout, failure.LinkError] {
   let prepared = placement.prepare(settings)?
   let policy = segs.policy(machine, options)?
   let page = policy.page
   let pie = relro.position_independent(kind)
   let ordered = pie or kind == request.Exec
   let base = placement.base_address(prepared, kind, page)?
-  var chunks = gather(resolution.objects, ordered, bind_now, prepared, prepared.section_order.is_empty(), policy.binary)?
+  var chunks = gather(resolution.objects, ordered, bind_now, prepared, prepared.section_order.is_empty(), policy.binary, sort_debug)?
   if chunks.len() + 4 > abi.MOST_OUTPUT_SECTIONS {
     return Err(failure.unsupported(f"too many output sections: {chunks.len() + 4}"))
   }
@@ -274,6 +275,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   var relro_offset = 0
   var relro_file_end = 0
   var relro_end: Int? = null
+  var template_cursor = address
   for index in range(chunks.len()) {
     let chunk = chunks[index]
     let own_rank = rank(chunk.kind, chunk.flags)
@@ -297,6 +299,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
       offset = moved.offset
       previous_flags = chunk_flags
       new_segment = true
+      template_cursor = address
     }
     let in_relro = relro_enabled and (own_rank == 2 or own_rank == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags)
     if relro_start != null and relro_end == null and !in_relro {
@@ -312,10 +315,11 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
         }
       }
       address = end
+      template_cursor = address
       relro_end = end
     }
-    let start = align_up(address, chunk.align)
     let beyond = is_tbss(chunk.kind, chunk.flags)
+    let start = if beyond { align_up(template_cursor, chunk.align) } else { align_up(address, chunk.align) }
     let file_chunk = own_rank != 3 and !beyond
     # A segment's file offset follows its address: start a zero-filled segment at start too, so later chunks in it
     # measure their bytes from the segment's start.
@@ -334,12 +338,13 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
         if chunk.align > segments[last].align { segments[last].align = chunk.align }
       }
     }
-    # The section after .tbss starts where .tdata ended: only the template, not the address space, has room for .tbss.
+    # .tbss sections take addresses in the thread-local template, not in the loaded address space.
     if !beyond { address = start + chunk.size }
     chunks[index].address = start
     chunks[index].offset = offset
     for piece in chunk.pieces { addresses[piece.object][piece.section] = start + piece.offset }
     if own_rank != 3 and !beyond { offset += chunk.size }
+    if is_tls(chunk.flags) and beyond { template_cursor = start + chunk.size } else { template_cursor = address }
     if in_relro and !beyond and chunk.kind != abi.SHT_NOBITS { relro_file_end = offset }
     if offset > limits.output_bytes { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"output exceeds {limits.output_bytes} bytes")) }
     if !policy.binary {
@@ -430,6 +435,13 @@ pure bss_start(layout: plan.Layout) -> Int {
   if zero.is_empty() { image_edge(layout, 0, true) } else { zero[0].address }
 }
 
+pure tls_block_start(layout: plan.Layout) -> Result[Int, failure.LinkError] {
+  for segment in layout.segments {
+    if segment.kind == abi.PT_TLS { return Ok(segment.address) }
+  }
+  Err(failure.unsupported("thread-local module base in an output without thread-local data"))
+}
+
 pure section_address(resolution: plan.Resolution, layout: plan.Layout, owner: Int, index: Int, symbol: object.Symbol, in_file: Bool) -> Result[Int, failure.LinkError] {
   var base = layout.addresses[owner][index]
   if base == null and in_file { base = layout.positions[owner][index] }
@@ -481,6 +493,7 @@ export pure place_address(layout: plan.Layout, place: object.Place, value: Int) 
       let found = edges(layout, name)?
       Ok(placement.physical_address(layout, found.start) + (found.end - found.start))
     }
+    object.TlsBlockStart => tls_block_start(layout)
   }
 }
 
@@ -513,5 +526,6 @@ pure address_of(resolution: plan.Resolution, layout: plan.Layout, site: plan.Sit
       let found = edges(layout, name)?
       Ok(placement.physical_address(layout, found.start) + (found.end - found.start))
     }
+    object.TlsBlockStart => tls_block_start(layout)
   }
 }

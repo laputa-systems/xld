@@ -53,6 +53,23 @@ export pure module_key(unit: object.Object, object_index: Int, symbol_index: Int
   f"m:{key(unit, object_index, symbol_index)}"
 }
 
+## The key of a symbol's two-word general-dynamic block.
+export pure tlsgd_key(unit: object.Object, object_index: Int, symbol_index: Int) -> Str {
+  f"gd:{key(unit, object_index, symbol_index)}"
+}
+
+## Whether a local-dynamic sequence will be rewritten in place, so its module block needs no slot.
+export pure relaxes_tlsld(machine: request.Machine, kind: request.OutputKind, relax: Bool) -> Bool {
+  machine == request.Amd64 and relax and (kind is request.Pie or kind is request.Exec)
+}
+
+pure dtpoff_kind(machine: request.Machine) -> Int {
+  match machine {
+    request.Amd64 => amd64.R_X86_64_DTPOFF64
+    request.Arm64 => arm64.R_AARCH64_TLS_DTPREL64
+  }
+}
+
 # A slot that only reserves table space has no symbol of its own.
 pure placeholder() -> object.Symbol {
   object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.Absolute)
@@ -75,7 +92,7 @@ pure slot_symbol(unit: object.Object, object_index: Int, symbol_index: Int) -> o
 # A null fill reserves space that the dynamic linker fills: a thread-local descriptor or module block.
 type Table = {slots: Map[Int], symbols: List[object.Symbol], fills: List[Int?], base_needed: Bool}
 
-pure collect(objects: List[object.Object], machine: request.Machine, dynamic: Bool) -> Table {
+pure collect(objects: List[object.Object], machine: request.Machine, dynamic: Bool, relax_tlsld: Bool = false) -> Table {
   var table = Table(slots: {}, symbols: [], fills: [], base_needed: false)
   for object_index, unit in objects {
     for section_index, entries in unit.relocations {
@@ -85,6 +102,7 @@ pure collect(objects: List[object.Object], machine: request.Machine, dynamic: Bo
         if meaning is relocation.GotBase or meaning is relocation.GotOffset { table.base_needed = true }
         if meaning is relocation.Descriptor or meaning is relocation.ModuleSlot {
           if !dynamic { continue }
+          if meaning is relocation.ModuleSlot and relax_tlsld { continue }
           let name = if meaning is relocation.Descriptor { descriptor_key(unit, object_index, entry.symbol) } else { module_key(unit, object_index, entry.symbol) }
           if name in table.slots { continue }
           table.slots[name] = table.symbols.len()
@@ -92,7 +110,16 @@ pure collect(objects: List[object.Object], machine: request.Machine, dynamic: Bo
           table.fills += [null, null]
           continue
         }
-        if !(meaning is relocation.Slot or meaning is relocation.TpSlot) { continue }
+        if meaning is relocation.TlsGd {
+          if !dynamic { continue }
+          let name = tlsgd_key(unit, object_index, entry.symbol)
+          if name in table.slots { continue }
+          table.slots[name] = table.symbols.len()
+          table.symbols += [placeholder(), slot_symbol(unit, object_index, entry.symbol)]
+          table.fills += [null, dtpoff_kind(machine)]
+          continue
+        }
+        if !(meaning is relocation.Slot or meaning is relocation.SlotOffset or meaning is relocation.TpSlot) { continue }
         # A load that is rewritten to an immediate move never reads the slot. A dynamic output keeps its dynamic form.
         if !dynamic and tls.rewrites(machine, unit.sections[section_index].data, entry) { continue }
         let name = if meaning is relocation.TpSlot { tp_key(unit, object_index, entry.symbol) } else { key(unit, object_index, entry.symbol) }
@@ -107,8 +134,8 @@ pure collect(objects: List[object.Object], machine: request.Machine, dynamic: Bo
 }
 
 ## The slot number of every symbol that has one.
-export pure slots(objects: List[object.Object], machine: request.Machine, dynamic: Bool = false) -> Map[Int] {
-  collect(objects, machine, dynamic).slots
+export pure slots(objects: List[object.Object], machine: request.Machine, dynamic: Bool = false, relax_tlsld: Bool = false) -> Map[Int] {
+  collect(objects, machine, dynamic, relax_tlsld).slots
 }
 
 pure refers_to_table(objects: List[object.Object], sites: Map[plan.Site]) -> Bool {
@@ -123,8 +150,8 @@ pure refers_to_table(objects: List[object.Object], sites: Map[plan.Site]) -> Boo
 
 ## The table .got, and _GLOBAL_OFFSET_TABLE_ at its start when something refers to the table's address; on x86-64 its
 ## place is the start of .got.plt. A table with no slot that is still needed has one reserved slot, so that the section exists.
-export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, dynamic: Bool = false) -> linker.Part {
-  let table = collect(objects, machine, dynamic)
+export pure part(objects: List[object.Object], sites: Map[plan.Site], machine: request.Machine, dynamic: Bool = false, relax_tlsld: Bool = false) -> linker.Part {
+  let table = collect(objects, machine, dynamic, relax_tlsld)
   let named = refers_to_table(objects, sites)
   if table.symbols.is_empty() and !table.base_needed and !named { return linker.Part(sections: [], symbols: [], relocations: []) }
   let count = if table.symbols.is_empty() { 1 } else { table.symbols.len() }
@@ -185,4 +212,10 @@ export pure descriptor_address(resolution: plan.Resolution, layout: plan.Layout,
 export pure module_slot_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[object_index]
   address_of(resolution, layout, unit, module_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
+}
+
+## The address of the general-dynamic block of symbol symbol_index of object object_index.
+export pure tlsgd_address(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, symbol_index: Int) -> Result[Int, failure.LinkError] {
+  let unit = resolution.objects[object_index]
+  address_of(resolution, layout, unit, tlsgd_key(unit, object_index, symbol_index), unit.symbols[symbol_index].name)
 }

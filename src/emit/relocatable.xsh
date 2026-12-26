@@ -90,7 +90,7 @@ pure survey(objects: List[object.Object]) -> Result[Survey, failure.LinkError] {
     }
     if at.len() != unit.groups.len() { return Err(failure.malformed(unit.name, "the group sections do not match the groups read")) }
     for number, group in unit.groups {
-      if group.comdat {
+      if group.comdat and !group.signature.starts_with("wm4.") {
         if group.signature in seen {
           dead[owner][at[number]] = true
           for member in group.members { dead[owner][member] = true }
@@ -181,6 +181,10 @@ pure local_entry(unit: object.Object, spots: List[Spot], symbol: object.Symbol, 
   let info = abi.STB_LOCAL * 16 + symbol.kind
   match symbol.place {
     object.InSection(section) => {
+      # A group signature symbol names its group section, which the output regenerates.
+      if unit.sections[section].kind == abi.SHT_GROUP {
+        return Ok(Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: abi.SHN_ABS, value: symbol.value, size: symbol.size))
+      }
       let spot = spots[section]
       if spot.out < 0 { return Ok(null) }
       Ok(Entry(name: symbol.name, info: info, other: symbol.visibility, shndx: shift + spot.out + 1, value: shifted(unit, symbol, spot.offset)?, size: symbol.size))
