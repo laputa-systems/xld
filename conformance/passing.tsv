@@ -65,6 +65,7 @@ donor/comment	x86_64	native
 donor/common-archive	aarch64	native
 donor/common-merge	aarch64	native
 donor/common-ref	aarch64	native
+donor/common-symbols	aarch64	native
 donor/compress-debug-sections	aarch64	native
 donor/compress-debug-sections	x86_64	native
 donor/compress-debug-sections-zlib-level	aarch64	native
@@ -221,6 +222,8 @@ donor/hello-dynamic	x86_64	native
 donor/hello-static	aarch64	native
 donor/hello-static	x86_64	native
 donor/help	aarch64	native
+donor/hidden-undef-shared	aarch64	native
+donor/hidden-weak-undef	aarch64	native
 donor/icf	aarch64	native
 donor/icf	x86_64	native
 donor/icf-addrsig-mixed	aarch64	native
@@ -456,6 +459,7 @@ donor/strip	aarch64	native
 donor/strip	x86_64	native
 donor/strip-debug	aarch64	native
 donor/strip-debug	x86_64	native
+donor/stt-common	aarch64	native
 donor/symbol-rank	aarch64	native
 donor/symbol-rank	x86_64	native
 donor/symbol-version	aarch64	native
@@ -640,6 +644,7 @@ donor/weak-undef	aarch64	native
 donor/weak-undef	x86_64	native
 donor/weak-undef-dso	aarch64	native
 donor/weak-undef-dso	x86_64	native
+donor/weak-undef-far-call	aarch64	native
 donor/weak-undef2	aarch64	native
 donor/weak-undef2	x86_64	native
 donor/weak-undef4	aarch64	native
