@@ -192,6 +192,7 @@ export type Request = {
   compress_debug_sections: DebugCompression = DEFAULT_DEBUG,
   shuffle_sections: Shuffle = DEFAULT_SHUFFLE,
   repro: Bool = false,
+  color_diagnostics: Bool = false,
   start_stop: Bool = false,
   gdb_index: Bool = false,
   print_dependencies: Bool = false,

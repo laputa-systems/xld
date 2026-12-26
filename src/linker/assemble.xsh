@@ -12,6 +12,7 @@ use src.linker.commons
 use src.linker.defsym
 use src.linker.dynamicout
 use src.linker.got
+use src.linker.packagemeta
 use src.layout.section_order
 use src.linker.staticpie
 use src.linker.versioning
@@ -73,6 +74,7 @@ export pure linker_object(objects: List[object.Object], sites: Map[plan.Site], m
     properties,
     commons_part,
     buildid.part(wanted.build_id),
+    packagemeta.part(wanted.package_metadata),
     defsym.unshadowed(edges, aliases),
     got_part,
     aliases,
