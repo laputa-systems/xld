@@ -63,6 +63,27 @@ test symbols_in_a_discarded_section_become_undefined_and_others_stay {
   assert both[1].symbols[1].place == object.InSection(2)
 }
 
+test the_ignored_x86_thunk_linkonce_sections_are_dropped {
+  let unit_with_thunk = object.Object(
+    name: "a.o", machine: request.Amd64,
+    sections: [
+      object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""),
+      object.Section(name: ".gnu.linkonce.t.__x86.get_pc_thunk.bx", kind: abi.SHT_PROGBITS, flags: 6, align: 1, entry_size: 0, size: 1, link: 0, info: 0, data: b"x"),
+      object.Section(name: ".gnu.linkonce.t.keep", kind: abi.SHT_PROGBITS, flags: 6, align: 1, entry_size: 0, size: 1, link: 0, info: 0, data: b"y"),
+    ],
+    symbols: [
+      object.Symbol(name: "", value: 0, size: 0, bind: 0, kind: 0, visibility: 0, place: object.Undefined),
+      object.Symbol(name: "__x86.get_pc_thunk.bx", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1)),
+    ],
+    first_global: 1,
+    relocations: [[], [], []],
+  )
+  let kept = comdat.deduplicate([unit_with_thunk])
+  assert kept[0].sections[1].kind == abi.SHT_NULL
+  assert kept[0].sections[2].kind == abi.SHT_PROGBITS
+  assert kept[0].symbols[1].place == object.Undefined
+}
+
 test groups_that_are_not_comdat_stay {
   let kept = comdat.deduplicate([unit("a.o", [grouped("f", false)]), unit("b.o", [grouped("f", false)])])
   assert kept[1] == unit("b.o", [grouped("f", false)])

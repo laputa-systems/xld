@@ -3,6 +3,8 @@
 use src.contracts.abi
 use src.contracts.object
 
+const IGNORED_LINKONCE = [".gnu.linkonce.t.__x86.get_pc_thunk.bx", ".gnu.linkonce.t.__i686.get_pc_thunk.bx", ".gnu.linkonce.d.DW.ref.__gxx_personality_v0"]
+
 type Found = {dropped: List[Bool], seen: Map[Int], owners: List[Int]}
 
 # Marks the members of every COMDAT group whose signature an earlier group, in this or an earlier object, already has.
@@ -76,15 +78,52 @@ pure drop(unit: object.Object, dropped: List[Bool], owners: List[Int], object_in
   {...unit, sections: sections, symbols: symbols, relocations: relocations}
 }
 
+pure ignored_section(section: object.Section) -> Bool {
+  section.kind != abi.SHT_NULL and section.kind != abi.SHT_GROUP and section.name in IGNORED_LINKONCE
+}
+
+pure without_ignored(unit: object.Object) -> object.Object {
+  var gone: List[Bool] = []
+  var any = false
+  for section in unit.sections {
+    let dead = ignored_section(section)
+    gone += [dead]
+    if dead { any = true }
+  }
+  if !any { return unit }
+  var sections: List[object.Section] = []
+  for index, section in unit.sections {
+    sections += [if gone[index] { discarded_section(section) } else { section }]
+  }
+  var symbols: List[object.Symbol] = []
+  for index, symbol in unit.symbols {
+    var updated = symbol
+    if index >= unit.first_global {
+      match symbol.place {
+        object.InSection(target) => if target < gone.len() and gone[target] { updated = {...symbol, place: object.Undefined} }
+        else => ()
+      }
+    }
+    symbols += [updated]
+  }
+  var relocations: List[List[object.Relocation]] = []
+  for index, entries in unit.relocations {
+    if index < gone.len() and gone[index] { relocations += [[]] } else { relocations += [entries] }
+  }
+  {...unit, sections: sections, symbols: symbols, relocations: relocations}
+}
+
 ## Keeps the first COMDAT group of each signature in input order and discards the rest. The members of a discarded group
 ## are discarded sections, and the global symbols defined in them become undefined, so they resolve to the kept copy.
 ## Every group section is discarded too, kept groups included: an executable has none.
+## The x86 get_pc_thunk and __gxx_personality_v0 linkonce sections are ignored as the donor ignores them.
 ## A local symbol in a discarded section stays; only relocations in debug sections and .eh_frame are redirected to the
 ## null symbol, and in a loaded section such a reference fails when the symbol's address is needed.
 export pure deduplicate(objects: List[object.Object]) -> List[object.Object] {
   var seen: Map[Int] = {}
   var result: List[object.Object] = []
-  for object_index, unit in objects {
+  for object_index, original in objects {
+    let unit = without_ignored(original)
     let found = losers(unit, seen, object_index)
     seen = found.seen
     result += [if unit.groups.is_empty() { unit } else { drop(unit, found.dropped, found.owners, object_index) }]
