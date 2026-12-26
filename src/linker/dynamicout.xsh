@@ -77,7 +77,9 @@ export pure external_names(objects: List[object.Object], libraries: List[inputs.
     for unit in objects {
       for index in range(unit.first_global, unit.symbols.len()) {
         let symbol = unit.symbols[index]
-        if symbol.place is object.Undefined { names[symbol.name] = true }
+        if !(symbol.place is object.Undefined) { continue }
+        if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
+        names[symbol.name] = true
       }
     }
   }

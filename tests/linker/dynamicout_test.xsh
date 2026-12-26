@@ -143,6 +143,28 @@ test a_weak_reference_keeps_a_library_import_weak {
 }
 
 
+test a_hidden_weak_undefined_reference_is_not_a_dynamic_symbol {
+  let machine = request.Amd64
+  let visible = weak_call_object(machine, R_X86_64_PLT32, "foo")
+  assert "foo" in dynamicout.external_names([visible], [], request.Shared)
+  let code = section(".text", abi.SHT_PROGBITS, SHF_ALLOC + SHF_EXECINSTR, 4, b"\0\0\0\0")
+  let hidden = object.Object(
+    name: "a.o", machine: machine,
+    sections: [section("", abi.SHT_NULL, 0, 0, b""), code],
+    symbols: [
+      object.Symbol(name: "_start", value: 0, size: 0, bind: abi.STB_GLOBAL, kind: 2, visibility: 0, place: object.InSection(1)),
+      object.Symbol(name: "foo", value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 2, place: object.Undefined),
+    ],
+    first_global: 0,
+    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PLT32, symbol: 1, addend: 0)]],
+  )
+  assert !("foo" in dynamicout.external_names([hidden], [], request.Shared))
+  let shared = request.Request(inputs: [], limits: request.Limits(), output_kind: request.Shared)
+  let built = dynamicout.parts([hidden], base_object(machine), {}, machine, shared, [], {})?
+  let dynstr = [part for part in built if !part.sections.is_empty() and part.sections[0].name == ".dynstr"][0].sections[0].data
+  assert dynstr.find(b"foo") == null
+}
+
 test dynamic_section_declares_init_and_fini_arrays {
   let machine = request.Amd64
   let array = section(".init_array", abi.SHT_INIT_ARRAY, SHF_ALLOC + 1, 8, bytes.zero(8)?)
