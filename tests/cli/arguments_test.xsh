@@ -400,8 +400,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["--compact-debug"],
     ["--repro"],
     ["--start-stop"],
-    ["-C", "d"],
-    ["--chroot=d"],
     ["-z", "nodelete"],
     ["-z", "start-stop-visibility=protected"],
     ["-z", "rewrite-endbr"],
@@ -437,6 +435,8 @@ test segment_shape_options_are_honored {
   ] {
     assert refused_option(argv) == "", argv.join(" ")
   }
+  assert parsed(["-C", "d"]).directory == "d"
+  assert parsed(["--chroot=/root"]).chroot == "/root"
   assert parsed(["-N"]).omagic
   assert parsed(["-n"]).nmagic
   assert parsed(["--nmagic"]).nmagic

@@ -2,6 +2,7 @@ use src.contracts.failure
 use src.contracts.request
 use src.io.inputs
 use src.io.scripts
+use src.report.diagnostics
 use src.script.expr
 use src.script.parse
 
@@ -136,7 +137,7 @@ test an_absolute_name_without_a_sysroot_is_opened_as_it_is_and_never_searched {
 proc missing() -> Str {
   match fp"/no/such/dir/y.o".read_bytes() {
     Ok(_) => ""
-    Err(problem) => problem.message
+    Err(problem) => diagnostics.reason(problem.message)
   }
 }
 

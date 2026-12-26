@@ -9,6 +9,7 @@ use src.cli.table
 use src.cli.values
 use src.contracts.failure
 use src.contracts.request
+use src.io.rooting
 use src.version.pattern
 
 ## What the command line asks for. `announce` holds the version banners `-v` and `-V` print before a link or exit.
@@ -507,6 +508,15 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
 }
 
 # What the command line decides only as a whole.
+pure rooted_report(root: Str, target: request.ReportTo?) -> request.ReportTo? {
+  if target == null { return null }
+  let given = target ?? request.ToStdout
+  match given {
+    request.ToStdout => request.ToStdout
+    request.ToFile(path) => request.ToFile(rooting.join(root, path))
+  }
+}
+
 pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
   var r = progress.wanted
   let is_static = progress.is_static or progress.relocatable
@@ -538,6 +548,13 @@ pure finish(progress: Progress) -> Result[request.Request, failure.LinkError] {
   }
   if r.strip == request.StripAll and r.emit_relocs and !progress.relocatable {
     return Err(usage("--strip-all may not be used with --emit-relocs"))
+  }
+  if r.chroot != null {
+    let root = r.chroot ?? ""
+    if !root.is_empty() {
+      r.map = rooted_report(root, r.map)
+      r.dependency_file = rooted_report(root, r.dependency_file)
+    }
   }
   if r.sysroot != null {
     let root = r.sysroot ?? ""

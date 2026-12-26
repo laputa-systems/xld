@@ -6,6 +6,7 @@ use src.contracts.failure
 use src.contracts.request
 use src.elf.fields
 use src.elf.shared as elfshared
+use src.io.rooting
 use src.io.scripts
 use src.resolve.select as selection
 use src.report.diagnostics
@@ -54,7 +55,7 @@ pure not_found(name: Str) -> failure.LinkError {
 
 ## The file `-lNAME` names: `libNAME.so` then `libNAME.a` in each directory, only `libNAME.a` when linking statically,
 ## and for `-l:NAME` exactly NAME.
-export proc find_library(directories: List[Str], name: Str, is_static: Bool) -> Result[Str, failure.LinkError] {
+export proc find_library(directories: List[Str], name: Str, is_static: Bool, chroot: Str = "") -> Result[Str, failure.LinkError] {
   var wanted: List[Str] = []
   if name.starts_with(":") {
     var exact = name.byte_slice(1)
@@ -67,7 +68,8 @@ export proc find_library(directories: List[Str], name: Str, is_static: Bool) -> 
   }
   for directory in directories {
     for file in wanted {
-      let path = if directory.is_empty() { file } else { f"{directory}/{file}" }
+      let candidate = if directory.is_empty() { file } else { f"{directory}/{file}" }
+      let path = rooting.under(chroot, candidate)
       if scripts.present(fp"{path}") { return Ok(path) }
     }
   }
@@ -140,8 +142,9 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, search
   var external: Map[Bytes] = {}
   if data.starts_with(b"!<thin>\n") {
     let base = fp"{path}".parent()
+    let chroot = wanted.chroot ?? ""
     for member in reader.members(path, data)? {
-      let at = if member.name.starts_with("/") { fp"{member.name}" } else { base / member.name }
+      let at = if member.name.starts_with("/") { fp"{rooting.under(chroot, member.name)}" } else { base / member.name }
       next.opened += [at.display()]
       let contents = read_file(at.display(), next, wanted.limits)?
       next.total += contents.len()
@@ -169,7 +172,7 @@ proc add_script(walk: Walk, path: Str, data: Bytes, wanted: request.Request, dep
   for named in contents.files {
     match named.target {
       scripts.Opened(file) => next = add_file(next, file, wanted, depth + 1, order: order)?
-      scripts.Searched(library) => next = add_file(next, find_library(wanted.library_paths, library, next.state.is_static)?, wanted, depth + 1, true, order: order)?
+      scripts.Searched(library) => next = add_file(next, find_library(wanted.library_paths, library, next.state.is_static, wanted.chroot ?? "")?, wanted, depth + 1, true, order: order)?
     }
   }
   Ok(next)
@@ -202,11 +205,24 @@ export proc load_all(wanted: request.Request) -> Result[Loaded, failure.LinkErro
     found: scripts.Contents(files: [], provides: [], assignments: [], versions: []),
   )
   var order = 0
+  let chroot = wanted.chroot ?? ""
   for input in wanted.inputs {
     match input {
-      request.File(path) => { walk = add_file(walk, path, wanted, 0, order: order)?; order += 1 }
-      request.Library(name) => { walk = add_file(walk, find_library(wanted.library_paths, name, walk.state.is_static)?, wanted, 0, true, order: order)?; order += 1 }
-      request.Script(path) => { walk = add_file(walk, path, wanted, 0, order: order)?; order += 1 }
+      request.File(path) => {
+        let host = rooting.under(chroot, path)
+        walk = add_file(walk, host, wanted, 0, order: order)?
+        order += 1
+      }
+      request.Library(name) => {
+        let host = find_library(wanted.library_paths, name, walk.state.is_static, chroot)?
+        walk = add_file(walk, host, wanted, 0, true, order: order)?
+        order += 1
+      }
+      request.Script(path) => {
+        let host = rooting.under(chroot, path)
+        walk = add_file(walk, host, wanted, 0, order: order)?
+        order += 1
+      }
       request.StartGroup => ()
       request.EndGroup => ()
       request.State(state) => walk = change(walk, state)

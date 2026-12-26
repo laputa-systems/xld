@@ -16,6 +16,7 @@ use src.io.entropy
 use src.io.files
 use src.io.inputs
 use src.io.report
+use src.io.rooting
 use src.io.scripts
 use src.io.version_files
 use src.layout.arrange
@@ -125,10 +126,9 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: wanted.package_metadata != null, option: "--package-metadata"),
     Refusal(asked: wanted.spare_dynamic_tags != 5 and !static_pie, option: "--spare-dynamic-tags"),
     Refusal(asked: wanted.compact_debug, option: "--compact-debug"),
+
     Refusal(asked: wanted.repro, option: "--repro"),
     Refusal(asked: wanted.start_stop, option: "--start-stop"),
-    Refusal(asked: wanted.directory != null, option: "-C"),
-    Refusal(asked: wanted.chroot != null, option: "--chroot"),
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
@@ -379,8 +379,26 @@ export proc build(wanted: request.Request) -> Result[Bytes, failure.LinkError] {
   Ok(build_report(wanted)?.image)
 }
 
-## Links and publishes the output. On failure the output path is untouched.
-export proc link(wanted: request.Request, command_line: List[Str] = []) -> Result[Unit, failure.LinkError] {
+# Resolves the files the donor reads before `-C` changes the directory: --retain-symbols-file and dynamic lists.
+pure resolve_pre(wanted: request.Request, cwd: Path) -> request.Request {
+  let chroot = wanted.chroot ?? ""
+  var r = wanted
+  if let path = wanted.retain_symbols_file { r.retain_symbols_file = rooting.pre_chdir(chroot, cwd, path) }
+  if !wanted.dynamic_list.is_empty() {
+    var lists: List[request.DynamicList] = []
+    for source in wanted.dynamic_list {
+      match source {
+        request.DynamicFile(path) => lists += [request.DynamicFile(rooting.pre_chdir(chroot, cwd, path))]
+        request.DynamicPattern(pattern) => lists += [request.DynamicPattern(pattern)]
+      }
+    }
+    r.dynamic_list = lists
+  }
+  r
+}
+
+proc link_here(wanted: request.Request, command_line: List[Str]) -> Result[Unit, failure.LinkError] {
+  let chroot = wanted.chroot ?? ""
   let mode = if wanted.output_kind == request.Relocatable { 0o644 } else { 0o755 }
   let built = build_report(wanted)?
   for message in built.warnings { eprint diagnostics.warning(wanted.color_diagnostics, message) }
@@ -393,11 +411,13 @@ export proc link(wanted: request.Request, command_line: List[Str] = []) -> Resul
   }
   if !built.unresolved_lines.is_empty() { report.publish_text(request.ToStdout, built.unresolved_lines.join("\n"))? }
   if !built.dependency_lines.is_empty() { report.publish_text(request.ToStdout, built.dependency_lines.join("\n"))? }
+  let output = rooting.under(chroot, wanted.output)
   let debug_path = separate_debug.path_of(wanted.output, wanted.separate_debug_file)
   if debug_path != null {
-    files.publish_pair(wanted.output, built.image, mode, debug_path ?? "", built.debug ?? b"", 0o644)
+    let debug_host = rooting.under(chroot, debug_path ?? "")
+    files.publish_pair(output, built.image, mode, debug_host, built.debug ?? b"", 0o644)
   } else {
-    files.publish(wanted.output, built.image, mode)
+    files.publish(output, built.image, mode)
   }
   if let target = wanted.dependency_file {
     report.publish_text(target, built.dependency_file_lines.join("\n"), option: "--dependency-file")?
@@ -405,5 +425,22 @@ export proc link(wanted: request.Request, command_line: List[Str] = []) -> Resul
   if wanted.map != null {
     let target = wanted.map
     report.publish_text(target, built.map_lines.join("\n"), option: "--print-map")?
+  }
+  let _ = command_line
+  Ok(())
+}
+
+## Links and publishes the output. On failure the output path is untouched.
+export proc link(wanted: request.Request, command_line: List[Str] = []) -> Result[Unit, failure.LinkError] {
+  let cwd = match fs.cwd() {
+    Ok(path) => path
+    Err(error) => { return Err(failure.LinkError.Io(path: "", message: f"cannot get current directory: {diagnostics.reason(error.message)}")) }
+  }
+  let prepared = resolve_pre(wanted, cwd)
+  let dir = prepared.directory ?? ""
+  if dir.is_empty() { return link_here(prepared, command_line) }
+  match cd (fp"{dir}") { link_here(prepared, command_line) } {
+    Ok(inner) => inner
+    Err(error) => Err(failure.LinkError.Io(path: dir, message: f"chdir failed: {dir}: {diagnostics.reason(error.message)}"))
   }
 }
