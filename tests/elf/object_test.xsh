@@ -46,6 +46,15 @@ test reads_the_sample_object {
   assert unit.relocations[1] == [object.Relocation(offset: 4, kind: 4, symbol: 3, addend: -4)]
 }
 
+test a_comment_starting_with_rustc_marks_a_rust_object {
+  let spec = build.sample_spec(false)
+  assert !(parse(build.file(spec))?.is_rust)
+  let comment = build.Section(name: b".comment", kind: abi.SHT_PROGBITS, data: b"rustc version 1.0\0")
+  assert (parse(build.file({...spec, sections: spec.sections + [comment]}))?).is_rust
+  let other = build.Section(name: b".comment", kind: abi.SHT_PROGBITS, data: b"clang version 18\0")
+  assert !(parse(build.file({...spec, sections: spec.sections + [other]}))?.is_rust)
+}
+
 test reads_a_comdat_group {
   let unit = parse(build.file(build.sample_spec(false)))?
   assert unit.groups == [object.Group(signature: "main", comdat: true, members: [1, 2])]

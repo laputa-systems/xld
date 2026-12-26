@@ -25,6 +25,17 @@ export pure demangle(name: Str) -> Str {
   }
 }
 
+## Spells a name for a diagnostic: Rust when the object says rustc made it or the name uses the v0 scheme, else C++.
+export pure display(name: Str, rust: Bool) -> Str {
+  if rust or name.starts_with("_R") { demangle_rust(name) } else { demangle_cpp(name) }
+}
+
+## Spells a name for a diagnostic unless demangling is off.
+export pure shown(name: Str, enabled: Bool, rust: Bool) -> Str {
+  if !enabled { return name }
+  display(name, rust)
+}
+
 ## Reads a name as C++ only, as mold does unless the object says rustc made it.
 export pure demangle_cpp(name: Str) -> Str {
   match cpp.demangle_cpp(name) {

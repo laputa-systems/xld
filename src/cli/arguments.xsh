@@ -412,6 +412,8 @@ pure apply(progress: Progress, key: Str, value: Str) -> Result[Progress, failure
     "fatal-warnings" => r.wanted.fatal_warnings = true
     "no-fatal-warnings" => r.wanted.fatal_warnings = false
     "no-warnings" => r.wanted.no_warnings = true
+    "demangle" => r.wanted.demangle = true
+    "no-demangle" => r.wanted.demangle = false
     "gc-sections" => r.wanted.gc_sections = true
     "no-gc-sections" => r.wanted.gc_sections = false
     "print-gc-sections" => r.wanted.print_gc_sections = request.ToStdout

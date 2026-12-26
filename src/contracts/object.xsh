@@ -23,6 +23,7 @@ export type Relocation = {offset: Int, kind: Int, symbol: Int, addend: Int}
 export type Group = {signature: Str, comdat: Bool, members: List[Int]}
 
 ## One relocatable object. relocations[i] applies to sections[i]. Symbols below first_global are local.
+## is_rust marks an object whose .comment says rustc made it, which decides how legacy names demangle.
 export type Object = {
   name: Str,
   machine: request.Machine,
@@ -31,4 +32,5 @@ export type Object = {
   first_global: Int,
   relocations: List[List[Relocation]],
   groups: List[Group] = [],
+  is_rust: Bool = false,
 }

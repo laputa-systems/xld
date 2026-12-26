@@ -5,12 +5,22 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
 use src.version.names as symnames
+use src.demangle.demangle as spelled
+
+const STT_NOTYPE = 0
+const STT_OBJECT = 1
+const STT_FUNC = 2
+const STT_COMMON = 5
+const STT_TLS = 6
+const STT_GNU_IFUNC = 10
+const STV_INTERNAL = 1
+const STV_HIDDEN = 2
 
 ## Resolves names across objects in input order. A strong definition beats a weak one; two strong ones are an error
 ## unless `allow_multiple`, which keeps the first. Common symbols define nothing here: the linker's object defines the
 ## ones no input does. Duplicate definitions are reported for every loser, in input order, in one failure.
 ## imports names the globals a shared library defines, which satisfy a reference without a definition in the objects.
-export pure resolve(objects: List[object.Object], allow_multiple: Bool = false, imports: Map[Bool] = {}) -> Result[plan.Resolution, failure.LinkError] {
+export pure resolve(objects: List[object.Object], allow_multiple: Bool = false, imports: Map[Bool] = {}, demangle_enabled: Bool = true) -> Result[plan.Resolution, failure.LinkError] {
   var sites: Map[plan.Site] = {}
   var duplicates: List[Str] = []
   for object_index, unit in objects {
@@ -31,7 +41,7 @@ export pure resolve(objects: List[object.Object], allow_multiple: Bool = false, 
         if symbol.bind == abi.STB_WEAK { continue }
         if earlier.bind != abi.STB_WEAK {
           if !allow_multiple {
-            duplicates += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {symbol.name}"]
+            duplicates += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {spelled.shown(symbol.name, demangle_enabled, objects[site.object].is_rust)}"]
           }
           continue
         }
@@ -44,7 +54,7 @@ export pure resolve(objects: List[object.Object], allow_multiple: Bool = false, 
 }
 
 ## Every strong definition that loses to an earlier strong one, as the donor's `check_duplicate_symbols` names them.
-export pure duplicates(objects: List[object.Object]) -> List[Str] {
+export pure duplicates(objects: List[object.Object], demangle_enabled: Bool = true) -> List[Str] {
   var sites: Map[plan.Site] = {}
   var lines: List[Str] = []
   for object_index, unit in objects {
@@ -56,7 +66,7 @@ export pure duplicates(objects: List[object.Object]) -> List[Str] {
       if let Ok(site) = known {
         let earlier = objects[site.object].symbols[site.symbol]
         if site.object == object_index and earlier.place == symbol.place { continue }
-        lines += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {symbol.name}"]
+        lines += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {spelled.shown(symbol.name, demangle_enabled, objects[site.object].is_rust)}"]
       } else {
         sites[name] = plan.Site(object: object_index, symbol: index)
       }
@@ -65,15 +75,121 @@ export pure duplicates(objects: List[object.Object]) -> List[Str] {
   lines
 }
 
+## One shared library symbol's name and type.
+export type ForeignSymbol = {name: Str, kind: Int}
+## A shared library file's symbol types for checking names defined with different kinds across files.
+export type ForeignFile = {name: Str, symbols: List[ForeignSymbol]}
+
+## One warning for every common symbol whose name another definition or larger common owns, as the donor reports them
+## while allocating storage for the commons no real definition resolved.
+export pure common_warnings(objects: List[object.Object], demangle_enabled: Bool = true) -> List[Str] {
+  var owner: Map[Int] = {}
+  var ranks: Map[Int] = {}
+  var sizes: Map[Int] = {}
+  for object_index, unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if symbol.place is object.Undefined { continue }
+      let common = symbol.place is object.Common
+      let name = symnames.symbol_key(symbol)
+      let rank = if common { 5 } else if symbol.bind == abi.STB_WEAK { 2 } else { 1 }
+      if name not in owner {
+        owner[name] = object_index
+        ranks[name] = rank
+        sizes[name] = symbol.size
+        continue
+      }
+      let old_rank = ranks.get(name) ?? 99
+      if rank < old_rank or (rank == old_rank and common and symbol.size > (sizes.get(name) ?? 0)) {
+        owner[name] = object_index
+        ranks[name] = rank
+        sizes[name] = symbol.size
+      }
+    }
+  }
+  var lines: List[Str] = []
+  for object_index, unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if !(symbol.place is object.Common) { continue }
+      let name = symnames.symbol_key(symbol)
+      if (owner.get(name) ?? object_index) == object_index { continue }
+      let source = owner.get(name) ?? object_index
+      lines += [f"{unit.name}: multiple common symbols: {spelled.shown(symbol.name, demangle_enabled, objects[source].is_rust)}"]
+    }
+  }
+  lines
+}
+
+pure canonical_kind(kind: Int) -> Int {
+  if kind == STT_GNU_IFUNC { STT_FUNC } else if kind == STT_COMMON { STT_OBJECT } else { kind }
+}
+
+pure kind_text(kind: Int) -> Str {
+  if kind == STT_NOTYPE { "STT_NOTYPE" } else if kind == STT_OBJECT { "STT_OBJECT" } else if kind == STT_FUNC { "STT_FUNC" } else if kind == 3 { "STT_SECTION" } else if kind == 4 { "STT_FILE" } else if kind == STT_COMMON { "STT_COMMON" } else if kind == STT_TLS { "STT_TLS" } else if kind == STT_GNU_IFUNC { "STT_GNU_IFUNC" } else { f"unknown st_type ({kind})" }
+}
+
+## One warning for every symbol entry whose type disagrees with the symbol's definition in another file. `foreign`
+## carries the shared libraries' symbol types; sites holds the object definitions.
+export pure type_mismatches(objects: List[object.Object], foreign: List[ForeignFile], sites: Map[plan.Site], demangle_enabled: Bool = true) -> List[Str] {
+  var lines: List[Str] = []
+  for object_index, unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if symbol.kind == STT_NOTYPE { continue }
+      let name = symnames.symbol_key(symbol)
+      if let Ok(site) = sites.get(name) {
+        if site.object == object_index { continue }
+        let owner = objects[site.object].symbols[site.symbol]
+        if owner.kind == STT_NOTYPE { continue }
+        if canonical_kind(owner.kind) != canonical_kind(symbol.kind) {
+          let shown = spelled.shown(symbol.name, demangle_enabled, objects[site.object].is_rust)
+          lines += [f"symbol type mismatch: {shown}\n>>> defined in {objects[site.object].name} as {kind_text(owner.kind)}\n>>> defined in {unit.name} as {kind_text(symbol.kind)}"]
+        }
+        continue
+      }
+      for file in foreign {
+        var found = false
+        for other in file.symbols {
+          if other.kind == STT_NOTYPE { continue }
+          if other.name != name and symnames.key(other.name) != name { continue }
+          if canonical_kind(other.kind) != canonical_kind(symbol.kind) {
+            let shown = spelled.shown(symbol.name, demangle_enabled, unit.is_rust)
+            lines += [f"symbol type mismatch: {shown}\n>>> defined in {file.name} as {kind_text(other.kind)}\n>>> defined in {unit.name} as {kind_text(symbol.kind)}"]
+          }
+          found = true
+          break
+        }
+        if found { break }
+      }
+    }
+  }
+  for file in foreign {
+    for symbol in file.symbols {
+      if symbol.kind == STT_NOTYPE { continue }
+      let name = symnames.key(symbol.name)
+      if let Ok(site) = sites.get(name) {
+        let owner = objects[site.object].symbols[site.symbol]
+        if owner.kind == STT_NOTYPE { continue }
+        if canonical_kind(owner.kind) != canonical_kind(symbol.kind) {
+          let shown = spelled.shown(symbol.name, demangle_enabled, objects[site.object].is_rust)
+          lines += [f"symbol type mismatch: {shown}\n>>> defined in {objects[site.object].name} as {kind_text(owner.kind)}\n>>> defined in {file.name} as {kind_text(symbol.kind)}"]
+        }
+      }
+    }
+  }
+  lines
+}
+
 ## The definition that symbol index of an object refers to, or null for a weak or allowed reference nothing defines,
 ## or a name a shared library supplies.
-export pure definition(resolution: plan.Resolution, object_index: Int, index: Int) -> Result[plan.Site?, failure.LinkError] {
+export pure definition(resolution: plan.Resolution, object_index: Int, index: Int, demangle_enabled: Bool = true) -> Result[plan.Site?, failure.LinkError] {
   let unit = resolution.objects[object_index]
   let symbol = unit.symbols[index]
   if index < unit.first_global { return Ok(plan.Site(object: object_index, symbol: index)) }
   let name = symnames.symbol_key(symbol)
   if let Ok(site) = resolution.sites.get(name) { return Ok(site) }
   if symbol.bind == abi.STB_WEAK or resolution.allow_undefined or name in resolution.imports { return Ok(null) }
-  let shown = symnames.base(name)
+  let shown = spelled.shown(symnames.base(name), demangle_enabled, unit.is_rust)
   Err(failure.LinkError.Undefined(symbol: shown, input: unit.name, message: f"undefined symbol: {shown}: referenced by {unit.name}"))
 }

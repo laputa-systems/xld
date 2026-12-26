@@ -141,6 +141,9 @@ test enum_valued_options {
   assert parsed(["--icf=safe", "--no-icf"]).icf == request.IcfOff
   assert parsed(["--compress-debug-sections=zlib:9"]).compress_debug_sections == request.DebugZlib(9)
   assert parsed(["--compress-debug-sections=zstd"]).compress_debug_sections == request.DebugZstd(3)
+  assert parsed(["a.o"]).demangle
+  assert parsed(["a.o", "-no-demangle"]).demangle == false
+  assert parsed(["-demangle", "--no-demangle", "-demangle"]).demangle
   assert parsed(["--pack-dyn-relocs=relr"]).pack_dyn_relocs == request.PackRelr
   assert parsed(["-z", "pack-relative-relocs"]).pack_dyn_relocs == request.PackRelr
   assert parsed(["--print-gc-sections"]).print_gc_sections == request.ToStdout
@@ -268,7 +271,7 @@ test options_the_donor_ignores_change_nothing {
     ["-plugin", "x.so"], ["-plugin-opt=O2"], ["--plugin-opt", "thin"], ["-EL"], ["-X"], ["--sort-common"], ["-O1"], ["-O", "2"],
     ["--threads=4"], ["--thread-count", "2"], ["--thread-count=2"], ["--no-threads"], ["--color-diagnostics=always"],
     ["--no-color-diagnostics"], ["-z", "combreloc"], ["-z", "common-page-size=4096"], ["--rpath-link=x"], ["--rpath-link", "x"],
-    ["--sort-section=name"], ["-nostdlib"], ["--verbose"], ["--lto-O2"], ["--thinlto-jobs=2"], ["--no-demangle"], ["-fuse-ld=mold"],
+    ["--sort-section=name"], ["-nostdlib"], ["--verbose"], ["--lto-O2"], ["--thinlto-jobs=2"], ["-fuse-ld=mold"],
     ["-mllvm", "-x"], ["--warn-once"], ["--fork"], ["--no-quick-exit"], ["--stats"], ["--be8"], ["--no-copy-dt-needed-entries"],
   ]
   for extra in ignored {

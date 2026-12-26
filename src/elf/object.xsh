@@ -273,5 +273,6 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
     if section.size / RELA_SIZE > limits.relocations { return Err(failure.LinkError.Limit(limit: "relocations", message: f"{name}: too many relocations")) }
     relocations[section.info] = relocations[section.info] + read_relocations(name, section.data, symbols.len(), sections[section.info].size)?
   }
-  Ok(object.Object(name: name, machine: machine, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations, groups: groups))
+  let is_rust = [section for section in sections if section.name == ".comment" and section.data.starts_with(b"rustc ")].len() > 0
+  Ok(object.Object(name: name, machine: machine, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations, groups: groups, is_rust: is_rust))
 }

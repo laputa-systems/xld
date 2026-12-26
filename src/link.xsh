@@ -226,7 +226,12 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   for message in segs.execstack_warnings(effective, objects) {
     if effective.no_warnings { } else if effective.fatal_warnings { errors += [message] } else { warnings += [message] }
   }
-  let repeated = symbols.duplicates(objects)
+  if effective.warn_common {
+    for message in symbols.common_warnings(objects, demangle_enabled: effective.demangle) {
+      if effective.no_warnings { } else if effective.fatal_warnings { errors += [message] } else { warnings += [message] }
+    }
+  }
+  let repeated = symbols.duplicates(objects, demangle_enabled: effective.demangle)
   if !repeated.is_empty() and !effective.allow_multiple_definition {
     if effective.noinhibit_exec { warnings += repeated } else { return Err(failure.LinkError.Report(lines: repeated)) }
   }
@@ -241,7 +246,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   var removed: List[Str] = []
   if effective.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple)?, {...effective, undefined: defsym.references(effective)})?
+    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?, {...effective, undefined: defsym.references(effective)})?
     objects = collected.objects
     removed = collected.removed
   }
@@ -267,11 +272,25 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if !errors.is_empty() { return Err(failure.LinkError.Report(lines: errors)) }
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null)
-  let object_sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
+  let object_sites = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?.sites
   let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries)
   var imports: Map[Bool] = {}
   if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
-  let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
+  let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
+  var foreign: List[symbols.ForeignFile] = []
+  for input in kept_libraries {
+    foreign += [symbols.ForeignFile(name: input.path, symbols: [symbols.ForeignSymbol(name: item.name, kind: item.kind) for item in input.library.symbols])]
+  }
+  let type_warnings = symbols.type_mismatches(objects, foreign, defined.sites, demangle_enabled: effective.demangle)
+  if !type_warnings.is_empty() {
+    if effective.no_warnings {
+      ()
+    } else if effective.fatal_warnings {
+      return Err(failure.LinkError.Report(lines: type_warnings))
+    } else {
+      warnings += type_warnings
+    }
+  }
   objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
   let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
   if !applied.warnings.is_empty() {
@@ -285,7 +304,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
   let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided)?
-  let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
+  let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   let missing = unresolved.policy(effective)
   let required = unresolved.require_defined(resolved.sites, effective)

@@ -10,6 +10,7 @@ use src.contracts.plan
 use src.contracts.request
 use src.version.pattern
 use src.version.names as symnames
+use src.demangle.demangle as spelled
 
 const MAX_ERRORS = 3
 const STT_FUNC = 2
@@ -56,7 +57,7 @@ export pure require_defined(sites: Map[plan.Site], wanted: request.Request) -> F
   var warnings: List[Str] = []
   for name in wanted.require_defined {
     if name in sites { continue }
-    let message = f"--require-defined: undefined symbol: {name}"
+    let message = f"--require-defined: undefined symbol: {spelled.shown(name, wanted.demangle, false)}"
     if wanted.noinhibit_exec { warnings += [message] } else { errors += [message] }
   }
   Finding(errors: errors, warnings: warnings)
@@ -117,6 +118,7 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
   var order: List[Str] = []
   var messages: Map[List[Str]] = {}
   var hidden: Map[Bool] = {}
+  var rust: Map[Bool] = {}
   for object_index, unit in resolution.objects {
     for section_index, entries in unit.relocations {
       if entries.is_empty() { continue }
@@ -135,6 +137,7 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
           order += [key]
           messages[key] = []
           hidden[key] = is_hidden
+          rust[key] = unit.is_rust
         } else if is_hidden {
           hidden[key] = true
         }
@@ -145,7 +148,7 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
   var errors: List[Str] = []
   var warnings: List[Str] = []
   for key in order {
-    let name = symnames.base(key)
+    let name = spelled.shown(symnames.base(key), wanted.demangle, rust.get(key) ?? false)
     let refs = messages.get(key) ?? []
     var lines: List[Str] = [f"undefined symbol: {name}"]
     let shown = if refs.len() > MAX_ERRORS { MAX_ERRORS } else { refs.len() }

@@ -232,6 +232,32 @@ test a_hidden_undefined_symbol_is_an_error_even_when_ignored {
   assert finding.errors[0].starts_with("undefined symbol: missing\n")
 }
 
+# ---- common and symbol type warnings ----
+
+test common_symbol_warnings_name_each_loser_of_a_merged_common {
+  let first = unit("a.o", [null_section(), section(".bss", abi.SHT_NOBITS, 3, 4)], [symbol("foo", abi.STB_GLOBAL, 0, 0, object.Common, 4, 4)])
+  let second = unit("b.o", [null_section(), section(".bss", abi.SHT_NOBITS, 3, 8)], [symbol("foo", abi.STB_GLOBAL, 0, 0, object.Common, 8, 8)])
+  let third = unit("c.o", [null_section(), section(".bss", abi.SHT_NOBITS, 3, 8)], [symbol("foo", abi.STB_GLOBAL, 0, 0, object.Common, 8, 8)])
+  let real = unit("d.o", [null_section(), code(".text")], [global("foo", object.InSection(1))])
+  assert symbols.common_warnings([first, second, third]) == [
+    "a.o: multiple common symbols: foo",
+    "c.o: multiple common symbols: foo",
+  ]
+  assert symbols.common_warnings([first, real]) == [
+    "a.o: multiple common symbols: foo",
+  ]
+}
+
+test type_mismatches_report_the_two_definitions_using_stt_names {
+  let first = unit("a.o", [null_section(), code(".text")], [symbol("times", abi.STB_GLOBAL, 1, 0, object.InSection(1), 4)])
+  let foreign = [symbols.ForeignFile(name: "libc.so", symbols: [symbols.ForeignSymbol(name: "times", kind: 2)])]
+  let resolution = symbols.resolve([first])?
+  assert symbols.type_mismatches([first], foreign, resolution.sites) == [
+    "symbol type mismatch: times\n>>> defined in a.o as STT_OBJECT\n>>> defined in libc.so as STT_FUNC",
+  ]
+  assert symbols.type_mismatches([first], [symbols.ForeignFile(name: "libc.so", symbols: [symbols.ForeignSymbol(name: "times", kind: 5)])], resolution.sites).is_empty()
+}
+
 # ---- wrap and undefined-glob in archive selection ----
 
 type Role = {name: Str, kind: Str}
