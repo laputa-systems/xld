@@ -177,3 +177,22 @@ test a_relocation_against_a_dropped_group_is_refused_by_name {
 test two_strong_definitions_are_refused {
   assert outcome([first(), first()]) == Duplicate
 }
+
+# GCC puts the group signature in a local NOTYPE symbol whose section is the group section itself.
+pure typed_group(name: Str) -> object.Object {
+  let text = object.Section(name: ".text.f", kind: abi.SHT_PROGBITS, flags: EXEC_ALLOC + abi.SHF_GROUP, align: 1, entry_size: 0, size: 4, link: 0, info: 0, data: b"\xc3\xc3\xc3\xc3")
+  let group = object.Section(name: ".group", kind: abi.SHT_GROUP, flags: 0, align: 4, entry_size: 4, size: 8, link: 0, info: 2, data: b"\x01\0\0\0\x01\0\0\0")
+  unit(name, [null_section(), text, group], [
+    nothing(),
+    symbol("", abi.STB_LOCAL, abi.STT_SECTION, 0, 0, object.InSection(1)),
+    symbol("wi.1", abi.STB_LOCAL, 0, 0, 0, object.InSection(2)),
+  ], 3, [[], [], []], [object.Group(signature: "wi.1", comdat: true, members: [1])])
+}
+
+test a_group_signature_symbol_in_the_group_section_stays {
+  let out = combined([typed_group("a.o")])?
+  let signature = named(out, "wi.1")
+  assert signature.place is object.Absolute
+  assert signature.value == 0
+  assert out.groups == [object.Group(signature: "wi.1", comdat: true, members: [find(out, ".text.f")])]
+}
