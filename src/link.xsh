@@ -169,6 +169,10 @@ proc read_retained(path: Str) -> Result[List[Str], failure.LinkError] {
 
 proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
+  let sort_debug = match env.get("MOLD_DEBUG") {
+    Ok(value) => !value.is_empty(),
+    Err(_) => false,
+  }
   var retained: List[Str]? = null
   if let path = wanted.retain_symbols_file { retained = read_retained(path)? }
   let loaded = inputs.load_all(wanted)?
@@ -248,7 +252,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     objects = folded.objects
     groups = folded.groups
   }
-  let merged = merge.merge(objects, merge.COMMENT_VERSION)?
+  let merged = merge.merge(objects, merge.COMMENT_VERSION, sort_debug)?
   let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
   let properties = property.construct(framed.objects, machine, effective)
   objects = properties.objects
@@ -319,7 +323,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   if let segment = effective.ttext_segment {
     if segment % policy.page != 0 { warnings += [f"-Ttext-segment is not a multiple of page size: {segment}"] }
   }
-  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings)?
+  let layout = arrange.arrange(resolution, machine, effective.limits, effective.output_kind, bind_now, shaping, settings, sort_debug)?
   if segs.has_rwx(layout.segments) {
     let warn_rwx = effective.warn_rwx_segments ?? true
     let message = f"{effective.output} has a LOAD segment with RWX permissions"
