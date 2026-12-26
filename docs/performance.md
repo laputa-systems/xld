@@ -439,3 +439,9 @@ relocation kind in a per-call map. x86_64 fixture, `cbfcff179` pair, two rounds:
 
 Output bytes and SHA-256 `e710c9c1…` are identical. Cumulative against the pinned release
 baseline: execution bytes 46.82 -> 9.87 GB (-78.9%), allocation count 113.9 -> 48.87 M (-57.1%).
+
+A further attempt keyed the merge hash table's slots by a `Map[Int, Int]` instead of a dense
+`List[Int]` to avoid the list-tail copies in `fill_table`. Measured against `8fa6292` on the
+x86_64 fixture it was worse: execution bytes 9.869 -> 10.011 GB (+1.4%) and count 48.87 ->
+50.45 M (+3.2%) with the same output, because map inserts copy as well; the change was
+reverted and is not on the branch.
