@@ -302,6 +302,22 @@ test shlib_undefined_matches_versions_and_ignores_weak_references {
   assert unresolved.shlib_undefined([], {}, [weak, unversioned_foo], req).is_empty()
 }
 
+test discarded_comdat_reports_the_prevailing_object_and_is_fatal_under_noinhibit_exec {
+  let winner = unit("winner.o", [null_section(), code(".text")], [])
+  let gone = {...symbol("gone", abi.STB_GLOBAL, 0, 0, object.Undefined, 0), discarded_from: 0}
+  let loser = unit("loser.o", [null_section(), code(".text")], [global("main", object.InSection(1)), gone], [[], [reloc(0, 2)]])
+  let objects = [winner, loser]
+  let sites = symbols.resolve(objects)?.sites
+  let base = unresolved.discarded_comdat(objects, sites, {}, plain_request())
+  assert base == [
+    "loser.o: gone refers to a discarded COMDAT section probably due to an ODR violation\n>>> prevailing definition is in winner.o",
+  ], base.join(" | ")
+  let fatal = unresolved.discarded_comdat(objects, sites, {}, {...plain_request(), noinhibit_exec: true})
+  assert fatal.len() == 1 and fatal[0].starts_with("fatal: loser.o: gone refers")
+  let resolved = unresolved.discarded_comdat(objects, {gone: plan.Site(object: 0, symbol: 0)}, {}, plain_request())
+  assert resolved.is_empty()
+}
+
 # ---- common and symbol type warnings ----
 
 test common_symbol_warnings_name_each_loser_of_a_merged_common {
