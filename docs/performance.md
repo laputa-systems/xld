@@ -360,3 +360,40 @@ is noisy; the phase CPU ticks are the comparison figure); on aarch64 the two rou
 remaining per-kind helpers (`encoded`, `amd64.encode`, `tombstone.is_dead`) are still per-call
 frame allocations and stay as follow-ups while XSH's scalar plan work lands. The adoption branch
 stays unlanded until the `tools.toml` pin bumps to a release containing `cbfcff179`.
+
+### Inflate, merge and comdat inlining (`hill/perf-substrate-adopt` at `64387ea`)
+
+The adopt2 profile above also ranked the inflation of libc.a's compressed debug sections
+(`inflate.zlib` 12.5 s inclusive, 5.08 GB allocated, 2,099 sections), `merge.rewrite` (1.28 s
+exclusive, 809 MB) and a handful of per-relocation helpers. Four changes followed on the
+branch, each measured on the x86_64 fixture with the `cbfcff179` pair:
+
+- `inflate.xsh` (`2c20101`): `take` becomes one if-expression and `decode` accumulates its
+  result without an early return and with the table columns bound before the loop; a 200k
+  kernel on the 1696 pair drops `take` from 2,521 to 1 B/call and `decode` from 146 to 8 B/call.
+- `merge.xsh` (`6f7b6cc`): per-object `Map[Int, Split]`, Int-keyed group symbol map, a
+  precomputed list of which section symbols are split, and unchanged relocation records reused
+  instead of copied.
+- `comdat.xsh` (`e40961a`): the dropped-section relocation redirect is a precomputed per-symbol
+  list applied in a comprehension instead of a per-relocation helper.
+- `apply.xsh` (`64387ea`): the dead debug target check is inlined into `relocated()`.
+
+A `select.xsh` rewrite that replaced the string-keyed `parsed` and `selected` maps with index
+lists was reverted: list element stores copy the list, and the change cost about 2.5 s of
+selection time (1,620 -> 1,369 checkered CPU ticks once reverted).
+
+x86_64 fixture, xld `6c9b4a0` unmodified against the branch (two rounds each, `cbfcff179` pair,
+`XSH_PREPARED_CACHE=off`, loads 1.95-2.8 in the branch rounds and 3.5-4.2 in the unmodified run):
+
+| variant | execution bytes | allocation count | execution peak | wall (round 1 / 2) | relocate | merge | select | output SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| unmodified | 19.651 GB | 80.42 M | 398.76 MB | 39.2 / 37.7 s | 9.07 / 8.72 s (904 / 870 ticks) | 7.99 / 7.32 s | 15.17 / 14.88 s | `e710c9c1…` |
+| `e83ea06` (reloc caches) | 15.618 GB | 64.43 M | 398.75 MB | 35.0 / 37.1 s | 6.04 / 6.47 s | 7.09 / 7.91 s | 15.00 / 15.41 s | `e710c9c1…` |
+| `64387ea` (all above) | 10.810 GB (-45.0%) | 53.83 M (-33.1%) | 342.06 MB (-14.2%) | 32.6 / 32.7 s | 5.69 / 5.64 s (567 / 561 ticks) | 6.54 / 6.70 s | 13.73 / 13.85 s | `e710c9c1…` |
+
+Every variant keeps output bytes (6,393,936) and SHA-256 identical. The `64387ea` branch also
+passes the full 940-test unit suite with the locally built read_le-aware darwin pair. It stays
+unlanded until `tools.toml` pins a release containing `cbfcff179`; the XSH captain is also
+widening the scalar plan to admit `match`-returning and early-return bodies, which would remove
+the same per-call frame cost inside the remaining helpers (`amd64.encode`, `arrange.address_of`,
+`arrange.admitted`).
