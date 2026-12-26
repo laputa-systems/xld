@@ -74,6 +74,29 @@ bytes, and per-phase CPU ticks. Wall time and peak RSS are reported paired again
 the previous baseline on the same host; they only gate on a quiet host because other campaigns
 share the machine.
 
+## Running the harness
+
+`dev/runtime-fixture/perf.xsh` runs the paired rounds and the checks inside the lab. `dev/perf.sh`
+enters the lab, ensures the fixture objects match the manifest (preparing them when missing), and
+compares the run with `conformance/perf.tsv` through `dev/perf-report.xsh`:
+
+```
+TARGET=aarch64|x86_64 sh dev/perf.sh              # or: make perf (host's target)
+TARGET=aarch64|x86_64 sh dev/perf.sh --record     # or: make perf-record
+```
+
+`record` rewrites the target's baseline rows from the candidate run. The report prints, per linker,
+the median paired wall, CPU and peak RSS; the xld output size, SHA-256 and execution allocation
+counters (`xsht runtime-stats --json`); the per-phase wall milliseconds and CPU ticks of round 1
+against the baseline; and the verify, compare and behavior checks. The ratchet fails when xld's
+output grows or changes at the same size, when mold's output changes, when execution allocation
+bytes/count/peak grow, when an output check fails, or when total phase CPU ticks grow by more than
+20% plus 20 ticks.
+
+Phase lines go to a file (`XLD_TIMING=<file>`) and never to stdout, so the TSV stays parseable. On
+a contended host wall and RSS move with the load; the recorded load per round shows how comparable
+a run was.
+
 ## Substrate adoption
 
 Generic XSH improvements measured by the LAB-9/LAB-10 lane (shared/frozen list evaluation,

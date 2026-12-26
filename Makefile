@@ -2,7 +2,7 @@ TOOLS := $(CURDIR)/.work/tools
 XSH := $(TOOLS)/xsh
 XSHT := $(TOOLS)/xsht
 CASES := conformance/cases.tsv conformance/passing.tsv
-.PHONY: setup check unit command cases regress score ratchet record controls status next brief claim land freeze vectors
+.PHONY: setup check unit command cases regress score ratchet record controls status next brief claim land freeze vectors perf perf-record
 
 setup:
 	sh dev/setup.sh
@@ -24,6 +24,10 @@ score:
 	sh dev/score.sh
 ratchet: score
 	awk -v mode=ratchet -f dev/score.awk $(CASES) .work/score.tsv
+perf:
+	sh dev/perf.sh
+perf-record:
+	sh dev/perf.sh --record
 record:
 	awk -v mode=ratchet -f dev/score.awk $(CASES) .work/score.tsv
 	awk -v mode=record -f dev/score.awk $(CASES) .work/score.tsv > .work/passing.new
