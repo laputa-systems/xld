@@ -65,7 +65,8 @@ export pure promotes_weak(wanted: request.Request, kind: request.OutputKind) -> 
 ## The global names a reference may leave undefined: every public definition of a shared library, and for a shared
 ## output every undefined name its objects mention, which the loader resolves. Undefined weak names join when
 ## promotes_weak asks for them and they are not hidden.
-export pure external_names(objects: List[object.Object], libraries: List[inputs.DynamicInput], kind: request.OutputKind, promote_weak: Bool = false) -> Map[Bool] {
+export pure external_names(objects: List[object.Object], libraries: List[inputs.DynamicInput], kind: request.OutputKind, promote_weak: Bool? = null) -> Map[Bool] {
+  let promote = promote_weak ?? (kind == request.Shared)
   var names: Map[Bool] = {}
   for input in libraries {
     for symbol in input.library.symbols {
@@ -87,7 +88,7 @@ export pure external_names(objects: List[object.Object], libraries: List[inputs.
       if !(symbol.place is object.Undefined) { continue }
       if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
       let weak = symbol.bind == abi.STB_WEAK
-      if weak and !promote_weak { continue }
+      if weak and !promote { continue }
       if kind == request.Shared or weak { names[symbol.name] = true }
     }
   }
