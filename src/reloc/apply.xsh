@@ -118,7 +118,11 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
   if meaning is relocation.TlsGd { return got.tlsgd_address(resolution, layout, object_index, entry.symbol) }
   if call_through_plt(unit.machine, entry.kind) and entry.symbol >= unit.first_global {
     let name = unit.symbols[entry.symbol].name
-    if let Ok(plt_site) = resolution.plt.get(name) { return arrange.symbol_address(resolution, layout, plt_site) }
+    if let Ok(plt_site) = resolution.plt.get(name) {
+      let target = arrange.symbol_address(resolution, layout, plt_site)?
+      if meaning is relocation.GotOffset { return Ok(target - got.base(resolution, layout)?) }
+      return Ok(target)
+    }
   }
   let site = symbols.definition(resolution, object_index, entry.symbol)?
   if meaning is relocation.Slot { return got.slot_address(resolution, layout, object_index, entry.symbol) }
