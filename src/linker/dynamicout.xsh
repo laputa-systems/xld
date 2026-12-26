@@ -57,7 +57,7 @@ const SHT_ANDROID_RELR = 1879047936
 
 ## The global names a reference may leave undefined: every public definition of a shared library, and for a shared
 ## output every undefined name its objects mention, which the loader resolves.
-export pure external_names(objects: List[object.Object], libraries: List[inputs.DynamicInput], kind: request.OutputKind) -> Map[Bool] {
+export pure external_names(objects: List[object.Object], libraries: List[inputs.DynamicInput], kind: request.OutputKind, live: Map[Bool]? = null, undefined_weak: Bool? = null) -> Map[Bool] {
   var names: Map[Bool] = {}
   for input in libraries {
     for symbol in input.library.symbols {
@@ -73,12 +73,23 @@ export pure external_names(objects: List[object.Object], libraries: List[inputs.
       }
     }
   }
-  if kind == request.Shared {
-    for unit in objects {
-      for index in range(unit.first_global, unit.symbols.len()) {
-        let symbol = unit.symbols[index]
-        if symbol.place is object.Undefined { names[symbol.name] = true }
+  let weak = undefined_weak ?? (kind == request.Shared)
+  for unit in objects {
+    for index in range(unit.first_global, unit.symbols.len()) {
+      let symbol = unit.symbols[index]
+      if !(symbol.place is object.Undefined) { continue }
+      if symbol.visibility == STV_INTERNAL or symbol.visibility == STV_HIDDEN { continue }
+      let is_weak = symbol.bind == abi.STB_WEAK
+      if is_weak {
+        if !weak { continue }
+      } else if kind != request.Shared {
+        continue
       }
+      let key = symnames.symbol_key(symbol)
+      if let marks = live {
+        if key not in marks { continue }
+      }
+      names[key] = true
     }
   }
   names
@@ -1074,10 +1085,10 @@ export pure interpreter(path: Str) -> linker.Part {
 
 ## The parts to add after the base linker object for a dynamic PIE or shared library. objects.len() is the final linker
 ## object's index, and the base object's section indices stay the same in the joined object.
-export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], applied: versioning.Applied? = null, extra: List[object.Symbol] = []) -> Result[List[linker.Part], failure.LinkError] {
+export pure parts(objects: List[object.Object], base: object.Object, sites: Map[plan.Site], machine: request.Machine, wanted: request.Request, libraries: List[inputs.DynamicInput], slots: Map[Int], applied: versioning.Applied? = null, extra: List[object.Symbol] = [], live: Map[Bool]? = null) -> Result[List[linker.Part], failure.LinkError] {
   let kind = wanted.output_kind
   let objects_len = objects.len()
-  let import_set = external_names(objects, libraries, kind)
+  let import_set = external_names(objects, libraries, kind, live, wanted.z_dynamic_undefined_weak)
   let got_index = got_section(base)
   var extra_map: Map[object.Symbol] = {}
   for symbol in extra { extra_map[symbol.name] = symbol }

@@ -22,6 +22,7 @@ export type Rules = {
   discard_locals: Bool = true,
   retained: List[Str]? = null,
   headers: Bool = true,
+  marked: Map[Bool]? = null,
 }
 
 type Entry = {name: Str, info: Int, shndx: Int, value: Int, size: Int}
@@ -182,6 +183,9 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       }
       if symbol.place is object.Undefined {
         let name = symnames.symbol_key(symbol)
+        if let live = rules.marked {
+          if name not in live { continue }
+        }
         if filter and symbol.name not in kept { continue }
         if name not in resolution.sites and name not in undefined_seen {
           undefined_seen[name] = true

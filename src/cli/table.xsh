@@ -135,7 +135,7 @@ export pure table() -> List[Spec] {
     z("sectionheader"), z("nosectionheader"), z("rodynamic"), z("x86-64-v2"), z("x86-64-v3"),
     z("x86-64-v4"), z("rewrite-endbr"), z("norewrite-endbr"), flag("nmagic"), flag("no-nmagic"),
     flag_as("n", "nmagic"), flag("fatal-warnings"), flag("no-fatal-warnings"), flag_as("w", "no-warnings"),
-    flag("no-warnings"), flag("gc-sections"), flag("no-gc-sections"), flag("print-gc-sections"),
+    flag("no-warnings"), flag("gc-sections"), flag("no-gc-sections"), flag("gc-keep-exported"), flag("no-gc-keep-exported"), flag("print-gc-sections"),
     eq("print-gc-sections"), flag("no-print-gc-sections"), arg("discard-section"),
     arg("no-discard-section"), arg("icf"), flag("no-icf"), flag("ignore-data-address-equality"),
     arg("image-base"), arg("physical-image-base"), flag("print-icf-sections"), eq("print-icf-sections"),

@@ -131,7 +131,6 @@ export pure refuse_unimplemented(wanted: request.Request) -> Result[Unit, failur
     Refusal(asked: !wanted.z_delete, option: "-z nodelete"),
     Refusal(asked: wanted.z_start_stop_visibility_protected, option: "-z start-stop-visibility=protected"),
     Refusal(asked: wanted.z_rewrite_endbr, option: "-z rewrite-endbr"),
-    Refusal(asked: wanted.z_dynamic_undefined_weak != null, option: "-z dynamic-undefined-weak"),
     Refusal(asked: !static_link and wanted.z_ibt, option: "-z ibt"),
     Refusal(asked: !static_link and wanted.z_shstk, option: "-z shstk"),
     Refusal(asked: !static_link and wanted.z_force_bti, option: "-z force-bti"),
@@ -240,10 +239,18 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     debug_units = debug_inputs.read_units(scanned.files)?
   }
   var removed: List[Str] = []
+  var marked: Map[Bool]? = null
   if effective.gc_sections {
-    let collected = gc.collect(symbols.resolve(objects, allow_multiple: multiple)?, {...effective, undefined: defsym.references(effective)})?
+    let initial = symbols.resolve(objects, allow_multiple: multiple)?
+    let decided = versioning.apply(objects, initial.sites, loaded.libraries, effective, version_sources)?
+    var exported: Map[Bool] = {}
+    for {key: name, value: on} in decided.exported {
+      if on { exported[name] = true }
+    }
+    let collected = gc.collect(initial, {...effective, undefined: defsym.references(effective)}, exported)?
     objects = collected.objects
     removed = collected.removed
+    marked = collected.marked
   }
   var groups: List[icf.Group] = []
   if effective.icf != request.IcfOff {
@@ -268,9 +275,9 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null)
   let object_sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
-  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries)
+  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, marked)
   var imports: Map[Bool] = {}
-  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind) }
+  if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind, marked, effective.z_dynamic_undefined_weak) }
   let defined = symbols.resolve(objects, allow_multiple: multiple, imports: imports)?
   objects = tlsrelax.relax(objects, defined.sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
   let applied = versioning.apply(objects, defined.sites, loaded.libraries, effective, version_sources)?
@@ -284,7 +291,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
     }
   }
   let dynamic_slots = got.slots(objects, machine, dynamic_output)
-  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided)?
+  let linker_object = assemble.linker_object(objects, defined.sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, marked)?
   let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports)?
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   let missing = unresolved.policy(effective)
@@ -358,7 +365,7 @@ proc build_report(wanted: request.Request) -> Result[Built, failure.LinkError] {
   }
   let entry = if absent_entry { 0 } else { entry_address(effective, resolution, layout)? }
   let random = if effective.build_id == request.Uuid { entropy.secure(16)? } else { b"" }
-  let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader)
+  let rules = symtab.Rules(discard_all: effective.discard_all, discard_locals: effective.discard_locals, retained: retained, headers: effective.z_sectionheader, marked: marked)
   let debug_path = separate_debug.path_of(effective.output, effective.separate_debug_file)
   let map_lines = if effective.map != null { report_map.lines(resolution, layout, effective.strip == request.StripAll or effective.oformat_binary, rules, effective.oformat_binary)? } else { [] }
   let unresolved_lines = if !effective.trace_symbols.is_empty() { report_trace.unresolved_lines(resolution, effective.trace_symbols) } else { [] }

@@ -383,7 +383,6 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
     ["-z", "nodelete"],
     ["-z", "start-stop-visibility=protected"],
     ["-z", "rewrite-endbr"],
-    ["-z", "dynamic-undefined-weak"],
     ["-z", "gcs-report-dynamic=warning"],
   ]
   for argv in cases {
@@ -398,7 +397,8 @@ test every_field_that_nothing_honors_yet_is_refused_by_name {
   assert refused_option(["-s"]) == ""
   assert refused_option(["--init=x", "--fini=y", "--undefined-glob=z", "--require-defined=r", "--wrap=w", "--allow-multiple-definition", "--unresolved-symbols=ignore-all", "--warn-unresolved-symbols", "--noinhibit-exec", "a.o"]) == ""
   assert refused_option(["-S"]) == ""
-  assert refused_option(["--gc-sections", "--print-gc-sections"]) == ""
+  assert refused_option(["--gc-sections", "--print-gc-sections", "--gc-keep-exported"]) == ""
+  assert refused_option(["-z", "dynamic-undefined-weak", "a.o"]) == ""
   assert refused_option(["--gdb-index"]) == ""
   assert refused_option(["-u", "x", "--defsym=a=1"]) == ""
   assert refused_option(["-l", "c"]) == ""
