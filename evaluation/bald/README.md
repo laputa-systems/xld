@@ -96,14 +96,26 @@ running through the musl loader in a glibc container.
 9 alternating rounds, arms `mold1=mold, bald1=bald, bald2=bald, mold2=mold`, `--thread-count 4` /
 `BALD_THREADS=4`, aarch64 binary from the official v1.1.0 musl release (70,922,920 B,
 sha256 `62ff4fb7…`; the pinned aarch64 build was not made — the pinned x86_64 build
-`021e02c5df` is glibc-dynamic because the musl target lacks `renameat2`). Host load was 49-172
-throughout the run (shared Mac, ctrs VM), so the wall times are noise-dominated: every arm
-exited 0 with `verify=ok` and `behavior=ok`; mold output `d13d3ccd…` 6,827,608 B, Bald output
-`bfc6de9b…` 6,967,496 B. Wall medians: mold1 3,183 ms, mold2 5,591 ms (min 1,197 / 436 ms);
-bald1 4,831 ms, bald2 4,483 ms (min 2,108 / 1,892 ms); the single rounds range from 0.4 s to
-385 s (queueing). This run qualifies structure and behavior only; a quiet-host ARM64 timing
-is still needed. xld was not re-run here; its arm64 fixture baseline is in `conformance/perf.tsv`
-(34.3 s, `a2a4fe9`).
+`021e02c5df` is glibc-dynamic because the musl target lacks `renameat2`). Quiet window on the
+mac (`start_load` 3.15, `end_load` 3.15):
 
-Pending: quiet native hosts for both architectures (threadripper and the mac were both heavily
-shared), and the pinned aarch64 build of bald-elf.
+| arm | exit | wall ms per round | median | min | user ms median | output |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| `mold1` | 0 | 40, 31, 26, 24, 24, 24, 35, 32, 30 | 30 | 24 | 1 | verify ok, behavior ok, `d13d3ccd…` 6,827,608 B |
+| `mold2` | 0 | 40, 28, 26, 25, 29, 29, 24, 25, 27 | 27 | 24 | 0 | verify ok, behavior ok, `d13d3ccd…` 6,827,608 B |
+| `bald1` | 0 | 60, 59, 57, 54, 55, 49, 51, 58, 69 | 57 | 49 | 0 | verify ok, behavior ok, `bfc6de9b…` 6,967,496 B |
+| `bald2` | 0 | 82, 57, 52, 54, 53, 51, 61, 59, 60 | 57 | 51 | 0 | verify ok, behavior ok, `bfc6de9b…` 6,967,496 B |
+
+On this fixture on aarch64 **mold is about twice as fast as Bald** (median 27-30 ms against
+57 ms; the A/A arms agree within ~10%), opposite of the AMD64 result where Bald is several
+times faster than mold. The aarch64 binary is the official v1.1.0 musl release, dynamically
+linked against its musl loader. xld was not re-run in this window; its arm64 fixture baseline
+at the `68e80f1e6` pin is in `conformance/perf.tsv` (25.9 s).
+
+An earlier aarch64 run of the same arms under host load 49-172 qualified structure and behavior
+only (all arms exit 0, verify/behavior ok, outputs identical) and its wall times were
+unusable.
+
+Pending: the pinned aarch64 build of bald-elf (the official v1.1.0 musl release stands in), and an
+AMD64 re-run in an exclusive window (the recorded x86_64 run saw load 12-19: mold 67-123 ms
+against Bald 19-23 ms).
