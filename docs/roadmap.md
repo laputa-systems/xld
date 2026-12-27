@@ -114,6 +114,17 @@ functions (20.6 %, none of the 25 hottest) and a covered scalar kernel runs 42.5
 while the whole link is unchanged; the lever is translator coverage (`Bytes` parameters, module
 calls, `for` records, enum payloads, `Result` patterns).
 
+The next pin bump waits for a complete XSH release (all six assets): `release-35e375a97` and
+`release-494ac3fdd` carry Linux assets only (their Darwin package job was cancelled), and
+`hill/perf-columnar` (`62c2d90`, rebased on `86df574`, 951 tests, purity ok) plus the lock
+refresh, lab image rebuild and both native matrices go in the same qualification pass. One
+x86_64 case, `donor/many-output-sections`, is still bimodal on a local `35e375a97` pair (about
+half of processes take >150 s; the rest pass in 42-48 s): a gdb backtrace of the slow process
+puts it in `lowered_value_fits` via `bind_lowered_values_owned` on every call, and XSH traced
+it to the accepted-container cache's `(address >> 4) % 64` slots, where every page-aligned
+large vector lands in slot 0 and evicts the others (XSH PR #1725 mixes the address instead).
+The evaluation lane's x86_64 qualification numbers are in `evaluation/bald/README.md`.
+
 ### Known gaps to carry into later units
 
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
