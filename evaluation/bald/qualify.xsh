@@ -99,7 +99,7 @@ proc measure(arm: Arm, round: Int, argv: List[Str], threads: Int, work: Path, ou
   let words = if arm.tool == "xld" { ["xsh", XLD, "--"] + argv } else if arm.tool == "bald" { ["bald-elf"] + argv } else { ["mold"] + argv }
   var env = base_env(threads)
   if arm.tool == "bald" { env["BALD_CACHE"] = b"0" }
-  let full = thread_args(arm.tool, threads) + words
+  let full = [words[0]] + thread_args(arm.tool, threads) + words[1..]
   let measured = time.measure(process.command_argv(target, full, cwd: work, env: env, stdout: out_log, stderr: err_log))?
   let code = measured.status.exit_code() ?? 255
   let usage = measured.status.usage()?
