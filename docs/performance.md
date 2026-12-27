@@ -491,6 +491,36 @@ enum matches and branches, each paying the ~2.5-3 KB call frame the XSH enum-pat
 Per the principal's steering the branch is not compensated with inlined accessors; it waits on
 the runtime fix and on the release pin before landing.
 
+### Columnar object with the merge-hold-lifted pair (`f23d8dd33`, branch `1143fee`)
+
+XSH master `f23d8dd33` (merged #1697/#1698/#1699/#1701/#1702/#1703/#1705/#1706/#1707) was built
+locally as an `x86_64-unknown-linux-musl` pair (`xsh` 31,088,088 B `7bb6c132…`, `xsht` unchanged
+`5b1d0b20…`) and measured against the x86_64 fixture. On main `ff7820b` unmodified the pair is
+neutral: 47.2/47.6 s wall, execution allocations 9,836,286,513 B / 48,414,156 count / 342.06 MB
+peak, 426.6 MB RSS (baseline 9,835,248,174 B / 48.37 M / 342.06 MB peak) — the #1702/#1703/#1706/
+#1707 improvements target shapes this link does not exercise in hot loops.
+
+`hill/perf-columnar` was rebased onto `ff7820b` (`1143fee`; 23 conflict hunks in `object.xsh`,
+`merge.xsh`, `apply.xsh`, `comdat.xsh` resolved keeping both intents; `xsht check` clean, 951 tests
+pass, purity ok, ladder 01/02/10 pass native and x86_64 emulated) and measured on the same pair:
+
+| variant (`f23d8dd33` pair) | wall (2 rounds) | execution bytes | allocation count | execution peak | max RSS | output SHA |
+| --- | --- | --- | --- | --- | --- | --- |
+| main `ff7820b` | 47.2 / 47.6 s | 9.836 GB | 48.41 M | 342.06 MB | 414.5 MB | `e710c9c1…` |
+| columnar `1143fee` | 50.4 / 47.0 s | 12.091 GB (+22.9%) | 55.10 M (+13.8%) | 246.05 MB (-28.1%) | 446.7 MB (+7.8%) | `e710c9c1…` |
+
+Output bytes and SHA-256 are identical and verify/behavior/compare pass. `xsht profile` of both
+links on the same pair attributes the +2.25 GB to columnar's helper shapes still on the frame
+route: `place_of` 1.07 GB over 363,965 calls (2,947 B / 8.2 allocations per call; main calls it
+24,556 times only), `symbol_place` 0.74 GB over 209,578 calls (3.5 KB/call),
+`arrange.symbol_in_file` 0.99 GB vs main's 0.41 GB and `arrange.address_of` 0.87 GB vs main's
+0.36 GB (both now call `symbol_place` and match its payload-carrying `Place`), and
+`apply.unresolved_weak` 0.57 GB vs main's 0.00 GB (column-accessor calls on the frame route).
+`relocate` (`relocated`) is 4.52 GB against main's 2.57 GB. The branch is held on a net win;
+the next step is for hot loops to read place tags and columns directly instead of materializing
+`Place` records, and for XSH to cover payload-carrying enum returns and helper calls in match
+arms on the immediate driver.
+
 ## Landed adoption (pin `release-cbfcff179`, `a2a4fe9`)
 
 XSH published `release-cbfcff1791a41ceecc43db100081303af6355549` (2026-12-26T19:56Z, with the
