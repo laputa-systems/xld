@@ -516,10 +516,25 @@ route: `place_of` 1.07 GB over 363,965 calls (2,947 B / 8.2 allocations per call
 `arrange.symbol_in_file` 0.99 GB vs main's 0.41 GB and `arrange.address_of` 0.87 GB vs main's
 0.36 GB (both now call `symbol_place` and match its payload-carrying `Place`), and
 `apply.unresolved_weak` 0.57 GB vs main's 0.00 GB (column-accessor calls on the frame route).
-`relocate` (`relocated`) is 4.52 GB against main's 2.57 GB. The branch is held on a net win;
-the next step is for hot loops to read place tags and columns directly instead of materializing
-`Place` records, and for XSH to cover payload-carrying enum returns and helper calls in match
-arms on the immediate driver.
+`relocate` (`relocated`) is 4.52 GB against main's 2.57 GB.
+
+The follow-up `8659af2` (rebased on `9b7e453`) removed that chain without compensating inlines:
+the hot loops dispatch on the place tag column and read section, subsection and label columns
+directly; `unresolved_weak` reads the packed flags column; predicate results are bound before
+branching. On the same `f23d8dd33` pair (2 paired rounds, load 14-28):
+
+| variant (`f23d8dd33` pair) | wall (2 rounds) | execution bytes | allocation count | execution peak | max RSS | output SHA |
+| --- | --- | --- | --- | --- | --- | --- |
+| main `ff7820b` | 47.2 / 47.6 s | 9.836 GB | 48.41 M | 342.06 MB | 414.5 MB | `e710c9c1…` |
+| columnar `df023b6` | 36.4 / 35.9 s | 9.019 GB (-8.3%) | 44.95 M (-7.1%) | 220.8 MB (-35.5%) | 427.7 MB (+3.2%) | `e710c9c1…` |
+
+Profile: `symbol_place` 1.29 GB over 363,965 calls → 0.01 GB over 5,906; `place_of` 1.07 → 0.01 GB;
+`unresolved_weak` 0.57 → 0.00 GB; `address_of` 0.92 → 0.50 GB; `symbol_in_file` 0.99 → 0.61 GB;
+`relocated` 4.52 → 2.82 GB. On the pinned `cbfcff179` release pair in the lab image it measures
+9.019 GB / 44.98 M / 220.84 MB peak, 41.95 / 44.6 s, same output SHA, verify/behavior/compare ok.
+`xsht check` is clean (232 files), 951 tests pass and purity passes. What remains is XSH's
+frame route for non-scalar helpers with a call in a match arm (3.10 GB own cost in 88 helpers on
+main, independent of columnar) and the pin bump.
 
 ## Landed adoption (pin `release-cbfcff179`, `a2a4fe9`)
 
