@@ -91,6 +91,12 @@ against 67-123 ms; the A/A spread shows the noise band) and ~1,600-1,900x faster
 serial xld. The 12.1x mold/bald figure from the earlier 3-round default-thread run had mold
 running through the musl loader in a glibc container.
 
+A second 7-round run of the same arms at the `68e80f1e6` pin started at load 9 and saw the
+load rise to 32 during the run (threadripper shared): all arms exit 0 and verify, Bald median
+30-32 ms (min 22-23), mold 207-223 ms (min 100-167), xld 54.3 s (min 41.8 s) — a
+contaminated repeat that agrees on the ordering (Bald several times faster than mold) but not
+on the factor; the AMD64 window is still not clean.
+
 ### ARM64 (aarch64 runtime fixture, ctrs arm64 VM, `qualify.xsh`)
 
 9 alternating rounds, arms `mold1=mold, bald1=bald, bald2=bald, mold2=mold`, `--thread-count 4` /
