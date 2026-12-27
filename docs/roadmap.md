@@ -48,13 +48,46 @@ crabc owns libc, CRT, compiler helpers, loader and runtime ABI. xld owns build-t
 
 Seed stage 0 = externally built pinned XSH/xsht, compiler/assembler and mold/lld rescue. Stage 1 = XSH source xld links owned C/Rust objects. Stage 2 = xld links XSH runtime from independently compiled objects (Rust compiler still required), then qualify that runtime running xld. Stage 3 = re-link from identical inputs with successor runtime, compare canonical outputs and behavior, verify recovery with seed. Stage 4 = if XSH obtains qualified native/AOT object emission, link its artifacts directly from typed API, no external linker. Do not claim compiler/assembler independence or fully source-bootstrapped toolchain. Never introduce circular build dependency or remove rescue seed before independent rollback tested.
 
+## Competitive frontier: Bald and Wild
+
+Bald (github `kevinheavey/bald`) is a pinned research reference, an independent test source and an aspirational performance competitor. It does not change xld's scope or correctness gates: mold stays the primary donor and practical regression oracle, and Bald never decides disputed semantics (authority hierarchy in [`qualification.md`](qualification.md)).
+
+Pins: `021e02c5dfd30f9225bf32293f0b38f5630bf27a` (2026-12-13, the benchmarked revision for initial reproduction) and `4c835e44cc49d71d48ae08064ddbcfd425df535b` (2026-12-27, for implementation research). Every measurement records the pin it used.
+
+Bald self-reports ELF 1.60x mold and Mach-O 1.65x ld on its own methodology. That methodology is strong and is what the evaluation lane borrows: A/A controls, paired order-balanced measurements, confidence intervals, Holm-adjusted multiple comparisons, held-out workloads, cold and warm separately, descendant process completion, executing outputs, independent sessions. Its fixed four-thread ELF scorecard: Bald 1.38x mold, Wild 0.98x; by workload Rust driver 1.70x, Zed debug 1.85x, Bevy dylib 1.78x, mold itself 1.19x, C++ LTO 1.15x, ThinLTO 0.96x; Bald loses on single-threaded archives and ThinLTO. Caveats carried with it: 23,430 files (8,207 Rust, 6,047 Lean), created October 2026, recent CI failures, a documented silent `.gnu.linkonce.*` mislink bug, and control proofs that were brittle digests (124 commits changed digests without finding a defect) now being replaced by semantic theorems. Its outputs are one independent reference, never an oracle on their own.
+
+Absorption, in priority order: benchmark methodology and A/A controls (immediate); ELF differential test corpus (immediate); independent output validators (immediate); parallel symbol resolution and relocation algorithms; dense indexed representations; incremental linking (experimental); content-addressed parsed-object reuse; semantic Lean proofs; SIMD-accelerated parsing and symbol processing; Mach-O research (later). PE/COFF and further architectures are out of scope.
+
+### Incremental linking research objective
+
+xld could consume a typed persistent link graph directly from the build system: the build system already knows which objects changed, and the linker retains the symbol graph and selectively recomputes relocations instead of rediscovering what the build system knows. Aspirational research objective, not a delivery promise: 10-100x faster incremental relinking than a full mold link for small localized edits to large programs, with strict semantic equivalence and deterministic invalidation keyed by content, options and engine version, never by mtime.
+
+### Throughput targets
+
+Aspirational research targets, not measurements. Full-link throughput normalized to mold (mold median seconds / xld median seconds):
+
+| ratio | meaning |
+| --- | --- |
+| 0.25x | substrate feasibility |
+| 0.50x | competitive implementation |
+| 0.80x | fleet canary |
+| 1.00x | mold parity |
+| 1.60x | Bald-class |
+| 2.00x | frontier leadership |
+
+Recorded xld is still about two orders of magnitude below the first rung: at the `a2a4fe9` fixture baseline xld is 31.6 s against mold 162 ms on x86_64 (195x) and 34.3 s against 164 ms on aarch64 (209x); the `ceb66f6` baseline was 299x and 277x. The XSH substrate campaign is the main lever.
+
+### Evaluation lane
+
+Unit `bald-frontier` independently reproduces Bald's benchmarked numbers at pin `021e02c5df` and evaluates its ELF differential corpus and independent validators. It runs outside the correctness gates: it never edits `conformance/cases.tsv` or `conformance/passing.tsv`. Start with the same workload objects and flags across mold, Bald and xld at the same thread count, paired interleaved runs with A/A controls, recording pins, host, load and raw samples.
+
 ## Status
 
 The campaign is running. main holds the judge, the lab for both processors, a linker for static executables, static PIE with musl, static TLS, `-r`, dynamic PIE, shared libraries and `dlopen`, and the static donor pack cases.
 
 ### Where it stands
 
-58 of 93 units are accepted, 29 are landed, and 6 are blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
+96 units: 59 accepted, 30 landed, 1 pending (`perf-columnar`) and 6 blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
@@ -72,7 +105,7 @@ An early fleet-scale static-link feasibility fixture (`dev/runtime-fixture`, `do
 
 ### Resume here
 
-The correctness campaign is complete on the admitted matrix: both native gates are accepted and every admitted case passes natively on aarch64 and x86_64. The frontier is performance: `XLD_TIMING` marks ([`performance.md`](performance.md)) and the paired fixture ratchet (`make perf`) are in place with baselines in `conformance/perf.tsv`; the next step is bumping the XSH pin to a release containing the substrate improvements (P0 shared/frozen lists, merged at 2e7444b0a; P1 dense typed arrays; P2/P3 byte builders and scalar reads), then adopting them where the phase marks show cost (`select`, `merge`, `emit`).
+The correctness campaign is complete on the admitted matrix: both native gates are accepted and every admitted case passes at least once natively on both processors (`conformance/passing.tsv`; the x86_64 column is refreshed when the x86_64 native matrix runs at the current pin). The frontier is performance and the XSH substrate. `release-cbfcff179` was pinned at `ce0b27c`, `hill/perf-substrate-adopt` merged at `e26c5bc` and landed at `a2a4fe9`, and `a18d27b` re-baselined the fixture: x86_64 31.6 s wall, 9.835 GB execution allocations, 48.37 M allocations, 420.8 MB peak RSS against mold 162 ms; aarch64 34.3 s against 164 ms. `hill/perf-columnar` (`6982a7f`) is held until a release carries the XSH enum-expression fix (#1703). One x86_64 native matrix ratchet run at `a18d27b` lost `donor/many-output-sections` to a 900 s timeout in a pre-existing, ASLR-dependent XSH shared-list write pathology fixed by XSH #1706; rerun the x86_64 matrix on the next release that carries #1706 (and #1702, #1703) and confirm it is green.
 
 ### Known gaps to carry into later units
 

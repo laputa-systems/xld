@@ -1,0 +1,3 @@
+# role	repository	revision	date	purpose
+benchmark	kevinheavey/bald	021e02c5dfd30f9225bf32293f0b38f5630bf27a	2026-12-13	reproduce the reported Bald-vs-mold ELF scorecard numbers
+research	kevinheavey/bald	4c835e44cc49d71d48ae08064ddbcfd425df535b	2026-12-27	implementation research only; never a build input or oracle
