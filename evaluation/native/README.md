@@ -206,7 +206,23 @@ load 27-30 on both sides): interpreter wall 55.0 / 60.5 s, user 54.2 / 59.4 s, R
 −28%, user −28%, RSS −34% (the 584-function run measured −46% at lower load, so the ratio
 moves with host contention; RSS and output identity do not). Output SHA `e710c9c1…` identical,
 exit 0. Boundary counters: `calls=2009305 ns=961364551` and `calls=2009305 ns=968823446`,
-about 480 ns per crossing including the native body, 0.96 s total (~1.7% of interpreter wall). Remaining blockers among the top-25 at 609: a
+about 480 ns per crossing including the native body, 0.96 s total (~1.7% of interpreter wall).
+
+At `e4f2d003e` (#1752 record spread on top of #1750 constant tags, which together took the
+package from 609 to 669 of 1,459 = 45.85%) the profile-weighted exclusive time is **51.30%**
+(32.05 s of 62.47 s) — record spread mostly unblocked `object.parse` (its only remaining
+blocker is `starts_with` on `Bytes`) and `gc.collect`, while `inflate.zlib` (4.41 s) still
+needs `constant List` / `ExprSlice` / `ResultOk` / `ResultErr`, `apply.relocated` (4.83 s)
+needs non-enumerate pipeline stages and `StmtMatch`, `inflate.build` (2.67 s) a checked or
+compound store, and `merge.rewrite` (1.38 s) a condition with a pattern. Bench (2 alternating
+rounds, same interpreter, load 34-35 on both sides): interpreter wall 64,154 / 63,635 ms, user
+63,460 / 62,993 ms, RSS 448.5 / 447.7 MB; native wall 36,659 / 38,188 ms, user 36,259 /
+37,686 ms, RSS 303.6 / 298.7 MB — wall median −42%, user −42%, RSS −33%. Output SHA
+`e710c9c1…` identical, exit 0. Boundary: `calls=2041877 ns=809881642` and
+`calls=2041877 ns=891521994`, about 400-437 ns per crossing including the native body,
+0.81-0.89 s total (~1.3% of interpreter wall).
+
+Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
 0.91, `arrange.gather` 0.44), `StmtMatch` 5.74, `constant List` + `ExprSlice` + `ResultOk`/`ResultErr`
 4.41 each (`inflate.zlib` 4.41), record spread 3.48 (`object.parse` 1.58, `merge.rewrite` 1.38,
