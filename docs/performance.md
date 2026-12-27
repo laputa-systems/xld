@@ -536,6 +536,31 @@ Profile: `symbol_place` 1.29 GB over 363,965 calls → 0.01 GB over 5,906; `plac
 frame route for non-scalar helpers with a call in a match arm (3.10 GB own cost in 88 helpers on
 main, independent of columnar) and the pin bump.
 
+## Native execution feasibility (`native-lex`, experiment)
+
+Under the principal's direction the hot-kernel idea was measured with XSH's native/AOT
+experiment at master `35e375a97` (feature `native-lex`, off by default; nothing in the product
+enables it). Details and reproduction in [`evaluation/native/README.md`](../evaluation/native/README.md).
+
+- Coverage of the whole linker program (`native-lex package src/main.xsh` at xld `c2e1b41`):
+  **290 of 1,407 functions** (20.6%). None of the 25 hottest functions compile; the 50 compiled
+  hot sites are leaf helpers (`merge.locate` 67,848 calls, `tombstone.value`, `version.names.base`,
+  ...). Top refusals: `Bytes` parameter (181), module-qualified call (145), `for` over a record
+  (131), calls an uncovered function (114), enum constant tag (93), `Result` patterns (155),
+  record spread (77), `ExprBytes` (74), `word_and` method (68), `StmtMatch` (66).
+- Whole-linker fixture, same revision (`35e375a97` interpreter vs the `native-program` executable
+  with the 290 functions; 2 alternating rounds, load 6-11, output SHA `e710c9c1…` identical):
+  interpreter 36.3 / 35.8 s wall (35.95 / 35.51 s user); native 37.1 / 35.4 s (35.40 / 35.14 s
+  user) — no measurable change, because the covered functions carry almost none of the time.
+- Covered scalar kernel (`evaluation/native/kernel_harness.xsh`: binary search over a 256-entry
+  `List[Int]` called 1,000,000 times; `compiled: 2 of 3 functions`): interpreted median 4,846 ms
+  (4,840 / 4,846 / 4,952) vs native median 114 ms (114 / 114 / 109) — **42.5x faster**, output
+  `127497688` identical, including the native executable's full image verification at start.
+- Conclusion: the substrate's native route already gives large gains on covered scalar kernels;
+  the binding constraint is translator coverage (`Bytes` parameters, module-qualified calls,
+  `for` records, enum payloads, `Result` patterns). Native execution is worth pursuing upstream
+  for xld's kernels, not a source-level rewrite of xld.
+
 ## Landed adoption (pin `release-cbfcff179`, `a2a4fe9`)
 
 XSH published `release-cbfcff1791a41ceecc43db100081303af6355549` (2026-12-26T19:56Z, with the
