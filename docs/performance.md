@@ -641,6 +641,15 @@ construction) and a 4-way set-associative accepted-type cache as #1734, neither 
 The x86_64 matrix of the merged branch at the pin (local merge of `62c2d90` with `710f58e`) is
 also 433/433, 36/36 + 36/36 emulated, 54/54 with no recorded pass lost.
 
+On aarch64 (mac lab image, quiet window, max load 4; `conformance/perf.tsv` aarch64 rows are
+recorded from this run, replacing the `cbfcff179` rows): wall 34.35 → 25.94 s (-24.5%), CPU
+33.29 → 25.56 s (-23.2%), max RSS 464.5 → 456.2 MB (-1.8%), execution bytes 10.392 → 7.676 GB
+(-26.1%), allocation count 51.22 → 35.36 M (-31.0%), execution peak 384.65 → 245.76 MB
+(-36.1%), phase CPU ticks total 3,731 → 2,858 (-23.3%; `select` 704 → 391, `merge` 1,172 →
+730, `relocate` 968 → 1,093), output SHA `f6adabb3…` unchanged, verify/behavior/compare pass.
+An earlier run of the same tree under host load 48 showed the same allocation rows but 2.68x
+higher CPU ticks and was discarded.
+
 `donor/relocatable-many-sections` and `-sections2` (80,000 sections, `-r`) show a rarer
 per-process slow mode at this pin (about one process in four to eight runs takes 50x longer;
 gdb samples of slow-mode processes were not caught — captured processes were in ordinary
