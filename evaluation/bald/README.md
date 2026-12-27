@@ -102,8 +102,10 @@ on the factor; the AMD64 window is still not clean.
 9 alternating rounds, arms `mold1=mold, bald1=bald, bald2=bald, mold2=mold`, `--thread-count 4` /
 `BALD_THREADS=4`, aarch64 binary from the official v1.1.0 musl release (70,922,920 B,
 sha256 `62ff4fb7…`; the pinned aarch64 build was not made — the pinned x86_64 build
-`021e02c5df` is glibc-dynamic because the musl target lacks `renameat2`). Quiet window on the
-mac (`start_load` 3.15, `end_load` 3.15):
+`021e02c5df` is glibc-dynamic because the musl target lacks `renameat2`; a pinned aarch64 musl
+build attempted natively on Alpine 3.25 aarch64 with rust 1.100.1 and clang 20 failed at link
+with the same `undefined reference to renameat2`, so the pinned commit cannot link for musl on
+either architecture). Quiet window on the mac (`start_load` 3.15, `end_load` 3.15):
 
 | arm | exit | wall ms per round | median | min | user ms median | output |
 | --- | --- | --- | ---: | ---: | ---: | --- |
@@ -122,6 +124,5 @@ An earlier aarch64 run of the same arms under host load 49-172 qualified structu
 only (all arms exit 0, verify/behavior ok, outputs identical) and its wall times were
 unusable.
 
-Pending: the pinned aarch64 build of bald-elf (the official v1.1.0 musl release stands in), and an
-AMD64 re-run in an exclusive window (the recorded x86_64 run saw load 12-19: mold 67-123 ms
-against Bald 19-23 ms).
+Pending: an AMD64 re-run in an exclusive window (the recorded x86_64 run saw load 12-19: mold
+67-123 ms against Bald 19-23 ms) and the published scorecard reproduction.
