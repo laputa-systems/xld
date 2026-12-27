@@ -243,6 +243,11 @@ Bench at 788 (2 alternating rounds, same interpreter): interpreter wall 49.5 / 5
 34.5 s, RSS 304.2 / 303.3 MB (load 24.7 / 32.4) — wall median −39%, user −40%, RSS −30%;
 output SHA `e710c9c1…` identical, exit 0. Boundary: `calls=2426377 ns=754315929` and
 `ns=997790249`, 311-411 ns per crossing including the native body, 0.75-1.00 s (~1.5-1.8% of
+interpreter wall). A re-run at `3431b7317` (= `e4e66fde7` plus an unrelated workload-report
+change; same 788 functions) under half the load (15.6-20.2) gave a cleaner ratio: interpreter
+wall 44.7 / 48.2 s, user 44.2 / 47.8 s, RSS 419.6 / 422.4 MB; native wall 25.9 / 25.2 s, user
+25.6 / 25.0 s, RSS 302.9 / 306.4 MB — wall median −45%, user −45%, RSS −28%; boundary
+`calls=2426377 ns=661480196` and `ns=661561738`, 273 ns per crossing, 0.66 s (~1.4% of
 interpreter wall).
 
 Remaining blockers among the top-25 at 609: a
