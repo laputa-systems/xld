@@ -160,6 +160,9 @@ and output identity are exact):
 | `525e06c30` word ops | 435 (29.8%) | — | 52.2-60.2 / 51.7-59.2 s (load 36-45) | 51.8-55.8 / 51.4-55.4 s | 444 → 297 MB |
 | `5e10db437` + `Bytes` | 495 (33.9%) | 42.87% | 41.5-47.4 / 41.0-46.9 s (load 22-30) | 36.3-38.3 / 33.7-36.1 s | 452 → 305 MB |
 | `5ee713296` + error values, discard comprehensions (#1745/#1746) | 584 (40.0%) | 51.00% | 47.6-61.6 / 47.2-61.0 s (load 25-29) | 27.7-31.4 / 27.5-31.1 s | 451 → 309 MB |
+| `effda7ae5` + bytes module calls, record-target loops (#1747/#1748/#1751) | 609 (41.7%) | 51.00% | 55.0-60.5 / 54.2-59.4 s (load 27-30) | 41.3-41.9 / 40.5-41.0 s | 450 → 298 MB |
+| `e4f2d003e` + constant tags, record spread (#1750/#1752) | 669 (45.9%) | 51.30% | 63.6-64.2 / 63.0-63.5 s (load 34-35) | 36.7-38.2 / 36.3-37.7 s | 448 → 301 MB |
+| `e4e66fde7` + Result patterns, `StmtMatch`, if-let, bytes slice (#1753/#1754) | 788 (54.0%) | 54.42% | 49.5-56.2 / 49.0-55.6 s (load 24-30) | 28.6-35.7 / 28.2-34.5 s | 433 → 304 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -221,6 +224,22 @@ rounds, same interpreter, load 34-35 on both sides): interpreter wall 64,154 / 6
 `e710c9c1…` identical, exit 0. Boundary: `calls=2041877 ns=809881642` and
 `calls=2041877 ns=891521994`, about 400-437 ns per crossing including the native body,
 0.81-0.89 s total (~1.3% of interpreter wall).
+
+At `e4e66fde7` (#1753 Result patterns / `StmtMatch` / `if let` and #1754 bytes slice) the
+package compiles 788 of 1,459 (54.0%) and profile-weighted exclusive time reaches **54.42%**
+(34.0 s of 62.47 s). `select_with_roots` (0.91 s) and the `Result` patterns of `inflate.zlib`
+(4.41 s) and `apply.relocated` (4.83 s) are now partly through; what remains in the top-25 is
+`apply.relocated` (a pipeline whose stages are not enumerate, pattern `ErrorTest`),
+`inflate.zlib` (constant `List`, `ExprSlice`), `inflate.build` (a checked or compound store),
+`object.parse` (`starts_with` with 1 arguments on `Bytes`), `merge.rewrite` (method `get`,
+`ExprTag`), `arrange.address_of` (uncovered `arrange.edges`), `amd64.encode` (uncovered
+`amd64.signed`) and `read_symbol_columns` (a match for null on anything but an optional).
+Bench at 788 (2 alternating rounds, same interpreter): interpreter wall 49.5 / 56.2 s, user
+49.0 / 55.6 s, RSS 419.7 / 447.1 MB (load 24.0 / 29.5); native wall 28.6 / 35.7 s, user 28.2 /
+34.5 s, RSS 304.2 / 303.3 MB (load 24.7 / 32.4) — wall median −39%, user −40%, RSS −30%;
+output SHA `e710c9c1…` identical, exit 0. Boundary: `calls=2426377 ns=754315929` and
+`ns=997790249`, 311-411 ns per crossing including the native body, 0.75-1.00 s (~1.5-1.8% of
+interpreter wall).
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
