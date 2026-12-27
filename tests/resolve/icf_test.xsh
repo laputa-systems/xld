@@ -44,7 +44,7 @@ pure reloc(offset: Int, symbol: Int, kind: Int, addend: Int) -> object.Relocatio
 
 pure unit(name: Str, sections: List[object.Section], globals: List[object.Symbol], relocations: List[List[object.Relocation]]) -> object.Object {
   let locals = section_symbols(sections.len())
-  object.Object(name: name, machine: request.Amd64, sections: sections, symbols: locals + globals, first_global: locals.len(), relocations: relocations)
+  object.Object(name: name,  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols(locals + globals),  first_global: locals.len(),  relocations: object.columns_of_relocation_sections(relocations))
 }
 
 pure asked(mode: request.Icf) -> request.Request {
@@ -85,10 +85,10 @@ test equal_call_chains_fold_pair_by_pair {
   assert folded.groups[1].leader == "a.o:(.text.a2)"
   assert folded.groups[1].members == ["b.o:(.text.b2)"]
   assert kinds(folded, 1) == [0, 0, 0]
-  assert folded.objects[1].relocations[1] == []
+  assert object.relocation_count(folded.objects[1].relocations[1]) == 0
   let symbols = folded.objects[1].symbols
-  assert symbols[3].name == "b1" and symbols[3].place == object.InObject(0, 1)
-  assert symbols[4].name == "b2" and symbols[4].place == object.InObject(0, 2)
+  assert object.symbol_name(symbols, 3) == "b1" and object.symbol_place(symbols, 3) == object.InObject(0, 1)
+  assert object.symbol_name(symbols, 4) == "b2" and object.symbol_place(symbols, 4) == object.InObject(0, 2)
   assert kinds(folded, 0) == [0, 1, 1]
 }
 
@@ -141,8 +141,9 @@ test equal_unwind_data_folds_and_drops_the_folded_fde {
   assert folded.groups[0].leader == "a.o:(.text.f)"
   assert folded.groups[0].members == ["a.o:(.text.g)"]
   assert kinds(folded, 0) == [0, 1, 0, 1]
-  assert folded.objects[0].relocations[3][0].symbol == 1
-  assert folded.objects[0].relocations[3][1].symbol == 0
+  let dropped = folded.objects[0].relocations[3]
+  assert dropped.symbols[0] == 1
+  assert dropped.symbols[1] == 0
 }
 
 test safe_mode_keeps_address_taken_functions_and_folds_the_rest_into_them {
@@ -257,7 +258,7 @@ pure literal_unit(name: Str, body: Bytes, data: Bytes, offset: Int, addend: Int)
     object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InSection(2)),
     object.Symbol(name: ".L.str", value: offset, size: 4, bind: abi.STB_LOCAL, kind: 1, visibility: 0, place: object.InSection(2)),
   ]
-  object.Object(name: name, machine: request.Amd64, sections: sections, symbols: locals + [global("f_" + name, object.InSection(1))], first_global: 4, relocations: [[], [reloc(3, 3, 2, addend)], []])
+  object.Object(name: name,  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols(locals + [global("f_" + name, object.InSection(1))]),  first_global: 4,  relocations: object.columns_of_relocation_sections([[], [reloc(3, 3, 2, addend)], []]))
 }
 
 test object_symbols_in_string_literals_with_pc_relative_addends_fold {

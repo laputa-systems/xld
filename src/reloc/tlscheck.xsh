@@ -56,15 +56,20 @@ export pure validate(objects: List[object.Object], sites: Map[plan.Site], import
   for unit in objects {
     for section_index, section in unit.sections {
       if section.kind == abi.SHT_NULL or section.flags.word_and(SHF_ALLOC) == 0 { continue }
-      for entry in unit.relocations[section_index] {
-        let name = tlsle_name(machine, entry.kind)
+      let relocations = unit.relocations[section_index]
+      let entry_kinds = relocations.kinds
+      let entry_symbols = relocations.symbols
+      let symbol_table = unit.symbols
+      for entry_index in range(object.relocation_count(relocations)) {
+        let name = tlsle_name(machine, entry_kinds[entry_index])
         if name == null { continue }
-        let symbol = unit.symbols[entry.symbol]
+        let symbol_index = entry_symbols[entry_index]
+        let symbol_name = symbol_table.names[symbol_index]
         let label = name ?? ""
         if kind == request.Shared {
-          lines += [f"{unit.name}:({section.name}): relocation {label} against `{symbol.name}` can not be used when making a shared object; recompile with -fPIC"]
-        } else if entry.symbol >= unit.first_global and !(symbol.name in sites) and symbol.name in imports {
-          lines += [f"{unit.name}:({section.name}): relocation {label} can not be used against imported TLS symbol `{symbol.name}`"]
+          lines += [f"{unit.name}:({section.name}): relocation {label} against `{symbol_name}` can not be used when making a shared object; recompile with -fPIC"]
+        } else if symbol_index >= unit.first_global and !(symbol_name in sites) and symbol_name in imports {
+          lines += [f"{unit.name}:({section.name}): relocation {label} can not be used against imported TLS symbol `{symbol_name}`"]
         }
       }
     }

@@ -45,16 +45,19 @@ pure table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, header:
   let origin = placed(layout, owner, header)?
   let frame_address = placed(layout, owner, frame_index)?
   var first: Map[Int] = {}
-  for index, entry in unit.relocations[frame_index] { first[f"{entry.offset}"] = index }
+  let fills = unit.relocations[frame_index]
+  let fill_offsets = fills.offsets
+  let fill_symbols = fills.symbols
+  let fill_addends = fills.addends
+  for index in range(object.relocation_count(fills)) { first[f"{fill_offsets[index]}"] = index }
   var pairs: List[Pair] = []
   for frame in ehframe.frames(LINKER, section.data)? {
     if frame.is_cie { continue }
     # The function is the first relocation's target, at offset 8 of the record.
     let found = first.get(f"{frame.offset + 8}") ?? -1
     if found < 0 { return Err(failure.malformed(LINKER, "an FDE has no relocation for its function")) }
-    let entry = unit.relocations[frame_index][found]
-    let site = symbols.definition(resolution, owner, entry.symbol)?
-    let start = (if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }) + entry.addend
+    let site = symbols.definition(resolution, owner, fill_symbols[found])?
+    let start = (if site == null { 0 } else { arrange.symbol_address(resolution, layout, site)? }) + fill_addends[found]
     let range_at = frame.offset + 8 + frame.pointer_size
     let range = if frame.pointer_size == 4 { fields.u32(LINKER, section.data, range_at)? } else { fields.u64(LINKER, section.data, range_at)? }
     let place = pairs.len()
@@ -96,26 +99,33 @@ pure place_indices(layout: plan.Layout) -> Map[Int] {
 }
 
 pure site_index(resolution: plan.Resolution, places: Map[Int], site: plan.Site) -> Result[Int, failure.LinkError] {
-  let symbol = resolution.objects[site.object].symbols[site.symbol]
-  match symbol.place {
-    object.InSection(section) => match places.get(f"{site.object} {section}") {
-      Ok(index) => Ok(index)
-      Err(_) => Err(failure.malformed(LINKER, "a dynamic symbol's section is not in the output"))
+  let table = resolution.objects[site.object].symbols
+  let tag = object.symbol_place_tag(table, site.symbol)
+  if tag == object.PLACE_IN_SECTION {
+    let section = table.sections[site.symbol]
+    match places.get(f"{site.object} {section}") {
+      Ok(index) => return Ok(index)
+      Err(_) => return Err(failure.malformed(LINKER, "a dynamic symbol's section is not in the output"))
     }
-    object.InObject(owner, section) => match places.get(f"{owner} {section}") {
-      Ok(index) => Ok(index)
-      Err(_) => Err(failure.malformed(LINKER, "a dynamic symbol's section is not in the output"))
-    }
-    object.Absolute => Ok(abi.SHN_ABS)
-    else => Ok(0)
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[site.symbol]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[site.symbol] } else { -1 }
+    match places.get(f"{owner} {section}") {
+      Ok(index) => return Ok(index)
+      Err(_) => return Err(failure.malformed(LINKER, "a dynamic symbol's section is not in the output"))
+    }
+  }
+  if tag == object.PLACE_ABSOLUTE { return Ok(abi.SHN_ABS) }
+  Ok(0)
 }
 
-pure ordered_by_offset(entries: List[object.Relocation]) -> Bool {
+pure ordered_by_offset(entries: object.RelocationColumns) -> Bool {
   var previous = -1
-  for entry in entries {
-    if entry.offset < previous { return false }
-    previous = entry.offset
+  for offset in entries.offsets {
+    if offset < previous { return false }
+    previous = offset
   }
   true
 }
@@ -129,46 +139,53 @@ pure dynsym_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, 
   var parts: List[Bytes] = []
   var cursor = 0
   let fills = unit.relocations[section_index]
-  let ordering = if ordered_by_offset(fills) { fills } else { fills |> sort-by .offset }
-  for entry in ordering {
-    if entry.offset < 8 or (entry.offset - 8) % 24 != 0 { return Err(failure.malformed(LINKER, ".dynsym fill outside a symbol's value field")) }
-    let site = symbols.definition(resolution, owner, entry.symbol)?
+  let fill_count = object.relocation_count(fills)
+  let fill_offsets = fills.offsets
+  let fill_symbols = fills.symbols
+  let ordering = if ordered_by_offset(fills) { [entry_index for entry_index in range(fill_count)] } else { [entry_index for entry_index in range(fill_count)] |> sort-by { |entry_index| fill_offsets[entry_index] } }
+  for entry_index in ordering {
+    let offset = fill_offsets[entry_index]
+    if offset < 8 or (offset - 8) % 24 != 0 { return Err(failure.malformed(LINKER, ".dynsym fill outside a symbol's value field")) }
+    let site = symbols.definition(resolution, owner, fill_symbols[entry_index])?
     if site == null { return Err(failure.malformed(LINKER, "a defined dynamic symbol has no definition")) }
     let found = site ?? plan.Site(object: 0, symbol: 0)
-    let known = resolution.objects[found.object].symbols[found.symbol]
-    let info = data.byte_at(entry.offset - 8 + 4) ?? 0
-    let thread_local = info % 16 == abi.STT_TLS or known.kind == abi.STT_TLS
+    let known_table = resolution.objects[found.object].symbols
+    let known_kind = object.symbol_kind(known_table, found.symbol)
+    let known_tag = object.symbol_place_tag(known_table, found.symbol)
+    let known_value = known_table.values[found.symbol]
+    let info = data.byte_at(offset - 8 + 4) ?? 0
+    let thread_local = info % 16 == abi.STT_TLS or known_kind == abi.STT_TLS
     var canonical = false
     if resolution.objects[found.object].name == LINKER {
-      match known.place {
-        object.InSection(index) => if resolution.objects[found.object].sections[index].name == ".plt" { canonical = true }
-        else => ()
+      if known_tag == object.PLACE_IN_SECTION {
+        let plt_section = known_table.sections[found.symbol]
+        if resolution.objects[found.object].sections[plt_section].name == ".plt" { canonical = true }
       }
     }
     var simple = false
     var index = 0
     var address = 0
     if !thread_local and !canonical {
-      match known.place {
-        object.InSection(section) => {
-          let base = layout.addresses[found.object][section]
-          if base != null {
-            match places.get(f"{found.object} {section}") {
-              Ok(section_index) => { index = section_index; address = (base ?? 0) + known.value; simple = true }
-              Err(_) => ()
-            }
+      if known_tag == object.PLACE_IN_SECTION {
+        let section = known_table.sections[found.symbol]
+        let base = layout.addresses[found.object][section]
+        if base != null {
+          match places.get(f"{found.object} {section}") {
+            Ok(section_index) => { index = section_index; address = (base ?? 0) + known_value; simple = true }
+            Err(_) => ()
           }
         }
-        object.InObject(sec_owner, section) => {
-          let base = layout.addresses[sec_owner][section]
-          if base != null {
-            match places.get(f"{sec_owner} {section}") {
-              Ok(section_index) => { index = section_index; address = (base ?? 0) + known.value; simple = true }
-              Err(_) => ()
-            }
+      } else if known_tag == object.PLACE_IN_OBJECT {
+        let sec_owner = known_table.sections[found.symbol]
+        let subsections = known_table.subsections
+        let section = if subsections != null { subsections[found.symbol] } else { -1 }
+        let base = layout.addresses[sec_owner][section]
+        if base != null {
+          match places.get(f"{sec_owner} {section}") {
+            Ok(section_index) => { index = section_index; address = (base ?? 0) + known_value; simple = true }
+            Err(_) => ()
           }
         }
-        else => ()
       }
     }
     if !simple {
@@ -177,7 +194,7 @@ pure dynsym_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, 
       address = if thread_local and template != null { arrange.symbol_address(resolution, layout, found)? - thread.block_start(template) } else { arrange.symbol_address(resolution, layout, found)? }
       index = if canonical { 0 } else { site_index(resolution, places, found)? }
     }
-    let start = (entry.offset - 8) / 24 * 24 + 6
+    let start = (offset - 8) / 24 * 24 + 6
     if start < cursor or start + 10 > data.len() { return Err(failure.malformed(LINKER, ".dynsym entry lies outside the table")) }
     parts += [data.slice(cursor, length: start - cursor), pack.field(index, 2)?, pack.word(address)]
     cursor = start + 10
@@ -224,11 +241,12 @@ pure plt_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, sec
   let stride = if unit.sections[section_index].entry_size > 0 { unit.sections[section_index].entry_size } else { pltcode.ENTRY_SIZE }
   let count = if size <= pltcode.HEADER_SIZE { 0 } else { (size - pltcode.HEADER_SIZE) / stride }
   var endbr_offsets: Map[Bool] = {}
-  for symbol in unit.symbols {
-    if symbol.bind == abi.STB_LOCAL or symbol.name.is_empty() { continue }
-    match symbol.place {
-      object.InSection(section) => if section == section_index and symbol.name in layout.plt_endbr { endbr_offsets[f"{symbol.value}"] = true }
-      else => ()
+  let symbol_table = unit.symbols
+  for symbol_index in range(object.symbol_count(symbol_table)) {
+    if object.symbol_bind(symbol_table, symbol_index) == abi.STB_LOCAL or symbol_table.names[symbol_index].is_empty() { continue }
+    let section = object.symbol_in_section(symbol_table, symbol_index)
+    if section != null and (section ?? 0) == section_index and symbol_table.names[symbol_index] in layout.plt_endbr {
+      endbr_offsets[f"{symbol_table.values[symbol_index]}"] = true
     }
   }
   let built = bytes.concat([pltcode.header(machine, plt_address, gotplt_address)?, pltcode.entries(machine, plt_address, gotplt_address, count, stride, layout.plt_pac, layout.plt_bti, endbr_offsets)?])
@@ -245,15 +263,22 @@ export pure dynsym_over_limit(resolution: plan.Resolution, layout: plan.Layout) 
   let places = place_indices(layout)
   for section_index, section in unit.sections {
     if section.name != ".dynsym" or section.kind == abi.SHT_NULL { continue }
-    for entry in unit.relocations[section_index] {
-      let site = symbols.definition(resolution, owner, entry.symbol)?
+    let fills = unit.relocations[section_index]
+    let fill_symbols = fills.symbols
+    for entry_index in range(object.relocation_count(fills)) {
+      let site = symbols.definition(resolution, owner, fill_symbols[entry_index])?
       if site == null { continue }
       let found = site ?? plan.Site(object: 0, symbol: 0)
-      let known = resolution.objects[found.object].symbols[found.symbol]
-      let index = match known.place {
-        object.InSection(index) => places.get(f"{found.object} {index}") ?? 0
-        object.InObject(sec_owner, index) => places.get(f"{sec_owner} {index}") ?? 0
-        else => 0
+      let known = resolution.objects[found.object].symbols
+      let tag = object.symbol_place_tag(known, found.symbol)
+      var index = 0
+      if tag == object.PLACE_IN_SECTION {
+        index = places.get(f"{found.object} {known.sections[found.symbol]}") ?? 0
+      } else if tag == object.PLACE_IN_OBJECT {
+        let sec_owner = known.sections[found.symbol]
+        let subsections = known.subsections
+        let section = if subsections != null { subsections[found.symbol] } else { -1 }
+        index = places.get(f"{sec_owner} {section}") ?? 0
       }
       if index >= abi.SHN_LORESERVE { return Ok(true) }
     }

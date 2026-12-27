@@ -39,21 +39,50 @@ export pure symbol_base(symbol: object.Symbol) -> Str {
   base(raw(symbol))
 }
 
-# `foo@@V` becomes name `foo` and suffix `@@V`; every other name is unchanged.
-pure normalize_symbol(symbol: object.Symbol) -> object.Symbol {
-  if symbol.suffix != "" { return symbol }
-  let at = symbol.name.find("@") ?? -1
-  if at < 0 { return symbol }
-  let rest = symbol.name.byte_slice(at)
-  if !rest.starts_with("@@") { return symbol }
-  {...symbol, name: symbol.name.byte_slice(0, at), suffix: rest}
+## The name as written in the object, from the columns, with the suffix of a `@@V` symbol restored.
+export pure raw_at(table: object.SymbolColumns, index: Int) -> Str {
+  let suffix = object.symbol_suffix(table, index)
+  if suffix == "" { table.names[index] } else { table.names[index] + suffix }
+}
+
+## The resolution key of a columnar symbol.
+export pure symbol_key_at(table: object.SymbolColumns, index: Int) -> Str {
+  let suffix = object.symbol_suffix(table, index)
+  let name = table.names[index]
+  if suffix == "" and name.find("@") == null { return name }
+  key(raw_at(table, index))
+}
+
+## The base name of a columnar symbol.
+export pure symbol_base_at(table: object.SymbolColumns, index: Int) -> Str {
+  base(raw_at(table, index))
+}
+
+# Whether the symbol's name carries a `@@V` suffix the columns have not split out yet.
+pure needs_normalize(name: Str, suffix: Str) -> Bool {
+  if suffix != "" { return false }
+  let at = name.find("@") ?? -1
+  if at < 0 { return false }
+  name.byte_slice(at).starts_with("@@")
 }
 
 ## An object whose global symbols carry `@@V` in the normalized form: name without the suffix, and the suffix in `suffix`.
 export pure normalize(unit: object.Object) -> object.Object {
-  var symbols = unit.symbols
-  for index in range(unit.first_global, symbols.len()) {
-    symbols[index] = normalize_symbol(symbols[index])
+  let table = unit.symbols
+  let count = object.symbol_count(table)
+  var any = false
+  for index in range(unit.first_global, count) {
+    if needs_normalize(table.names[index], object.symbol_suffix(table, index)) { any = true }
   }
-  {...unit, symbols: symbols}
+  if !any { return unit }
+  var names = table.names
+  var suffixes = table.suffixes ?? ["" for _ in range(count)]
+  for index in range(unit.first_global, count) {
+    let name = table.names[index]
+    if !needs_normalize(name, object.symbol_suffix(table, index)) { continue }
+    let at = name.find("@") ?? 0
+    names[index] = name.byte_slice(0, at)
+    suffixes[index] = name.byte_slice(at)
+  }
+  {...unit, symbols: {...table, names: names, suffixes: suffixes}}
 }

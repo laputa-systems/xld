@@ -48,7 +48,7 @@ pure null_symbol() -> object.Symbol {
 pure unit(name: Str, sections: List[object.Section], public: List[object.Symbol], relocations: List[List[object.Relocation]] = []) -> object.Object {
   let locals = [null_symbol()]
   let entries = if relocations.is_empty() { [[] for _ in sections] } else { relocations }
-  object.Object(name: name, machine: request.Amd64, sections: sections, symbols: locals + public, first_global: locals.len(), relocations: entries)
+  object.Object(name: name,  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols(locals + public),  first_global: locals.len(),  relocations: object.columns_of_relocation_sections(entries))
 }
 
 pure reloc(offset: Int, symbol: Int) -> object.Relocation {
@@ -148,10 +148,10 @@ pure source_unit(name: Str, with_source: Bool) -> object.Object {
   locals += [symbol("main", abi.STB_LOCAL, 2, 0, object.InSection(1), 0, 16)]
   let globals = [symbol("missing", abi.STB_GLOBAL, 0, 0, object.Undefined, 0)]
   object.Object(
-    name: name, machine: request.Amd64,
-    sections: [null_section(), code(".text", 16)],
-    symbols: locals + globals, first_global: locals.len(),
-    relocations: [[], [reloc(4, locals.len())]],
+    name: name,  machine: request.Amd64, 
+    sections: [null_section(), code(".text", 16)], 
+    symbols: object.columns_of_symbols(locals + globals),  first_global: locals.len(), 
+    relocations: object.columns_of_relocation_sections([[], [reloc(4, locals.len())]]), 
   )
 }
 
@@ -240,7 +240,7 @@ test a_dso_definition_satisfies_a_plain_reference_but_not_a_hidden_one {
   assert ok.errors.is_empty() and ok.warnings.is_empty()
   var locals = [null_symbol(), symbol("<stdin>", abi.STB_LOCAL, 4, 0, object.Absolute, 0), symbol("main", abi.STB_LOCAL, 2, 0, object.InSection(1), 0, 16)]
   let hidden = symbol("missing", abi.STB_GLOBAL, 0, 2, object.Undefined, 0)
-  let unit = object.Object(name: "b.o", machine: request.Amd64, sections: [null_section(), code(".text", 16)], symbols: locals + [hidden], first_global: locals.len(), relocations: [[], [reloc(4, locals.len())]])
+  let unit = object.Object(name: "b.o",  machine: request.Amd64,  sections: [null_section(), code(".text", 16)],  symbols: object.columns_of_symbols(locals + [hidden]),  first_global: locals.len(),  relocations: object.columns_of_relocation_sections([[], [reloc(4, locals.len())]]))
   let hidden_resolution = symbols.resolve([unit])?
   let refused = unresolved.references(hidden_resolution, plain_request(), unresolved.MissingError, foreign)
   assert refused.errors.len() == 1 and refused.errors[0].starts_with("undefined symbol: missing\n")
@@ -415,8 +415,9 @@ pure referenced_names(sources: List[selection.Source], wrap: List[Str]) -> List[
     Ok(objects) => {
       var found: List[Str] = []
       for unit in objects {
-        for symbol in unit.symbols[unit.first_global..] {
-          if symbol.place is object.Undefined { found += [symbol.name] }
+        let table = unit.symbols
+        for index in range(unit.first_global, object.symbol_count(table)) {
+          if object.symbol_undefined(table, index) { found += [table.names[index]] }
         }
       }
       found
@@ -497,11 +498,11 @@ test a_hidden_reference_is_not_defined_by_a_shared_library_plt_stub {
   let hidden = symbol("private_helper", abi.STB_GLOBAL, 0, 2, object.Undefined, 0)
   let caller = unit("a.o", [null_section(), code(".text")], [global("main", object.InSection(1)), hidden], [[], [reloc(0, 2)]])
   let linker = object.Object(
-    name: "<linker>", machine: request.Amd64,
-    sections: [null_section(), section(".plt", abi.SHT_PROGBITS, TEXT, 16)],
-    symbols: [null_symbol(), global("private_helper", object.InSection(1))],
-    first_global: 1,
-    relocations: [[], []],
+    name: "<linker>",  machine: request.Amd64, 
+    sections: [null_section(), section(".plt", abi.SHT_PROGBITS, TEXT, 16)], 
+    symbols: object.columns_of_symbols([null_symbol(), global("private_helper", object.InSection(1))]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], []]), 
   )
   var imports: Map[Bool] = {}
   imports["private_helper"] = true

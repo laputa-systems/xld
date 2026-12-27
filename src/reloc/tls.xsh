@@ -99,19 +99,19 @@ pure reject(what: Str) -> Rejected {
 
 ## Whether the relocation is a load from the thread-pointer slot that cannot become an immediate move: the field stays a
 ## RIP-relative operand, and the slot holds the offset. Only an amd64 GOTTPOFF that is not a mov into a register is one.
-export pure needs_slot(machine: request.Machine, data: Bytes, entry: object.Relocation) -> Bool {
+export pure needs_slot(machine: request.Machine, data: Bytes, kind: Int, offset: Int) -> Bool {
   match machine {
-    request.Amd64 => entry.kind == AMD64_GOTTPOFF and immediate_move(data, entry.offset - 3, MOV_LOAD) == null
+    request.Amd64 => kind == AMD64_GOTTPOFF and immediate_move(data, offset - 3, MOV_LOAD) == null
     request.Arm64 => false
   }
 }
 
 ## Whether the relocation starts a sequence that is rewritten, which the ordinary field arithmetic does not handle.
 ## data is the section's contents.
-export pure rewrites(machine: request.Machine, data: Bytes, entry: object.Relocation) -> Bool {
+export pure rewrites(machine: request.Machine, data: Bytes, kind: Int, offset: Int) -> Bool {
   match machine {
-    request.Amd64 => entry.kind in [AMD64_TLSGD, AMD64_TLSLD, AMD64_GOTTPOFF, AMD64_GOTPC32_TLSDESC, AMD64_TLSDESC_CALL] and !needs_slot(machine, data, entry)
-    request.Arm64 => entry.kind in [ARM64_TLSGD_ADR_PAGE21, ARM64_TLSDESC_ADR_PAGE21, ARM64_TLSDESC_LD64_LO12, ARM64_TLSDESC_ADD_LO12, ARM64_TLSDESC_CALL]
+    request.Amd64 => kind in [AMD64_TLSGD, AMD64_TLSLD, AMD64_GOTTPOFF, AMD64_GOTPC32_TLSDESC, AMD64_TLSDESC_CALL] and !needs_slot(machine, data, kind, offset)
+    request.Arm64 => kind in [ARM64_TLSGD_ADR_PAGE21, ARM64_TLSDESC_ADR_PAGE21, ARM64_TLSDESC_LD64_LO12, ARM64_TLSDESC_ADD_LO12, ARM64_TLSDESC_CALL]
   }
 }
 
@@ -281,16 +281,15 @@ export pure rewrite(machine: request.Machine, data: Bytes, entries: List[object.
 
 ## The relocation types that describe the instructions written for the sequence entries[index] starts and the
 ## relocations it absorbs. Empty means the original types stay, as the donor leaves amd64 TLS sequences.
-export pure emitted_kinds(machine: request.Machine, entries: List[object.Relocation], index: Int, absorbed: Int) -> List[Int] {
-  let entry = entries[index]
+export pure emitted_kinds(machine: request.Machine, kind: Int, absorbed: Int) -> List[Int] {
   match machine {
     request.Amd64 => []
     request.Arm64 => {
-      if entry.kind == ARM64_TLSDESC_ADR_PAGE21 { return [ARM64_NONE] }
-      if entry.kind == ARM64_TLSDESC_LD64_LO12 { return [ARM64_NONE] }
-      if entry.kind == ARM64_TLSDESC_ADD_LO12 { return [ARM64_TLSLE_MOVW_TPREL_G1] }
-      if entry.kind == ARM64_TLSDESC_CALL { return [ARM64_TLSLE_MOVW_TPREL_G0_NC] }
-      if entry.kind == ARM64_TLSGD_ADR_PAGE21 and absorbed == 2 { return [ARM64_NONE, ARM64_TLSLE_ADD_TPREL_HI12, ARM64_TLSLE_ADD_TPREL_LO12_NC] }
+      if kind == ARM64_TLSDESC_ADR_PAGE21 { return [ARM64_NONE] }
+      if kind == ARM64_TLSDESC_LD64_LO12 { return [ARM64_NONE] }
+      if kind == ARM64_TLSDESC_ADD_LO12 { return [ARM64_TLSLE_MOVW_TPREL_G1] }
+      if kind == ARM64_TLSDESC_CALL { return [ARM64_TLSLE_MOVW_TPREL_G0_NC] }
+      if kind == ARM64_TLSGD_ADR_PAGE21 and absorbed == 2 { return [ARM64_NONE, ARM64_TLSLE_ADD_TPREL_HI12, ARM64_TLSLE_ADD_TPREL_LO12_NC] }
       []
     }
   }

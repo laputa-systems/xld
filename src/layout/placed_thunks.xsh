@@ -30,39 +30,44 @@ pure reachable(distance: Int) -> Bool {
   distance >= 0 - thunks.REACH and distance < thunks.REACH
 }
 
-pure section_name(resolution: plan.Resolution, site: plan.Site, place: object.Place) -> Str {
-  match place {
-    object.InSection(index) => resolution.objects[site.object].sections[index].name
-    object.InObject(owner, index) => resolution.objects[owner].sections[index].name
-    else => ""
-  }
-}
-
-pure target_info(layout: plan.Layout, resolution: plan.Resolution, piece: plan.Piece, entry: object.Relocation) -> Result[Info?, failure.LinkError] {
-  let site = symbols.definition(resolution, piece.object, entry.symbol)?
+pure target_info(layout: plan.Layout, resolution: plan.Resolution, piece: plan.Piece, symbol_index: Int, addend: Int) -> Result[Info?, failure.LinkError] {
+  let site = symbols.definition(resolution, piece.object, symbol_index)?
   if site == null { return Ok(null) }
   let found = site ?? plan.Site(object: 0, symbol: 0)
-  let symbol = resolution.objects[found.object].symbols[found.symbol]
+  let table = resolution.objects[found.object].symbols
+  let value = table.values[found.symbol]
+  let name = table.names[found.symbol]
+  let tag = object.symbol_place_tag(table, found.symbol)
   var address: Int? = null
-  match symbol.place {
-    object.InSection(index) => {
-      if index < layout.addresses[found.object].len() {
-        let base = layout.addresses[found.object][index]
-        if base != null { address = (base ?? 0) + symbol.value + entry.addend }
-      }
+  if tag == object.PLACE_IN_SECTION {
+    let index = table.sections[found.symbol]
+    if index < layout.addresses[found.object].len() {
+      let base = layout.addresses[found.object][index]
+      if base != null { address = (base ?? 0) + value + addend }
     }
-    object.InObject(owner, index) => {
-      if owner < layout.addresses.len() and index < layout.addresses[owner].len() {
-        let base = layout.addresses[owner][index]
-        if base != null { address = (base ?? 0) + symbol.value + entry.addend }
-      }
+  } else if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[found.symbol]
+    let subsections = table.subsections
+    let index = if subsections != null { subsections[found.symbol] } else { -1 }
+    if owner < layout.addresses.len() and index < layout.addresses[owner].len() {
+      let base = layout.addresses[owner][index]
+      if base != null { address = (base ?? 0) + value + addend }
     }
-    object.Absolute => address = symbol.value + entry.addend
-    else => ()
+  } else if tag == object.PLACE_ABSOLUTE {
+    address = value + addend
   }
   if address == null { return Ok(null) }
-  var base = symnames.base(symbol.name)
-  if base == "" { base = section_name(resolution, found, symbol.place) }
+  var base = symnames.base(name)
+  if base == "" {
+    if tag == object.PLACE_IN_SECTION {
+      base = resolution.objects[found.object].sections[table.sections[found.symbol]].name
+    } else if tag == object.PLACE_IN_OBJECT {
+      let owner = table.sections[found.symbol]
+      let subsections = table.subsections
+      let index = if subsections != null { subsections[found.symbol] } else { -1 }
+      base = resolution.objects[owner].sections[index].name
+    }
+  }
   if base == "" { base = ".text" }
   Ok(Info(address: address ?? 0, base: base))
 }
@@ -101,12 +106,17 @@ pure plan_chunk(chunk_index: Int, chunk: plan.Chunk, layout: plan.Layout, resolu
       batch_piece = piece_index
     }
     let unit = resolution.objects[piece.object]
-    for entry in unit.relocations[piece.section] {
-      if !arm64.branch(entry.kind) { continue }
-      let info = target_info(layout, resolution, piece, entry)?
+    let relocations = unit.relocations[piece.section]
+    let entry_kinds = relocations.kinds
+    let entry_offsets = relocations.offsets
+    let entry_symbols = relocations.symbols
+    let entry_addends = relocations.addends
+    for entry_index in range(object.relocation_count(relocations)) {
+      if !arm64.branch(entry_kinds[entry_index]) { continue }
+      let info = target_info(layout, resolution, piece, entry_symbols[entry_index], entry_addends[entry_index])?
       if info == null { continue }
       let target = info ?? Info(address: 0, base: "")
-      let source = chunk.address + piece.offset + entry.offset
+      let source = chunk.address + piece.offset + entry_offsets[entry_index]
       if reachable(target.address - source) { continue }
       let key = f"{target.address}"
       if key in seen { continue }

@@ -25,23 +25,23 @@ pure fixture() -> plan.Resolution {
   let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
   let data = section(".data", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE)
   let a = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [
+    name: "a.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([
       symbol("", object.Undefined), symbol("local", object.Undefined), symbol("global_a", object.InSection(1)),
       symbol("shared_value", object.Undefined), symbol("add", object.Undefined), symbol("archive_fn", object.Undefined),
-    ],
-    first_global: 2,
-    relocations: [[], [reloc(1, 2), reloc(1, 3), reloc(0, 3), reloc(1, 3), reloc(1, 1), reloc(1, 4), reloc(1, 5)]],
+    ]), 
+    first_global: 2, 
+    relocations: object.columns_of_relocation_sections([[], [reloc(1, 2), reloc(1, 3), reloc(0, 3), reloc(1, 3), reloc(1, 1), reloc(1, 4), reloc(1, 5)]]), 
   )
   let b = object.Object(
-    name: "dir/../b.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text, data],
-    symbols: [symbol("", object.Undefined), symbol("add", object.InSection(1)), symbol("shared_value", object.InSection(2))],
-    first_global: 1, relocations: [[], [], []],
+    name: "dir/../b.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text, data], 
+    symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("add", object.InSection(1)), symbol("shared_value", object.InSection(2))]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
   let c = object.Object(
-    name: "libx.a(c.o)", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [symbol("", object.Undefined), symbol("archive_fn", object.InSection(1))],
-    first_global: 1, relocations: [[], []],
+    name: "libx.a(c.o)",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("archive_fn", object.InSection(1))]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   plan.Resolution(
     objects: [a, b, c],
@@ -71,12 +71,10 @@ test print_dependencies_has_the_donor_header_and_one_line_per_referenced_definit
 test a_weak_reference_is_marked_w {
   let resolution = fixture()
   let unit = resolution.objects[0]
-  var symbols = unit.symbols
-  symbols[4] = symbol("weak_only", object.Undefined, abi.STB_WEAK)
-  let reference = {...unit, symbols: symbols, relocations: [[], [reloc(1, 4)]]}
+  let symbols = object.update_symbols(unit.symbols, [object.SymbolEdit(index: 4, entry: symbol("weak_only", object.Undefined, abi.STB_WEAK))])
+  let reference = {...unit, symbols: symbols, relocations: [object.empty_relocations(), object.columns_of_relocations([reloc(1, 4)])]}
   let b = resolution.objects[1]
-  var b_symbols = b.symbols
-  b_symbols[2] = symbol("weak_only", object.InSection(2), abi.STB_WEAK)
+  let b_symbols = object.update_symbols(b.symbols, [object.SymbolEdit(index: 2, entry: symbol("weak_only", object.InSection(2), abi.STB_WEAK))])
   let target = {...b, symbols: b_symbols}
   let lines = dependencies.lines({
     ...resolution,
@@ -90,9 +88,9 @@ test a_weak_reference_is_marked_w {
 test a_definition_without_a_section_is_named_by_its_file {
   let resolution = fixture()
   let unit = resolution.objects[0]
-  let symbols = [symbol("", object.Undefined), symbol("archive_fn", object.InSection(1))]
+  let symbols = object.columns_of_symbols([symbol("", object.Undefined), symbol("archive_fn", object.InSection(1))])
   let c = {...resolution.objects[2], symbols: symbols}
-  let b = {...resolution.objects[1], symbols: [symbol("", object.Undefined), symbol("add", object.InSection(1)), symbol("shared_value", object.Absolute)]}
+  let b = {...resolution.objects[1], symbols: object.columns_of_symbols([symbol("", object.Undefined), symbol("add", object.InSection(1)), symbol("shared_value", object.Absolute)])}
   let lines = dependencies.lines({...resolution, objects: [unit, b, c]})
   assert lines[10] == "a.o:(.text)\tb.o\tu\tshared_value"
 }
@@ -117,18 +115,18 @@ pure shared_input(path: Str, symbols: List[shared.Symbol]) -> inputs.DynamicInpu
 test imports_name_their_library_and_shared_references_are_reported {
   let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
   let a = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [symbol("start", object.InSection(1)), symbol("imported", object.Undefined)],
-    first_global: 0, relocations: [[], [reloc(1, 1)]],
+    name: "a.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([symbol("start", object.InSection(1)), symbol("imported", object.Undefined)]), 
+    first_global: 0,  relocations: object.columns_of_relocation_sections([[], [reloc(1, 1)]]), 
   )
   let b = object.Object(
-    name: "b.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [symbol("add", object.InSection(1))], first_global: 0, relocations: [[], []],
+    name: "b.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([symbol("add", object.InSection(1))]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let linker = object.Object(
-    name: "<linker>", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0), section(".plt", abi.SHT_PROGBITS, abi.SHF_ALLOC)],
-    symbols: [symbol("imported", object.InSection(1))], first_global: 0, relocations: [[], []],
+    name: "<linker>",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0), section(".plt", abi.SHT_PROGBITS, abi.SHF_ALLOC)], 
+    symbols: object.columns_of_symbols([symbol("imported", object.InSection(1))]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let resolution = plan.Resolution(
     objects: [a, b, linker],
@@ -144,9 +142,9 @@ test imports_name_their_library_and_shared_references_are_reported {
 test a_shared_unresolved_reference_names_the_object_that_also_refers_to_it {
   let text = section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR)
   let a = object.Object(
-    name: "a.o", machine: request.Amd64, sections: [section("", abi.SHT_NULL, 0), text],
-    symbols: [symbol("start", object.InSection(1)), symbol("weak_missing", object.Undefined, abi.STB_WEAK)],
-    first_global: 0, relocations: [[], []],
+    name: "a.o",  machine: request.Amd64,  sections: [section("", abi.SHT_NULL, 0), text], 
+    symbols: object.columns_of_symbols([symbol("start", object.InSection(1)), symbol("weak_missing", object.Undefined, abi.STB_WEAK)]), 
+    first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let resolution = plan.Resolution(objects: [a], sites: {})
   let library = shared_input("lib.so", [shared_symbol("weak_missing", true, abi.STB_WEAK)])

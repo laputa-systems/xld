@@ -14,16 +14,16 @@ pure section(name: Str, flags: Int, entry_size: Int, data: Bytes) -> object.Sect
 
 pure unit(name: Str, info: Bytes, strings: Bytes) -> object.Object {
   object.Object(
-    name: name,
-    machine: request.Amd64,
+    name: name, 
+    machine: request.Amd64, 
     sections: [
       object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""),
       section(".debug_str", MERGE_STRINGS, BYTE, strings),
       section(".debug_info", 0, 0, info),
-    ],
-    symbols: [],
-    first_global: 0,
-    relocations: [[], [], []],
+    ], 
+    symbols: object.columns_of_symbols([]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
 }
 
@@ -51,15 +51,15 @@ test a_later_32_bit_unit_makes_a_combined_section_dwarf32 {
 
 pure no_info(name: Str) -> object.Object {
   object.Object(
-    name: name,
-    machine: request.Amd64,
+    name: name, 
+    machine: request.Amd64, 
     sections: [
       object.Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b""),
       section(".debug_str", MERGE_STRINGS, BYTE, b"x\0"),
-    ],
-    symbols: [],
-    first_global: 0,
-    relocations: [[], []],
+    ], 
+    symbols: object.columns_of_symbols([]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], []]), 
   )
 }
 

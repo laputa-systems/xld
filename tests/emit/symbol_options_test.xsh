@@ -35,16 +35,16 @@ pure nothing() -> object.Symbol {
 # 6 dead_local, then globals 7 main, 8 hidden, 9 gone, 10 keep, 11 drop, 12 weak_missing.
 pure fixture() -> plan.Resolution {
   let unit = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, 0, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 4, 0, 16, zeros(16)),
       section(".data", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 1, 0, 16, zeros(16)),
       section(".rodata.str1.1", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 6, b".Lstr\0"),
       section(".text.gone", abi.SHT_NULL, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 1, 0, 0, b""),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       sym("a.c", abi.STB_LOCAL, 4, 0, object.Absolute),
       sym("", abi.STB_LOCAL, abi.STT_SECTION, 0, object.InSection(1)),
@@ -58,9 +58,9 @@ pure fixture() -> plan.Resolution {
       sym("keep", abi.STB_GLOBAL, 1, 0, object.InSection(2), 4, 4),
       sym("drop", abi.STB_GLOBAL, 1, 0, object.InSection(2), 8),
       sym("weak_missing", abi.STB_WEAK, 0, 0, object.Undefined),
-    ],
-    first_global: 7,
-    relocations: [[], [], [], [], []],
+    ]), 
+    first_global: 7, 
+    relocations: object.columns_of_relocation_sections([[], [], [], [], []]), 
   )
   plan.Resolution(objects: [unit], sites: {
     main: plan.Site(object: 0, symbol: 7),
@@ -147,22 +147,22 @@ test default_symtab_keeps_file_and_normal_locals_and_drops_dot_L {
 
 test plt_stub_symbols_are_written_undefined_with_the_import_name {
   let a = object.Object(
-    name: "a.o", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b"")],
-    symbols: [nothing(), sym("puts", abi.STB_GLOBAL, abi.STT_FUNC, 0, object.Undefined)],
-    first_global: 1, relocations: [[]],
+    name: "a.o",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b"")], 
+    symbols: object.columns_of_symbols([nothing(), sym("puts", abi.STB_GLOBAL, abi.STT_FUNC, 0, object.Undefined)]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[]]), 
   )
   let linker = object.Object(
-    name: "<linker>", machine: request.Amd64,
+    name: "<linker>",  machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, 0, b""),
       section(".plt", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, 0, 24, zeros(24)),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       sym("puts$plt", abi.STB_LOCAL, abi.STT_FUNC, 0, object.InSection(1), 0),
       sym("puts", abi.STB_GLOBAL, abi.STT_FUNC, 0, object.InSection(1), 16),
-    ],
-    first_global: 1, relocations: [[], []],
+    ]), 
+    first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let resolution = plan.Resolution(objects: [a, linker], sites: { puts: plan.Site(object: 1, symbol: 1) })
   let layout = plan.Layout(
@@ -184,13 +184,13 @@ test plt_stub_symbols_are_written_undefined_with_the_import_name {
 
 test linker_synthesized_symbols_have_default_visibility_in_the_symtab {
   let linker = object.Object(
-    name: "<linker>", machine: request.Amd64,
+    name: "<linker>",  machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, 0, b""),
       section(".dynamic", abi.SHT_DYNAMIC, abi.SHF_ALLOC + abi.SHF_WRITE, 8, 0, 16, zeros(16)),
-    ],
-    symbols: [sym("_DYNAMIC", abi.STB_GLOBAL, 0, VISIBILITY_HIDDEN, object.InSection(1), 0)],
-    first_global: 0, relocations: [[], []],
+    ], 
+    symbols: object.columns_of_symbols([sym("_DYNAMIC", abi.STB_GLOBAL, 0, VISIBILITY_HIDDEN, object.InSection(1), 0)]), 
+    first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let resolution = plan.Resolution(objects: [linker], sites: { _DYNAMIC: plan.Site(object: 0, symbol: 0) })
   let layout = plan.Layout(
@@ -243,21 +243,21 @@ test retained_names_trim_spaces_and_tabs_and_skip_empty_lines {
 
 test strip_debug_removes_debug_sections_and_their_symbols_but_keeps_symtab {
   let unit = object.Object(
-    name: "d.o",
-    machine: request.Amd64,
+    name: "d.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, 0, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 1, 0, 4, zeros(4)),
       section(".debug_info", abi.SHT_PROGBITS, 0, 1, 0, 8, b"\x01\x02"),
       section(".debug_str", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 4, b"ab\0"),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       nothing(),
       sym("local_dbg", abi.STB_LOCAL, 0, 0, object.InSection(2)),
       sym("main", abi.STB_GLOBAL, 2, 0, object.InSection(1)),
-    ],
-    first_global: 2,
-    relocations: [[], [], [], []],
+    ]), 
+    first_global: 2, 
+    relocations: object.columns_of_relocation_sections([[], [], [], []]), 
   )
   let stripped = discard.strip_debug([unit])
   let resolution = resolve.resolve(stripped)?
@@ -272,10 +272,10 @@ test strip_debug_removes_debug_sections_and_their_symbols_but_keeps_symtab {
 
 test symbols_in_sections_that_are_not_loaded_keep_their_offset_in_the_section {
   let unit = object.Object(
-    name: "d.o", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".debug_info", abi.SHT_PROGBITS, 0, 1, 0, 16, zeros(16))],
-    symbols: [nothing(), sym("dbg_local", abi.STB_LOCAL, 0, 0, object.InSection(1), 4)],
-    first_global: 2, relocations: [[], []],
+    name: "d.o",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".debug_info", abi.SHT_PROGBITS, 0, 1, 0, 16, zeros(16))], 
+    symbols: object.columns_of_symbols([nothing(), sym("dbg_local", abi.STB_LOCAL, 0, 0, object.InSection(1), 4)]), 
+    first_global: 2,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let resolution = plan.Resolution(objects: [unit], sites: {})
   let layout = plan.Layout(
@@ -292,12 +292,12 @@ test symbols_in_sections_that_are_not_loaded_keep_their_offset_in_the_section {
 
 test ordinary_output_sections_drop_merge_flags_but_linker_merged_ones_keep_them {
   let unit = object.Object(
-    name: "a.o", machine: request.Amd64,
+    name: "a.o",  machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, 0, b""),
       section(".rodata.str1.1", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 4, b"abcd"),
-    ],
-    symbols: [nothing()], first_global: 1, relocations: [[], []],
+    ], 
+    symbols: object.columns_of_symbols([nothing()]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let resolution = plan.Resolution(objects: [unit], sites: {})
   let layout = arrange.arrange(resolution, request.Amd64, LIMITS)?
@@ -309,14 +309,14 @@ test ordinary_output_sections_drop_merge_flags_but_linker_merged_ones_keep_them 
 
 test non_allocated_mergeable_sections_merge_too {
   let a = object.Object(
-    name: "a.o", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".debug_str", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 4, b"a\0b\0")],
-    symbols: [nothing()], first_global: 1, relocations: [[], []],
+    name: "a.o",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".debug_str", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 4, b"a\0b\0")], 
+    symbols: object.columns_of_symbols([nothing()]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let b = object.Object(
-    name: "b.o", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".debug_str", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 4, b"b\0c\0")],
-    symbols: [nothing()], first_global: 1, relocations: [[], []],
+    name: "b.o",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".debug_str", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 4, b"b\0c\0")], 
+    symbols: object.columns_of_symbols([nothing()]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let merged = merge.merge([a, b])?
   assert merged.part.sections.len() == 1
@@ -326,14 +326,14 @@ test non_allocated_mergeable_sections_merge_too {
 
 test comment_merges_strings_dedups_and_adds_the_donor_text {
   let a = object.Object(
-    name: "a.o", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".comment", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 9, b"same\0one\0")],
-    symbols: [nothing()], first_global: 1, relocations: [[], []],
+    name: "a.o",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".comment", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 9, b"same\0one\0")], 
+    symbols: object.columns_of_symbols([nothing()]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let b = object.Object(
-    name: "b.o", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".comment", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 9, b"same\0two\0")],
-    symbols: [nothing()], first_global: 1, relocations: [[], []],
+    name: "b.o",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), section(".comment", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 9, b"same\0two\0")], 
+    symbols: object.columns_of_symbols([nothing()]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let merged = merge.merge([a, b], "mold test version")?
   assert merged.part.sections.len() == 1
@@ -356,9 +356,9 @@ test comment_merges_strings_dedups_and_adds_the_donor_text {
 test merged_comment_section_keeps_merge_and_strings_flags {
   let comment = section(".comment", abi.SHT_PROGBITS, abi.SHF_MERGE + abi.SHF_STRINGS, 1, 1, 8, b"abc\0def\0")
   let unit = object.Object(
-    name: "<linker>", machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), comment],
-    symbols: [], first_global: 0, relocations: [[], []],
+    name: "<linker>",  machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0, 1, 0, 0, b""), comment], 
+    symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let resolution = plan.Resolution(objects: [unit], sites: {})
   let layout = arrange.arrange(resolution, request.Amd64, LIMITS)?
@@ -370,8 +370,8 @@ test merged_comment_section_keeps_merge_and_strings_flags {
 
 test zero_to_bss_converts_only_eligible_zero_sections {
   let unit = object.Object(
-    name: "z.o",
-    machine: request.Amd64,
+    name: "z.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, 0, b""),
       section(".zero", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 1, 0, 8, zeros(8)),
@@ -382,10 +382,10 @@ test zero_to_bss_converts_only_eligible_zero_sections {
       section(".empty", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 1, 0, 0, b""),
       section(".bss", abi.SHT_NOBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 1, 0, 8, b""),
       section(".gone", abi.SHT_NULL, abi.SHF_ALLOC + abi.SHF_WRITE, 1, 0, 8, zeros(8)),
-    ],
-    symbols: [nothing(), sym("z_sym", abi.STB_GLOBAL, 1, 0, object.InSection(1), 4)],
-    first_global: 1,
-    relocations: [[], [], [], [], [object.Relocation(offset: 0, kind: 1, symbol: 0, addend: 0)], [], [], [], []],
+    ], 
+    symbols: object.columns_of_symbols([nothing(), sym("z_sym", abi.STB_GLOBAL, 1, 0, object.InSection(1), 4)]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], [], [], [], [object.Relocation(offset: 0, kind: 1, symbol: 0, addend: 0)], [], [], [], []]), 
   )
   let converted = discard.zero_to_bss([unit])
   let result = converted[0]
@@ -402,13 +402,13 @@ test zero_to_bss_converts_only_eligible_zero_sections {
   assert result.sections[8].kind == abi.SHT_NULL
   assert result.symbols == unit.symbols
   let layout_unit = object.Object(
-    name: "l.o", machine: request.Amd64,
+    name: "l.o",  machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, 0, b""),
       section(".zero", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 1, 0, 8, zeros(8)),
       section(".const", abi.SHT_PROGBITS, abi.SHF_ALLOC, 1, 0, 8, zeros(8)),
-    ],
-    symbols: [nothing()], first_global: 1, relocations: [[], [], []],
+    ], 
+    symbols: object.columns_of_symbols([nothing()]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
   let laid = discard.zero_to_bss([layout_unit])
   let resolution = plan.Resolution(objects: laid, sites: {})

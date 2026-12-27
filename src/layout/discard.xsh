@@ -14,7 +14,7 @@ pure strip_one(unit: object.Object) -> object.Object {
   for index, section in unit.sections {
     if !is_debug(section) { continue }
     sections[index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
-    relocations[index] = []
+    relocations[index] = object.empty_relocations()
   }
   {...unit, sections: sections, relocations: relocations}
 }
@@ -43,7 +43,7 @@ export pure zero_to_bss(objects: List[object.Object]) -> List[object.Object] {
       if section.kind != abi.SHT_PROGBITS { continue }
       let flags = section.flags
       if flags.word_and(abi.SHF_ALLOC) == 0 or flags.word_and(abi.SHF_WRITE) == 0 or flags.word_and(abi.SHF_EXECINSTR) != 0 { continue }
-      if !unit.relocations[index].is_empty() { continue }
+      if object.relocation_count(unit.relocations[index]) != 0 { continue }
       if !all_zero(section.data) { continue }
       sections[index] = {...section, kind: abi.SHT_NOBITS, data: b""}
       changed = true

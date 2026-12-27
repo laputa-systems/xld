@@ -38,24 +38,26 @@ pure section_display(unit: object.Object, section: object.Section) -> Str {
 # The section a definition is in, or its file when the definition has no input section in an ordinary object.
 pure target_display(resolution: plan.Resolution, site: plan.Site) -> Str {
   let unit = resolution.objects[site.object]
-  let symbol = unit.symbols[site.symbol]
-  match symbol.place {
-    object.InSection(index) => {
-      if unit.name == LINKER { return display(unit) }
-      if index < unit.sections.len() { return section_display(unit, unit.sections[index]) }
-      display(unit)
-    }
-    object.InObject(owner, index) => {
-      if owner < 0 or owner >= resolution.objects.len() { return display(unit) }
-      if resolution.objects[owner].name == LINKER { return display(unit) }
-      if index < resolution.objects[owner].sections.len() {
-        let moved = resolution.objects[owner]
-        return section_display(moved, moved.sections[index])
-      }
-      display(unit)
-    }
-    else => display(unit)
+  let table = unit.symbols
+  let tag = object.symbol_place_tag(table, site.symbol)
+  if tag == object.PLACE_IN_SECTION {
+    if unit.name == LINKER { return display(unit) }
+    let index = table.sections[site.symbol]
+    if index < unit.sections.len() { return section_display(unit, unit.sections[index]) }
+    return display(unit)
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[site.symbol]
+    let subsections = table.subsections
+    let index = if subsections != null { subsections[site.symbol] } else { -1 }
+    if owner < 0 or owner >= resolution.objects.len() { return display(unit) }
+    if resolution.objects[owner].name == LINKER { return display(unit) }
+    if index < resolution.objects[owner].sections.len() {
+      let moved = resolution.objects[owner]
+      return section_display(moved, moved.sections[index])
+    }
+  }
+  display(unit)
 }
 
 # The library that supplies a name, when one does.
@@ -84,9 +86,9 @@ pure site_target(resolution: plan.Resolution, site: plan.Site, name: Str, librar
 pure unresolved_holder(resolution: plan.Resolution, key: Str) -> object.Object? {
   for unit in resolution.objects {
     if unit.name == LINKER { continue }
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if symbol.place is object.Undefined and symnames.symbol_key(symbol) == key { return unit }
+    let table = unit.symbols
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      if object.symbol_undefined(table, index) and symnames.symbol_key_at(table, index) == key { return unit }
     }
   }
   null
@@ -117,23 +119,29 @@ export pure lines(resolution: plan.Resolution, libraries: List[inputs.DynamicInp
   var out = header()
   for object_index, unit in resolution.objects {
     if unit.name == LINKER { continue }
+    let table = unit.symbols
+    let symbol_count = object.symbol_count(table)
     for section_index, entries in unit.relocations {
-      if entries.is_empty() or section_index >= unit.sections.len() { continue }
+      let count = object.relocation_count(entries)
+      if count == 0 or section_index >= unit.sections.len() { continue }
       let section = unit.sections[section_index]
       if section.kind == abi.SHT_NULL { continue }
       var visited: Map[Bool] = {}
-      for entry in entries {
-        if entry.kind == 0 or entry.symbol < unit.first_global or entry.symbol >= unit.symbols.len() { continue }
-        let symbol = unit.symbols[entry.symbol]
-        if !(symbol.place is object.Undefined) { continue }
-        let defining = resolution.sites.get(symbol.name)
-        match defining {
+      let entry_kinds = entries.kinds
+      let entry_symbols = entries.symbols
+      for entry_index in range(count) {
+        let symbol_index = entry_symbols[entry_index]
+        if entry_kinds[entry_index] == 0 or symbol_index < unit.first_global or symbol_index >= symbol_count { continue }
+        if !object.symbol_undefined(table, symbol_index) { continue }
+        let name = table.names[symbol_index]
+        match resolution.sites.get(name) {
           Ok(site) => {
             if site.object == object_index or site.object >= resolution.objects.len() { continue }
-            if symbol.name in visited { continue }
-            visited[symbol.name] = true
-            let kind = if symbol.bind == abi.STB_WEAK { "w" } else { "u" }
-            out += [f"{section_display(unit, section)}\t{site_target(resolution, site, symbol.name, libraries)}\t{kind}\t{symbol.name}"]
+            if name in visited { continue }
+            visited[name] = true
+            let bind_code = object.symbol_bind(table, symbol_index)
+            let kind = if bind_code == abi.STB_WEAK { "w" } else { "u" }
+            out += [f"{section_display(unit, section)}\t{site_target(resolution, site, name, libraries)}\t{kind}\t{name}"]
           }
           Err(_) => ()
         }

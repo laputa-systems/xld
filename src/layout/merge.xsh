@@ -66,7 +66,8 @@ pure is_candidate(unit: object.Object, index: Int) -> Bool {
   if section.flags.word_and(abi.SHF_MERGE) == 0 { return false }
   if section.flags.word_and(abi.SHF_TLS) != 0 or section.kind != abi.SHT_PROGBITS { return false }
   if section.entry_size <= 0 or section.size == 0 or section.data.len() != section.size { return false }
-  section.size % section.entry_size == 0 and unit.relocations[index].is_empty()
+  if section.size % section.entry_size != 0 { return false }
+  object.relocation_count(unit.relocations[index]) == 0
 }
 
 pure is_zero(data: Bytes, at: Int, width: Int) -> Bool {
@@ -128,7 +129,8 @@ pure collect(objects: List[object.Object], comment: Str?) -> Entries {
   var near: List[Bool] = []
   for object_index, unit in objects {
     for index, section in unit.sections {
-      if !is_candidate(unit, index) { continue }
+      let candidate = is_candidate(unit, index)
+      if !candidate { continue }
       let starts = entry_starts(section) ?? []
       if starts.is_empty() { continue }
       let key = f"{section.flags} {section.kind} {section.entry_size} {group_name(section)}"
@@ -408,65 +410,81 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
   for position, group in order { fresh[group] = unit.first_global + position }
   let shift = order.len()
 
-  var moved: List[object.Symbol] = []
-  for symbol in unit.symbols {
-    if let object.InSection(index) = symbol.place {
-      if let Ok(split) = object_splits.get(index) {
-        let entry = locate(split, unit.sections[index].size, symbol.value)
-        if entry < 0 { return Err(refusal(unit, f"symbol {symbol.name} lies outside section {unit.sections[index].name}")) }
-        let value = offsets[split.entries[entry]] + symbol.value - split.starts[entry]
-        moved += [{...symbol, value: value, place: object.InObject(owner, FIRST_SECTION + split.group)}]
-        continue
-      }
+  let symbol_table = unit.symbols
+  let table_sections = symbol_table.sections
+  let table_values = symbol_table.values
+  var moved_edits: List[object.SymbolEdit] = []
+  for index in range(object.symbol_count(symbol_table)) {
+    let tag = object.symbol_place_tag(symbol_table, index)
+    if tag != object.PLACE_IN_SECTION { continue }
+    let section_index = table_sections[index]
+    if let Ok(split) = object_splits.get(section_index) {
+      let value = table_values[index]
+      let entry = locate(split, unit.sections[section_index].size, value)
+      if entry < 0 { return Err(refusal(unit, f"symbol {symbol_table.names[index]} lies outside section {unit.sections[section_index].name}")) }
+      let moved_value = offsets[split.entries[entry]] + value - split.starts[entry]
+      moved_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), value: moved_value, place: object.InObject(owner, FIRST_SECTION + split.group)})]
     }
-    moved += [symbol]
   }
+  let moved = object.update_symbols(symbol_table, moved_edits)
   var sections_symbols: List[object.Symbol] = []
   for group in order {
     sections_symbols += [object.Symbol(name: "", value: 0, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(owner, FIRST_SECTION + group))]
   }
-  let symbols = moved[..unit.first_global] + sections_symbols + moved[unit.first_global..]
+  let symbols = object.concat_symbols(
+    object.concat_symbols(object.slice_symbols(moved, 0, unit.first_global), object.columns_of_symbols(sections_symbols)),
+    object.slice_symbols(moved, unit.first_global, object.symbol_count(moved)),
+  )
 
-  let symbols_len = unit.symbols.len()
+  let symbols_len = object.symbol_count(symbol_table)
   var section_target = [-1 for _ in range(symbols_len)]
   for index in range(symbols_len) {
-    let symbol = unit.symbols[index]
-    if symbol.kind == abi.STT_SECTION {
-      if let object.InSection(target) = symbol.place {
-        if let Ok(_) = object_splits.get(target) { section_target[index] = target }
-      }
-    }
+    let kind = object.symbol_kind(symbol_table, index)
+    if kind != abi.STT_SECTION { continue }
+    let tag = object.symbol_place_tag(symbol_table, index)
+    if tag != object.PLACE_IN_SECTION { continue }
+    let place = table_sections[index]
+    if let Ok(_) = object_splits.get(place) { section_target[index] = place }
   }
   var biases: Map[Int, Int] = {}
-  var relocations: List[List[object.Relocation]] = []
+  var relocations: List[object.RelocationColumns] = []
   for index, entries in unit.relocations {
-    var rewritten: List[object.Relocation] = []
-    for entry in entries {
-      let symbol = if entry.symbol >= unit.first_global { entry.symbol + shift } else { entry.symbol }
-      let target = section_target[entry.symbol]
+    let count = object.relocation_count(entries)
+    let old_symbols = entries.symbols
+    let old_addends = entries.addends
+    let old_kinds = entries.kinds
+    var rewritten_symbols = old_symbols
+    var rewritten_addends = old_addends
+    var changed = false
+    for entry_index in range(count) {
+      let symbol_index = old_symbols[entry_index]
+      let kind = old_kinds[entry_index]
+      let addend = old_addends[entry_index]
+      let new_symbol = if symbol_index >= unit.first_global { symbol_index + shift } else { symbol_index }
+      let target = section_target[symbol_index]
       if target >= 0 {
         if let Ok(split) = object_splits.get(target) {
-          let old = unit.symbols[entry.symbol]
-          var bias = biases.get(entry.kind) ?? -1
+          var bias = biases.get(kind) ?? -1
           if bias < 0 {
-            bias = pc_bias(unit.machine, entry.kind)
-            biases[entry.kind] = bias
+            bias = pc_bias(unit.machine, kind)
+            biases[kind] = bias
           }
-          let wanted = old.value + entry.addend + bias
+          let wanted = table_values[symbol_index] + addend + bias
           let found_entry = locate(split, unit.sections[target].size, wanted)
           if found_entry < 0 { return Err(refusal(unit, f"a relocation in {unit.sections[index].name} lies outside section {unit.sections[target].name}")) }
           let start = offsets[split.entries[found_entry]]
-          rewritten += [{...entry, symbol: fresh[split.group] ?? 0, addend: start + wanted - split.starts[found_entry] - bias}]
+          rewritten_symbols[entry_index] = fresh[split.group] ?? 0
+          rewritten_addends[entry_index] = start + wanted - split.starts[found_entry] - bias
+          changed = true
           continue
         }
       }
-      if symbol == entry.symbol {
-        rewritten += [entry]
-      } else {
-        rewritten += [{...entry, symbol: symbol}]
+      if new_symbol != symbol_index {
+        rewritten_symbols[entry_index] = new_symbol
+        changed = true
       }
     }
-    relocations += [rewritten]
+    relocations += [if changed { {...entries, symbols: rewritten_symbols, addends: rewritten_addends} } else { entries }]
   }
 
   var sections = unit.sections
@@ -475,7 +493,7 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
   }
   for index in range(sections.len()) {
     let section = sections[index]
-    if section.kind == abi.SHT_GROUP and section.info >= unit.first_global and section.info < unit.symbols.len() {
+    if section.kind == abi.SHT_GROUP and section.info >= unit.first_global and section.info < object.symbol_count(symbol_table) {
       sections[index] = {...section, info: section.info + shift}
     }
   }

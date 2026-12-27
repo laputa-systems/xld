@@ -19,7 +19,7 @@ pure null_section() -> object.Section {
 }
 
 pure resolution(sections: List[object.Section]) -> plan.Resolution {
-  let unit = object.Object(name: "t.o", machine: request.Amd64, sections: [null_section()] + sections, symbols: [], first_global: 0, relocations: [[] for _ in range(sections.len() + 1)])
+  let unit = object.Object(name: "t.o",  machine: request.Amd64,  sections: [null_section()] + sections,  symbols: object.columns_of_symbols([]),  first_global: 0,  relocations: object.columns_of_relocation_sections([[] for _ in range(sections.len() + 1)]))
   plan.Resolution(objects: [unit], sites: {})
 }
 

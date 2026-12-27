@@ -28,7 +28,7 @@ pure nothing() -> object.Symbol {
 }
 
 pure unit(name: Str, sections: List[object.Section], symbols: List[object.Symbol], first_global: Int, relocations: List[List[object.Relocation]], groups: List[object.Group]) -> object.Object {
-  object.Object(name: name, machine: request.Amd64, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations, groups: groups)
+  object.Object(name: name,  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols(symbols),  first_global: first_global,  relocations: object.columns_of_relocation_sections(relocations),  groups: groups)
 }
 
 pure combined(units: List[object.Object]) -> Result[object.Object, failure.LinkError] {
@@ -78,8 +78,9 @@ pure find(unit: object.Object, name: Str) -> Int {
 }
 
 pure named(unit: object.Object, name: Str) -> object.Symbol {
-  for symbol in unit.symbols {
-    if symbol.name == name { return symbol }
+  let table = unit.symbols
+  for index in range(object.symbol_count(table)) {
+    if table.names[index] == name { return object.symbol_at(table, index) }
   }
   nothing()
 }
@@ -100,17 +101,17 @@ test keeps_relocations_and_adjusts_section_symbol_addends {
   let text = find(out, ".text")
   let data = find(out, ".data")
   # Output symbols: 0 null, 1 .text, 2 .data, then buffer, then entry, shared, elsewhere.
-  assert out.symbols[2].kind == abi.STT_SECTION
-  assert out.symbols[2].place == object.InSection(data)
+  assert object.symbol_kind(out.symbols, 2) == abi.STT_SECTION
+  assert object.symbol_place(out.symbols, 2) == object.InSection(data)
   assert out.first_global == 4
-  assert out.symbols[4].name == "entry"
+  assert object.symbol_name(out.symbols, 4) == "entry"
   let calls = out.relocations[text]
-  assert calls.len() == 4
-  assert calls[0] == object.Relocation(offset: 1, kind: R_PC32, symbol: 6, addend: -4)
-  assert calls[1] == object.Relocation(offset: 8, kind: R_PC32, symbol: 2, addend: 2)
+  assert object.relocation_count(calls) == 4
+  assert object.relocation_at(calls, 0) == object.Relocation(offset: 1, kind: R_PC32, symbol: 6, addend: -4)
+  assert object.relocation_at(calls, 1) == object.Relocation(offset: 8, kind: R_PC32, symbol: 2, addend: 2)
   # b.o's .text starts at 16 and its .data at 8, so section symbol addends grow by 8; `buffer` moves in the symbol table.
-  assert calls[2] == object.Relocation(offset: 16, kind: R_PC32, symbol: 2, addend: 12)
-  assert calls[3] == object.Relocation(offset: 20, kind: R_PC32, symbol: 3, addend: 0)
+  assert object.relocation_at(calls, 2) == object.Relocation(offset: 16, kind: R_PC32, symbol: 2, addend: 12)
+  assert object.relocation_at(calls, 3) == object.Relocation(offset: 20, kind: R_PC32, symbol: 3, addend: 0)
 }
 
 test resolves_names_across_objects {
@@ -134,18 +135,18 @@ test an_absolute_section_symbol_keeps_its_value_and_addend {
   ], 2, [[], [object.Relocation(offset: 0, kind: 1, symbol: 1, addend: 8)]], [])
   let out = combined([one])?
   let data = find(out, ".data")
-  let relocation = out.relocations[data][0]
-  let target = out.symbols[relocation.symbol]
-  assert target.kind == abi.STT_SECTION
-  assert target.place == object.Absolute
-  assert target.value == 34
-  assert relocation.addend == 8
+  let relocations = out.relocations[data]
+  let symbol_index = object.relocation_symbol(relocations, 0)
+  assert object.symbol_kind(out.symbols, symbol_index) == abi.STT_SECTION
+  assert object.symbol_place(out.symbols, symbol_index) == object.Absolute
+  assert object.symbol_value(out.symbols, symbol_index) == 34
+  assert object.relocation_addend(relocations, 0) == 8
 }
 
 test an_absolute_symbol_above_2_63_round_trips {
   let base = first()
   let marker = symbol("max", abi.STB_GLOBAL, 0, -1, 0, object.Absolute)
-  let out = combined([{...base, symbols: base.symbols + [marker]}])?
+  let out = combined([{...base, symbols: object.concat_symbols(base.symbols, object.columns_of_symbols([marker]))}])?
   let max = named(out, "max")
   assert max.place is object.Absolute
   assert max.value == -1
@@ -207,10 +208,10 @@ test build_id_and_package_notes_lead_the_output {
   assert out.sections[2].data == packagemeta.part(metadata).sections[0].data
   assert out.sections[3].name == ".text"
   # Both notes have section symbols, and the symbols after them carry the shifted indices.
-  assert out.symbols[1].kind == abi.STT_SECTION
-  assert out.symbols[1].place == object.InSection(1)
-  assert out.symbols[2].place == object.InSection(2)
-  assert out.symbols[3].place == object.InSection(3)
+  assert object.symbol_kind(out.symbols, 1) == abi.STT_SECTION
+  assert object.symbol_place(out.symbols, 1) == object.InSection(1)
+  assert object.symbol_place(out.symbols, 2) == object.InSection(2)
+  assert object.symbol_place(out.symbols, 3) == object.InSection(3)
   assert named(out, "entry").place == object.InSection(3)
 }
 
@@ -253,7 +254,7 @@ test a_symver_default_suffix_is_written_on_the_global_symbol {
   let base = first()
   let versioned = {...symbol("foo", abi.STB_GLOBAL, 2, 8, 4, object.InSection(1)), suffix: "@@V3"}
   let reference = symbol("foo", abi.STB_GLOBAL, 0, 0, 0, object.Undefined)
-  let out = combined([{...base, symbols: base.symbols + [versioned, reference]}])?
+  let out = combined([{...base, symbols: object.concat_symbols(base.symbols, object.columns_of_symbols([versioned, reference]))}])?
   assert named(out, "foo@@V3").place == object.InSection(find(out, ".text"))
   assert named(out, "foo").name == ""
 }

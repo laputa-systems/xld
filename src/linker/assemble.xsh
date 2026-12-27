@@ -46,13 +46,13 @@ export pure join(parts: List[linker.Part], machine: request.Machine) -> object.O
     positions += [moved]
     sections += part.sections
   }
-  var relocations: List[List[object.Relocation]] = [[]]
+  var relocations: List[object.RelocationColumns] = [object.empty_relocations()]
   for index, part in parts {
     for entries in part.relocations {
-      relocations += [[{...entry, symbol: positions[index][entry.symbol]} for entry in entries]]
+      relocations += [object.columns_of_relocations([{...entry, symbol: positions[index][entry.symbol]} for entry in entries])]
     }
   }
-  object.Object(name: "<linker>", machine: machine, sections: sections, symbols: locals + globals, first_global: locals.len(), relocations: relocations)
+  object.Object(name: "<linker>", machine: machine, sections: sections, symbols: object.columns_of_symbols(locals + globals), first_global: locals.len(), relocations: relocations)
 }
 
 ## The linker's object, given the names the inputs define. The symbols of `--defsym` replace what the linker would define

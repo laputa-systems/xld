@@ -35,12 +35,12 @@ pure unit(name: Str, strings: object.Section, extra: List[object.Symbol], reloca
   let section_symbol = local("", abi.STT_SECTION, 0, 1)
   let data = section(".data", ALLOC_DATA, 8, 0, bytes.zero(16)?)
   object.Object(
-    name: name,
-    machine: request.Amd64,
-    sections: [null_section(), strings, data],
-    symbols: [nothing(), section_symbol] + extra,
-    first_global: 2,
-    relocations: [[], [], relocations],
+    name: name, 
+    machine: request.Amd64, 
+    sections: [null_section(), strings, data], 
+    symbols: object.columns_of_symbols([nothing(), section_symbol] + extra), 
+    first_global: 2, 
+    relocations: object.columns_of_relocation_sections([[], [], relocations]), 
   )
 }
 
@@ -141,12 +141,12 @@ test a_size_that_is_not_a_multiple_of_the_entry_size_is_not_merged {
 test a_section_with_relocations_of_its_own_is_not_merged {
   let strings = section(".rodata.str1.1", STRINGS, 1, 1, b"a\0")
   let own = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
-    sections: [null_section(), strings],
-    symbols: [nothing(), local("", abi.STT_SECTION, 0, 1)],
-    first_global: 2,
-    relocations: [[], [reloc(0, R_64, 1, 0)]],
+    name: "a.o", 
+    machine: request.Amd64, 
+    sections: [null_section(), strings], 
+    symbols: object.columns_of_symbols([nothing(), local("", abi.STT_SECTION, 0, 1)]), 
+    first_global: 2, 
+    relocations: object.columns_of_relocation_sections([[], [reloc(0, R_64, 1, 0)]]), 
   )
   let result = merge.merge([own, plain("b.o", b"a\0")])?
   assert result.objects[0] == own
@@ -168,16 +168,17 @@ test a_relocation_against_a_section_symbol_picks_its_entry_by_addend {
   let result = merge.merge([first, second])?
   assert merged_data(result, 0) == b"c\0b\0a\0"
   # "b" stays at 2; "c" is at 0, and the one byte into it keeps its within-entry offset.
-  let left = result.objects[0].relocations[2][0]
-  let right = result.objects[1].relocations[2][0]
-  assert left.addend == 2
-  assert right.addend == 1
+  let left = result.objects[0].relocations[2]
+  let right = result.objects[1].relocations[2]
+  assert object.relocation_addend(left, 0) == 2
+  assert object.relocation_addend(right, 0) == 1
   for index, rewritten in result.objects {
-    let target = rewritten.symbols[result.objects[index].relocations[2][0].symbol]
-    assert target.kind == abi.STT_SECTION
-    assert target.bind == abi.STB_LOCAL
-    assert target.place == object.InObject(2, merge.FIRST_SECTION)
-    assert result.objects[index].relocations[2][0].symbol < rewritten.first_global
+    let entry = result.objects[index].relocations[2]
+    let symbol_index = object.relocation_symbol(entry, 0)
+    assert object.symbol_kind(rewritten.symbols, symbol_index) == abi.STT_SECTION
+    assert object.symbol_bind(rewritten.symbols, symbol_index) == abi.STB_LOCAL
+    assert object.symbol_place(rewritten.symbols, symbol_index) == object.InObject(2, merge.FIRST_SECTION)
+    assert symbol_index < rewritten.first_global
   }
 }
 
@@ -185,9 +186,9 @@ test a_pc_relative_addend_is_read_without_the_distance_to_the_next_instruction {
   let first = unit("a.o", section(".rodata.str1.1", STRINGS, 1, 1, b"a\0b\0"), [], [reloc(0, R_PC32, 1, 2 - 4)])
   let second = unit("b.o", section(".rodata.str1.1", STRINGS, 1, 1, b"b\0c\0"), [], [reloc(4, R_PC32, 1, 0 - 4), reloc(8, R_PC32, 1, 2 - 4)])
   let result = merge.merge([first, second])?
-  assert result.objects[0].relocations[2][0].addend == 2 - 4
-  assert result.objects[1].relocations[2][0].addend == 2 - 4
-  assert result.objects[1].relocations[2][1].addend == 0 - 4
+  assert object.relocation_addend(result.objects[0].relocations[2], 0) == 2 - 4
+  assert object.relocation_addend(result.objects[1].relocations[2], 0) == 2 - 4
+  assert object.relocation_addend(result.objects[1].relocations[2], 1) == 0 - 4
 }
 
 test a_symbol_in_a_merged_section_moves_with_its_entry {
@@ -197,31 +198,31 @@ test a_symbol_in_a_merged_section_moves_with_its_entry {
   assert merged_data(result, 0) == b"cd\0b\0a\0"
   # One section symbol was added before the globals.
   assert moved.first_global == 3
-  assert moved.symbols[3].name == "later"
-  assert moved.symbols[3].value == 1
-  assert moved.symbols[3].place == object.InObject(2, merge.FIRST_SECTION)
-  assert moved.symbols[4].name == "elsewhere"
-  assert moved.symbols[4].place == object.InSection(2)
+  assert object.symbol_name(moved.symbols, 3) == "later"
+  assert object.symbol_value(moved.symbols, 3) == 1
+  assert object.symbol_place(moved.symbols, 3) == object.InObject(2, merge.FIRST_SECTION)
+  assert object.symbol_name(moved.symbols, 4) == "elsewhere"
+  assert object.symbol_place(moved.symbols, 4) == object.InSection(2)
   # The addend of a relocation against a named symbol is left alone and the symbol's index follows the shift.
-  assert moved.relocations[2][0].symbol == 3
-  assert moved.relocations[2][0].addend == 1
-  assert moved.relocations[2][1].symbol == 4
+  assert object.relocation_symbol(moved.relocations[2], 0) == 3
+  assert object.relocation_addend(moved.relocations[2], 0) == 1
+  assert object.relocation_symbol(moved.relocations[2], 1) == 4
 }
 
 test a_local_label_moves_and_keeps_its_offset_within_the_entry {
   let labelled = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
-    sections: [null_section(), section(".rodata.str1.1", STRINGS, 1, 1, b"ab\0")],
-    symbols: [nothing(), local(".L", 0, 1, 1)],
-    first_global: 2,
-    relocations: [[], []],
+    name: "a.o", 
+    machine: request.Amd64, 
+    sections: [null_section(), section(".rodata.str1.1", STRINGS, 1, 1, b"ab\0")], 
+    symbols: object.columns_of_symbols([nothing(), local(".L", 0, 1, 1)]), 
+    first_global: 2, 
+    relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let result = merge.merge([plain("z.o", b"x\0"), labelled])?
   assert merged_data(result, 0) == b"x\0ab\0"
   let moved = result.objects[1]
-  assert moved.symbols[1].value == 3
-  assert moved.symbols[1].place == object.InObject(2, merge.FIRST_SECTION)
+  assert object.symbol_value(moved.symbols, 1) == 3
+  assert object.symbol_place(moved.symbols, 1) == object.InObject(2, merge.FIRST_SECTION)
   assert moved.first_global == 3
 }
 
@@ -237,12 +238,12 @@ test a_relocation_outside_its_section_is_refused {
 
 test objects_without_mergeable_sections_pass_through {
   let ordinary = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
-    sections: [null_section(), section(".data", ALLOC_DATA, 8, 0, b"12345678")],
-    symbols: [nothing()],
-    first_global: 1,
-    relocations: [[], []],
+    name: "a.o", 
+    machine: request.Amd64, 
+    sections: [null_section(), section(".data", ALLOC_DATA, 8, 0, b"12345678")], 
+    symbols: object.columns_of_symbols([nothing()]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections([[], []]), 
   )
   let result = merge.merge([ordinary])?
   assert result.objects == [ordinary]

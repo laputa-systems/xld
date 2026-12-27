@@ -25,28 +25,28 @@ pure word(data: Bytes, at: Int, width: Int) -> Int {
 test a_plt_relative_offset_subtracts_the_table {
   let code = bytes.zero(8) ?? b""
   let caller = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 1, code.len(), code),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       symbol("_start", abi.STB_GLOBAL, 2, 0, object.InSection(1)),
       symbol("fn", abi.STB_GLOBAL, 2, 0, object.Undefined),
-    ],
-    first_global: 0,
-    relocations: [[], [object.Relocation(offset: 0, kind: R_X86_64_PLTOFF64, symbol: 1, addend: 0)]],
+    ]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 0, kind: R_X86_64_PLTOFF64, symbol: 1, addend: 0)]]), 
   )
   let plt = section(".plt", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16, 32, bytes.zero(32) ?? b"")
   let got = section(".got", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_WRITE, 8, 8, bytes.zero(8) ?? b"")
   let linker = object.Object(
-    name: "<linker>",
-    machine: request.Amd64,
-    sections: [section("", abi.SHT_NULL, 0, 1, 0, b""), plt, got],
-    symbols: [symbol("fn", abi.STB_GLOBAL, 2, 0, object.InSection(1), 16)],
-    first_global: 0,
-    relocations: [[], [], []],
+    name: "<linker>", 
+    machine: request.Amd64, 
+    sections: [section("", abi.SHT_NULL, 0, 1, 0, b""), plt, got], 
+    symbols: object.columns_of_symbols([symbol("fn", abi.STB_GLOBAL, 2, 0, object.InSection(1), 16)]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [], []]), 
   )
   let resolved = symbols.resolve([caller, linker])?
   var entries: Map[plan.Site] = {}
@@ -63,15 +63,15 @@ test a_plt_relative_offset_subtracts_the_table {
 test a_code_4_got_load_relaxes_to_lea {
   let code = bytes.from_ints([213, 72, 139, 5, 0, 0, 0, 0]) ?? b""
   let caller = object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, 1, 0, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 1, code.len(), code),
-    ],
-    symbols: [symbol("foo", abi.STB_GLOBAL, 2, 0, object.InSection(1))],
-    first_global: 0,
-    relocations: [[], [object.Relocation(offset: 4, kind: R_X86_64_CODE_4_GOTPCRELX, symbol: 0, addend: -4)]],
+    ], 
+    symbols: object.columns_of_symbols([symbol("foo", abi.STB_GLOBAL, 2, 0, object.InSection(1))]), 
+    first_global: 0, 
+    relocations: object.columns_of_relocation_sections([[], [object.Relocation(offset: 4, kind: R_X86_64_CODE_4_GOTPCRELX, symbol: 0, addend: -4)]]), 
   )
   var sites: Map[plan.Site] = {}
   sites["foo"] = plan.Site(object: 0, symbol: 0)

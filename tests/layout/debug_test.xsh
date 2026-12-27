@@ -43,8 +43,8 @@ pure fixture() -> object.Object {
     [object.Relocation(offset: 4, kind: R_X86_64_32, symbol: 3, addend: 3)],
   ]
   object.Object(
-    name: "a.o",
-    machine: request.Amd64,
+    name: "a.o", 
+    machine: request.Amd64, 
     sections: [
       section("", abi.SHT_NULL, 0, b""),
       section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, zeros()),
@@ -53,15 +53,15 @@ pure fixture() -> object.Object {
       section(".text.gone", abi.SHT_NULL, abi.SHF_ALLOC, b""),
       section(".debug_ranges", abi.SHT_PROGBITS, 0, zeros()),
       section(".comment", abi.SHT_PROGBITS, 0, zeros()),
-    ],
-    symbols: [
+    ], 
+    symbols: object.columns_of_symbols([
       symbol("", abi.STB_LOCAL, object.Undefined, 0),
       symbol("main", abi.STB_GLOBAL, object.InSection(1), 4),
       symbol("gone", abi.STB_GLOBAL, object.InSection(4), 0),
       symbol("", abi.STB_LOCAL, object.InSection(6), 0),
-    ],
-    first_global: 1,
-    relocations: relocations,
+    ]), 
+    first_global: 1, 
+    relocations: object.columns_of_relocation_sections(relocations), 
   )
 }
 
@@ -127,9 +127,9 @@ test strip_debug_discards_debug_sections_and_their_relocations_only {
   let stripped = discard.strip_debug([fixture()])[0]
   assert [item.kind for item in stripped.sections] == [0, 1, 0, 0, 0, 0, 1]
   assert stripped.sections[2].size == 0
-  assert stripped.relocations[2].is_empty()
-  assert stripped.relocations[5].is_empty()
-  assert stripped.relocations[6].len() == 1
+  assert object.relocation_count(stripped.relocations[2]) == 0
+  assert object.relocation_count(stripped.relocations[5]) == 0
+  assert object.relocation_count(stripped.relocations[6]) == 1
   assert stripped.symbols == fixture().symbols
   let layout = laid_out(stripped)?
   assert [chunk.name for chunk in layout.chunks] == [".text", ".comment"]

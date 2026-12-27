@@ -49,14 +49,19 @@ export pure select_needed(objects: List[object.Object], sites: Map[plan.Site], l
   let import_index = prebuilt ?? versioning.import_index(libraries, objects)
   var reachable: List[Bool] = [!input.as_needed for input in libraries]
   for unit in objects {
-    for index in range(unit.first_global, unit.symbols.len()) {
-      let symbol = unit.symbols[index]
-      if !(symbol.place is object.Undefined) and !(symbol.place is object.Common) { continue }
-      if symbol.name in sites { continue }
+    let table = unit.symbols
+    let names = table.names
+    for index in range(unit.first_global, object.symbol_count(table)) {
+      let tag = object.symbol_place_tag(table, index)
+      if tag != object.PLACE_UNDEFINED and tag != object.PLACE_COMMON { continue }
+      let name = names[index]
+      if name in sites { continue }
       if let live = marked {
-        if symnames.symbol_key(symbol) not in live { continue }
+        let key = symnames.symbol_key_at(table, index)
+        if key not in live { continue }
       }
-      if let target = versioning.resolve_import_indexed(import_index, symbol.name).library { reachable[target] = true }
+      let resolved = versioning.resolve_import_indexed(import_index, name)
+      if let target = resolved.library { reachable[target] = true }
     }
   }
   var listed: Map[Bool] = {}
