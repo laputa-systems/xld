@@ -67,3 +67,30 @@ scorecard is 1.38x mold (four threads) on its own workload matrix; this lane mea
 runtime fixture, not that matrix, so no claim of reproduction or refutation of the scorecard is
 made yet. Next: run the pinned binary as a musl build (add a static-linking patch or a musl
 toolchain build) and then Bald's own scorecard workloads where inputs exist.
+
+## Qualification run (x86_64, threadripper lab image, `qualify.xsh`)
+
+`evaluation/bald/qualify.xsh` runs explicit arms (repeated tools become separate A/A arms),
+a thread budget and executable output verification. x86_64, 7 alternating rounds, arms
+`mold1=mold, bald1=bald, mold2=mold, bald2=bald, xld1=xld`, `--thread-count 4` for mold and
+`BALD_THREADS=4` for bald-elf (xld has no thread knob; it is the serial interpreter build),
+all with `BALD_CACHE=0`, `XSH_PREPARED_CACHE=off`, fresh outputs; host load 12-19 (shared
+threadripper; the A/A arms differ by up to 1.8x, so treat medians as noisy):
+
+| arm | exit | wall ms per round | median | user ms median | output |
+| --- | --- | --- | ---: | ---: | --- |
+| `mold1` | 0 | 371, 56, 67, 36, 31, 155, 265 | 67 | 0 | verify ok, behavior ok, `b6a8f8d8…` |
+| `mold2` | 0 | 128, 399, 46, 123, 52, 113, 165 | 123 | 0 | verify ok, behavior ok, `b6a8f8d8…` |
+| `bald1` | 0 | 19, 19, 19, 19, 17, 30, 42 | 19 | 1 | verify ok, behavior ok, `a79f111e…` |
+| `bald2` | 0 | 22, 95, 23, 20, 18, 34, 32 | 23 | 0 | verify ok, behavior ok, `a79f111e…` |
+| `xld1` | 0 | 38370, 41804, 36950, 35070, 34080, 33099, 43252 | 36950 | 36665 | verify ok, behavior ok, `e710c9c1…` |
+
+All five arms exit 0, verify structurally (`dev/lab/verify.xsh`) and run (`runtime-fixture`)
+correctly. On this 4-thread, shared-host run Bald is ~3-5x faster than mold (median 19-23 ms
+against 67-123 ms; the A/A spread shows the noise band) and ~1,600-1,900x faster than the
+serial xld. The 12.1x mold/bald figure from the earlier 3-round default-thread run had mold
+running through the musl loader in a glibc container.
+
+Pending: quiet native host, ARM64 native qualification (run in progress), and the pinned
+aarch64 build of bald-elf (the aarch64 binary used is the official v1.1.0 musl release; the
+pinned x86_64 build `021e02c5df` refused to link for musl and was built against glibc).
