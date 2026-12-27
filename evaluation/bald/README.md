@@ -45,3 +45,25 @@ per round. `sh dev/bald-repro.sh pins` validates the pin table.
   reproduced here.
 - Port the ELF differential corpus selection and the independent validators into
   an xld-side checker that never weakens the donor matrix.
+
+## Measured so far (2026-12-27)
+
+x86_64 runtime fixture (`dev/runtime-fixture/inputs.x86_64.tsv`, 1,217 objects, 35,138,392 B),
+threadripper, single link per round, 3 alternating rounds, verify/behavior/compare ok for all
+three linkers (`evaluation/bald/repro.xsh`; outputs: mold 6,418,552 B, Bald 6,397,160 B,
+xld 6,393,936 B):
+
+| run | host context / load | mold | bald-elf | xld | mold / bald |
+| --- | --- | --- | --- | --- | --- |
+| pinned `021e02c5df` (built in `rust:1.100-bookworm`, 456,807,632 B, sha256 `cbb7a75b…`, version string `bald LLD 23.1.1 compatible (bald-1.0.0)`) | bookworm container, load 19.7-22 | 315 / 363 / 161 ms (median 315) | 40 / 26 / 25 ms (median 26) | 56.8 / 48.3 / 52.9 s (median 52.9) | 12.1x |
+| official v1.1.0 musl release binary (not the pin; 73,968,768 B) | x86_64 lab image, load 10-17 | 162 / 445 / 207 ms (median 207) | 25 / 403 / 24 ms (median 25) | 38.4 / 38.8 / 46.9 s | 8.3x |
+
+The pinned run used the lab's musl `mold` 3.1.0 through `/lib/ld-musl-x86_64.so.1` with the lab's
+`libgcc_s.so.1` (glibc container), so its mold/Bald ratio carries different startup costs than a
+native-musl run; its RSS column is a harness artifact (all rows equal) and is not used. The pinned
+binary is glibc-dynamic and the fixture objects/sysroot are musl-static, which is fine for linking
+but means the pinned numbers are not directly comparable to the lab-image run. Bald's reported
+scorecard is 1.38x mold (four threads) on its own workload matrix; this lane measures the xld
+runtime fixture, not that matrix, so no claim of reproduction or refutation of the scorecard is
+made yet. Next: run the pinned binary as a musl build (add a static-linking patch or a musl
+toolchain build) and then Bald's own scorecard workloads where inputs exist.
