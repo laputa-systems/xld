@@ -177,4 +177,18 @@ combination blockers `apply.relocated` (4.83 s; `ExprPipeline`, comprehension,
 
 Note: the merge commit `70eae808a` (both #1743 and #1738) had `Ty::Bytes` back in the
 parameter refusal line, so a build at exactly `70eae808a` compiles 443 of 1,459 (the Bytes
-admission was lost in the merge); reported to the XSH captain.
+admission was lost in the merge); reported to the XSH captain and fixed in #1746.
+
+### Interpreter-to-native boundary overhead (`XSH_NATIVE_BOUNDARY_STATS=1`)
+
+The `70eae808a` native-program build (443 functions, no Bytes) prints on stderr:
+
+| round | boundary calls | boundary ns | ns per call | interpreter wall / user | native wall / user |
+| --- | ---: | ---: | ---: | --- | --- |
+| 1 | 1,456,628 | 140,622,930 | 96.5 | 50.8 / 50.3 s (load 28.1) | 47.1 / 46.8 s (load 24.5) |
+| 2 | 1,456,628 | 144,057,548 | 98.9 | 46.3 / 45.9 s (load 17.3) | 47.1 / 46.9 s (load 20.9) |
+
+The boundary costs about 97 ns per crossing: 141-144 ms in total, 0.3% of the interpreter's
+wall time, so the whole cost of a compiled-function call is the native body itself. With the
+Bytes regression in that build the compiled set was only word helpers, so wall barely moved
+(-0.4%); the 495-function build without boundary counters measured -16% wall.
