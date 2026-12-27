@@ -87,7 +87,7 @@ The campaign is running. main holds the judge, the lab for both processors, a li
 
 ### Where it stands
 
-97 units: 60 accepted, 30 landed, 1 pending (`bald-frontier`) and 6 blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
+98 units: 60 accepted, 30 landed, 2 pending (`bald-frontier`, `native-coverage`) and 6 blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
@@ -125,7 +125,13 @@ x86_64 and aarch64 matrices at the pin are clean. The next pin is XSH master `0f
 (#1731 record-field list sharing and #1734 a 4-way set-associative accepted cache, which
 target the columnar allocation count and the rare slow mode of
 `donor/relocatable-many-sections2`); its release is queued. The evaluation lane's numbers are
-in `evaluation/bald/README.md`.
+in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
+compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh
+dev/native-coverage.sh pins`): at pin `68e80f1e6` 334 of 1,459 functions compile (22.9%) yet
+only 5.40% of exclusive time is in compiled functions, and the ranked admission gaps begin
+with `Bytes` parameters (27.3 s exclusive), module-qualified calls (17.8 s), comprehensions
+(14.9 s), `ExprBytes` (8.0 s), `ExprPipeline` (6.2 s) and `StmtMatch` (5.7 s); XSH owns the
+translator work, xld re-measures end to end after each tranche.
 
 ### Known gaps to carry into later units
 

@@ -88,3 +88,59 @@ kernels are all refused (see above). The kernel micro-measurement shows what the
 gains once it compiles (42.5×), so the lever is coverage: `Bytes` parameters, module-qualified
 calls, `for` over records, enum tags/constants, `Result` patterns, record spread and `ExprBytes`
 account for most of the 1,117 refusals.
+
+## Profile-weighted native coverage (the canonical measure)
+
+Raw function coverage misleads: at xld `4d893e8` (pin `68e80f1e6`, translator `35e375a97`) the
+translator compiles 334 of 1,459 functions (22.9%), but `xsht profile --json` of the unchanged
+linker on the x86_64 runtime fixture puts only **5.40%** of exclusive CPU time (3.37 s of 62.5 s)
+in compiled functions; 0 of the top 17 hotspots compile (`merge.locate`, 18th, and
+`object.symbol_place_tag`, 25th, are the only compiled ones in the top 25).
+
+`evaluation/native/coverage.xsh` computes this from three files: the profile JSON, the compiled
+names from `native-lex package` (`grep -o 'name: "..."' compiled.rs | sed 's|.*/||'`), and its
+`interpreted:` lines. `sh dev/native-coverage.sh pins` checks and prints the recorded summary
+(`evaluation/native/coverage.tsv`); `measure` and `record` regenerate it.
+
+Recorded ranking by exclusive time of the refused top-30 hotspots (ns, share):
+
+| construct | exclusive s | share of total | hotspots |
+| --- | ---: | ---: | ---: |
+| a parameter of `Bytes` | 27.27 | 43.6% | 14 |
+| `ExprModuleCall` | 17.77 | 28.4% | 8 |
+| a comprehension over a pattern | 14.87 | 23.7% | 5 |
+| `ExprBytes` | 7.98 | 12.7% | 4 |
+| `ExprPipeline` | 6.18 | 9.8% | 3 |
+| `StmtMatch` | 5.74 | 9.1% | 2 |
+| `word_and` on `Int` | 5.35 | 8.5% | 4 |
+| `StmtForRecord` | 5.29 | 8.4% | 6 |
+| `ExprSlice` / `ResultOk` / `ResultErr` | 4.41 | 7.0% | 1 |
+| a condition with a pattern | 3.21 | 5.1% | 4 |
+| `ExprTag` / record spread | 1.38 | 2.2% | 1 |
+| `word_xor` on `Int` | 0.88 | 1.4% | 1 |
+| an error that is not a constructor | 0.70 | 1.1% | 1 |
+
+Greedy admission order (admit the construct that completes the most exclusive time among the
+functions whose only remaining blocker it is; cumulative share of total exclusive time):
+
+| step | construct | unlocked s | functions | cumulative |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | a parameter of `Bytes` | 13.61 | 31 | 27.1% |
+| 2 | `ExprModuleCall` | 7.94 | 16 | 39.8% |
+| 3 | `word_and` on `Int` | 6.01 | 37 | 49.5% |
+| 4 | a comprehension over a pattern | 3.51 | 9 | 55.1% |
+| 5 | `StmtForRecord` | 3.23 | 29 | 60.3% |
+| 6 | `ExprBytes` | 2.53 | 17 | 64.3% |
+| 7 | a condition with a pattern | 1.30 | 9 | 66.4% |
+| 8 | an error that is not a constructor | 1.21 | 17 | 68.3% |
+
+The heavy functions need combinations: `apply.relocated` (4.83 s) needs `ExprBytes`,
+`ExprModuleCall`, `ExprPipeline` and `StmtMatch`; `inflate.zlib` (4.41 s) needs `ExprModuleCall`,
+`ExprSlice`, a comprehension and `Bytes`; `inflate.take` (3.86 s), `read_relocation_columns`
+(1.71 s), `elf.fields.u64`/`u32` and `xxh3.u64_at` need `Bytes` plus `ExprModuleCall`;
+`object.parse` (1.58 s) needs `ExprBytes`, `StmtForRecord`, a comprehension and `Bytes`.
+
+Exclusive times are interpreter time: the interpreter-to-native boundary overhead is not yet in
+this share, and the covered-kernel measurement (42.5x native on `kernel_harness.xsh`) shows the
+per-call gain once a function compiles. Each admission tranche is measured end to end by
+rebuilding `native-program` for the unchanged linker and running the fixture.

@@ -731,6 +731,10 @@ Needs an XSH release whose pin carries `bytes.read_le`/`read_be`/`read_signed`, 
 
 Evaluation lane for Bald (`kevinheavey/bald`), a pinned research reference and performance competitor, never a donor or oracle: mold stays the primary donor. Independently reproduce Bald's benchmarked numbers at the benchmarked pin in `evaluation/bald/pins.tsv` (`021e02c5dfd30f9225bf32293f0b38f5630bf27a`) and evaluate its ELF differential corpus and independent validators, without touching `conformance/cases.tsv` or `conformance/passing.tsv`. First slice: `sh dev/bald-repro.sh measure` runs the runtime fixture through mold, bald-elf and xld in paired alternating rounds at the same thread count and records wall time, RSS and output SHA-256 with the pin in the header; compare the mold-relative ratio with Bald's reported figure. Next: port Bald's A/A controls and raw-sample reporting, then run its ELF differential cases and validators against xld outputs and file discrepancies as independent findings decided by the authority hierarchy in `docs/qualification.md`.
 
+## native-coverage
+
+Profile-weighted native compilation coverage of the unchanged linker, the canonical XSH native metric (principal steering): the share of exclusive CPU time, from `xsht profile --json` of `xsh src/main.xsh` on the runtime fixture, spent in functions `native-lex package` compiles, including the interpreter-to-native boundary overhead once it can be measured. `evaluation/native/coverage.xsh` computes it from the profile, the compiled names and the `interpreted:` lines, and ranks translator admission gaps by the exclusive time they would unlock (start with Bytes parameters, module-qualified calls, comprehensions, record iteration, enum tags and Result patterns on the actual top hotspots). Re-record `evaluation/native/coverage.tsv` at every pin (`sh dev/native-coverage.sh record ...`), rebuild `native-program` after each translator tranche and measure the end-to-end fixture change; never rewrite xld code to fit translator limits.
+
 ## crabc-static
 
 Qualify the crabc static sysroot the owner names. Blocked: no artifact is pinned.
