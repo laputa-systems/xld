@@ -72,7 +72,7 @@ proc measure(linker: Str, round: Int, argv: List[Str], work: Path, output: Path,
   let out_log = work / f"{label}.stdout"
   let err_log = work / f"{label}.stderr"
   let target = if linker == "xld" { XSH } else if linker == "bald" { BALD } else { MOLD }
-  let words = if linker == "xld" { ["xsh", XLD, "--"] + argv } else { argv }
+  let words = if linker == "xld" { ["xsh", XLD, "--"] + argv } else if linker == "bald" { ["bald-elf"] + argv } else { ["mold"] + argv }
   var env = base_env()
   if linker == "bald" { env["BALD_CACHE"] = b"0" }
   let measured = time.measure(process.command_argv(target, words, cwd: work, env: env, stdout: out_log, stderr: err_log))?
