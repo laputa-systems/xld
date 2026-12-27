@@ -87,7 +87,7 @@ The campaign is running. main holds the judge, the lab for both processors, a li
 
 ### Where it stands
 
-97 units: 59 accepted, 30 landed, 2 pending (`perf-columnar`, `bald-frontier`) and 6 blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
+97 units: 60 accepted, 30 landed, 1 pending (`bald-frontier`) and 6 blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
@@ -114,16 +114,18 @@ functions (20.6 %, none of the 25 hottest) and a covered scalar kernel runs 42.5
 while the whole link is unchanged; the lever is translator coverage (`Bytes` parameters, module
 calls, `for` records, enum payloads, `Result` patterns).
 
-The next pin bump waits for a complete XSH release (all six assets): `release-35e375a97` and
-`release-494ac3fdd` carry Linux assets only (their Darwin package job was cancelled), and
-`hill/perf-columnar` (`62c2d90`, rebased on `86df574`, 951 tests, purity ok) plus the lock
-refresh, lab image rebuild and both native matrices go in the same qualification pass. One
-x86_64 case, `donor/many-output-sections`, is still bimodal on a local `35e375a97` pair (about
-half of processes take >150 s; the rest pass in 42-48 s): a gdb backtrace of the slow process
-puts it in `lowered_value_fits` via `bind_lowered_values_owned` on every call, and XSH traced
-it to the accepted-container cache's `(address >> 4) % 64` slots, where every page-aligned
-large vector lands in slot 0 and evicts the others (XSH PR #1725 mixes the address instead).
-The evaluation lane's x86_64 qualification numbers are in `evaluation/bald/README.md`.
+`release-68e80f1e6` was pinned at `a3b77c5` (`710f58e` refroze the lab locks; image
+`xld-lab:be7f23be3455cadd`): XSH's #1725 mixes addresses into the accepted-container cache
+slots, which cleared the bimodal `donor/many-output-sections` slow mode (the gdb backtrace had
+put it in `lowered_value_fits` via `bind_lowered_values_owned`). `hill/perf-columnar` landed
+on main at `502f100`; [performance.md](performance.md) records the pin and columnar numbers
+(runtime-only x86_64: execution allocation bytes -22.8%, count -30.2%, wall -6.2%; columnar
+at the pin: peak -35.3%, bytes -2.2%, count +1.4%, wall -6.3%, output identical) and the
+x86_64 and aarch64 matrices at the pin are clean. The next pin is XSH master `0f13fb2e9`
+(#1731 record-field list sharing and #1734 a 4-way set-associative accepted cache, which
+target the columnar allocation count and the rare slow mode of
+`donor/relocatable-many-sections2`); its release is queued. The evaluation lane's numbers are
+in `evaluation/bald/README.md`.
 
 ### Known gaps to carry into later units
 

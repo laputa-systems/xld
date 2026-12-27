@@ -602,6 +602,47 @@ rounds, `make perf-record` baseline re-recorded from the same runs):
 Output bytes and SHA-256 are identical to the previous baseline in every cell. The x86_64 run
 saw load 2; the aarch64 run saw load 22 in the VM, so its phase wall times are contended
 (`merge` 14,669 ms against 9,751 ms at the old baseline, while the CPU tick total still fell
-19.5%); the recorded `conformance/perf.tsv` rows are from these runs. `perf-columnar` stays
-pending: the columnar contract branch (`hill/perf-columnar`, `6982a7f`) is held until the XSH
-enum-expression frame fix (#1703) and the counted for-index loops (#1702) ship in a release.
+19.5%); the recorded `conformance/perf.tsv` rows are from these runs. `perf-columnar` was pending at this point; it landed later at `502f100` (the next section).
+
+## Pin `release-68e80f1e6` and the columnar landing
+
+`a3b77c5` pinned `release-68e80f1e6d63f8fc3ea953cc795dd89a654397e9` (18 assets: #1718, #1722,
+#1720, #1721 on top of `35e375a97`'s #1703/#1706/#1707, and #1725) and `710f58e` refroze
+`conformance/lab/aarch64.sha256` and `x86_64.sha256` from the rebuilt lab images
+(`xld-lab:be7f23be3455cadd`; only the xsh/xsht lines changed: aarch64 xsh `9bd49317…`, xsht
+`d31b9570…`; x86_64 xsh `89b180a7…`, xsht `e2fc5595…`). #1725 (the pointer-slot cache fix)
+clears the bimodal slow mode of `donor/many-output-sections`: solo six of six runs at 31-35 s
+against three of six over 150 s on `35e375a97`; the x86_64 native matrix at the pin is
+dynamic 433/433, ladder 36/36 native and 36/36 emulated, static 54/54, no recorded pass lost.
+
+Runtime-only effect of the pin bump (xld unmodified, x86_64 fixture, paired alternation on
+threadripper, four rounds each, load 5-11): execution allocation bytes 9,836,540,920 →
+7,592,147,487 (-22.8%), allocation count 48,425,056 → 33,810,063 (-30.2%), execution peak
+342.06 → 340.09 MB (-0.6%), RSS 423.6 → 417.3 MB (-1.5%), wall median 35.3 → 33.1 s (-6.2%);
+output SHA `e710c9c1…` identical.
+
+`hill/perf-columnar` (`62c2d90`) landed on main at `502f100` (`9cae555` merges it into `710f58e`)
+after the aarch64 native matrix ratchet at the pin (395 of 395 dynamic, 36/36 ladder native,
+36/36 emulated, 46/46 static, no recorded pass lost). Measured at the pin with the
+refrozen image on threadripper (three alternating rounds, load 5-8):
+
+| variant (pin `68e80f1e6`) | wall (median) | execution bytes | allocation count | execution peak | max RSS | output SHA |
+| --- | --- | --- | --- | --- | --- | --- |
+| main `710f58e` | 38.3 s (37.1/38.3/38.7) | 7.593 GB | 33.83 M | 340.09 MB | 422.2 MB | `e710c9c1…` |
+| columnar `62c2d90` | 35.9 s (36.1/35.9/34.0) | 7.424 GB (-2.22%) | 34.30 M (+1.41%) | 220.11 MB (-35.28%) | 459.0 MB (+8.7%) | `e710c9c1…` |
+
+Output bytes and SHA-256 are identical and verify/behavior/compare pass; phase CPU ticks total
+3,387-3,592 against 3,695-3,848 (`select` 1,589-1,657 against 1,740-1,845, `relocate`
+3,342-3,545 against 3,654-3,811). The +1.41% allocation count (over the 0.5% ratchet tolerance,
+so the baseline is re-recorded with this change) was traced with `xsht profile` to reading
+small list fields from the columnar records (`got.collect`, `arrange.address_of`, and the new
+`symbol_place_tag` helper); XSH merged the fix as #1731 (record-field lists shared from
+construction) and a 4-way set-associative accepted-type cache as #1734, neither in this pin.
+The x86_64 matrix of the merged branch at the pin (local merge of `62c2d90` with `710f58e`) is
+also 433/433, 36/36 + 36/36 emulated, 54/54 with no recorded pass lost.
+
+`donor/relocatable-many-sections` and `-sections2` (80,000 sections, `-r`) show a rarer
+per-process slow mode at this pin (about one process in four to eight runs takes 50x longer;
+gdb samples of slow-mode processes were not caught — captured processes were in ordinary
+evaluation frames). XSH traced the class to direct-mapped collisions in the accepted-type cache
+among a dozen-plus live large containers and is replacing it with the 4-way table (#1734).
