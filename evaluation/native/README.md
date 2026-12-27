@@ -159,11 +159,23 @@ and output identity are exact):
 | `35e375a97` | 334 (22.9%) | 5.40% | 36.3 / 35.8 s (quiet) | 37.1 / 35.4 s | 412-428 MB |
 | `525e06c30` word ops | 435 (29.8%) | — | 52.2-60.2 / 51.7-59.2 s (load 36-45) | 51.8-55.8 / 51.4-55.4 s | 444 → 297 MB |
 | `5e10db437` + `Bytes` | 495 (33.9%) | 42.87% | 41.5-47.4 / 41.0-46.9 s (load 22-30) | 36.3-38.3 / 33.7-36.1 s | 452 → 305 MB |
+| `5ee713296` + error values, discard comprehensions (#1745/#1746) | 584 (40.0%) | 51.00% | 47.6-61.6 / 47.2-61.0 s (load 25-29) | 27.7-31.4 / 27.5-31.1 s | 451 → 309 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
 RSS is 33% lower (native frames do not allocate). The `35e375a97` row with ~0 change confirms
-the effect is the compiled set, not the executable itself.
+the effect is the compiled set, not the executable itself. At 584 functions the native wall
+median is 29.6 s against 54.6 s interpreted (-46%), user 29.3 s against 54.1 s (-46%), RSS 307
+against 436 MB (-30%), under load 22-29 on both sides (interpreter 47.6/61.6 s, native
+27.7/31.4 s). 15 of the top 25 hotspots now compile; the ten that do not are
+`apply.relocated` (4.83 s), `inflate.zlib` (4.41), `inflate.build` (2.67), `object.parse`
+(1.58), `merge.rewrite` (1.38), `select.select_with_roots` (0.91), `arrange.address_of`
+(0.70, calls uncovered `edges`), `amd64.encode` (0.67, calls uncovered `signed`),
+`object.read_symbol_columns` (0.65, a match for null on anything but an optional) and
+`gc.collect` (0.52, `StmtForRecord` + a condition with a pattern). Remaining constructs by
+exclusive time of the refused hotspots: `ExprModuleCall` 9.24 s, `ExprPipeline` 6.18,
+`StmtMatch` 5.74, `StmtForRecord` 5.29, `ExprSlice` / `ResultOk` / `ResultErr` 4.41, a
+condition with a pattern 3.21.
 
 The profile-weighted jump from 5.40% (334) to 42.87% (495) is mostly `inflate.decode`
 (9.15 s exclusive, 14.6% of total, the largest hotspot) plus the `words.*` helpers and the
@@ -192,3 +204,9 @@ The boundary costs about 97 ns per crossing: 141-144 ms in total, 0.3% of the in
 wall time, so the whole cost of a compiled-function call is the native body itself. With the
 Bytes regression in that build the compiled set was only word helpers, so wall barely moved
 (-0.4%); the 495-function build without boundary counters measured -16% wall.
+
+At the 584-function build (`5ee713296`, with `inflate.decode` inside native code) the counters
+read `xsh-native-boundary calls=2001173 ns=591095333` and `calls=2001173 ns=629414221` in the
+two rounds: 2.0 M crossings, 295-315 ns per crossing including the native body (which now runs
+the decode loops), 0.59-0.63 s in total — about 1% of the interpreter's wall (47.6-61.6 s) —
+against a native wall of 27.7-31.4 s.
