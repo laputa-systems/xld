@@ -45,7 +45,9 @@ pure defined_places(base: object.Object, later: List[Str]) -> Map[object.Place] 
   var found: Map[object.Place] = {}
   let table = base.symbols
   for index in range(base.first_global, object.symbol_count(table)) {
-    if !object.symbol_undefined(table, index) { found[table.names[index]] = object.symbol_place(table, index) }
+    let tag = object.symbol_place_tag(table, index)
+    if tag == object.PLACE_UNDEFINED { continue }
+    found[table.names[index]] = object.symbol_place(table, index)
   }
   for name in later { found[name] = object.ImageStart }
   found
@@ -74,13 +76,14 @@ pure address_target(scan: Scan, unit_index: Int, unit: object.Object, index: Int
   }
   let key = f"l:{unit_index}:{index}"
   let value = table.values[index]
-  let place = object.symbol_place(table, index)
-  match place {
-    object.InSection(section_index) => section_target(key, value, object.InObject(unit_index, section_index))
-    object.Absolute => null
-    object.Undefined => null
-    else => section_target(key, value, place)
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION {
+    return section_target(key, value, object.InObject(unit_index, table.sections[index]))
   }
+  if tag == object.PLACE_ABSOLUTE { return null }
+  if tag == object.PLACE_UNDEFINED { return null }
+  let place = object.symbol_place(table, index)
+  section_target(key, value, place)
 }
 
 pure refusal(unit: object.Object, section: object.Section, offset: Int, reason: Str) -> failure.LinkError {

@@ -428,7 +428,8 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
     return Err(failure.malformed(name, "extended section indices without a symbol table"))
   }
 
-  var relocations: List[object.RelocationColumns] = [object.empty_relocations() for _ in range(count)]
+  let empty = object.empty_relocations()
+  var relocations: List[object.RelocationColumns] = [empty for _ in range(count)]
   var groups: List[object.Group] = []
   for index, section in sections {
     if section.kind == abi.SHT_GROUP { groups += [read_group(name, index, sections, symbols, symbol_table)?] }

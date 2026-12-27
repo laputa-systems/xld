@@ -80,8 +80,11 @@ pure thread_local_target(resolution: plan.Resolution, layout: plan.Layout, objec
 pure unresolved_weak(resolution: plan.Resolution, object_index: Int, symbol_index: Int) -> Bool {
   let unit = resolution.objects[object_index]
   let table = unit.symbols
-  if symbol_index < unit.first_global or symbol_index >= object.symbol_count(table) { return false }
-  if !object.symbol_undefined(table, symbol_index) or object.symbol_bind(table, symbol_index) != abi.STB_WEAK { return false }
+  if symbol_index < unit.first_global { return false }
+  if symbol_index >= table.values.len() { return false }
+  let flags = table.flags[symbol_index]
+  if flags / 2048 != object.PLACE_UNDEFINED { return false }
+  if flags % 16 != abi.STB_WEAK { return false }
   let name = symnames.symbol_key_at(table, symbol_index)
   name not in resolution.sites and name not in resolution.imports
 }
@@ -117,11 +120,14 @@ pure operand(resolution: plan.Resolution, layout: plan.Layout, object_index: Int
   if meaning is relocation.TlsGd { return got.tlsgd_address(resolution, layout, object_index, symbol_index) }
   var target = 0
   var through_plt = false
-  if call_through_plt(unit.machine, kind) and symbol_index >= unit.first_global {
-    let name = table.names[symbol_index]
-    if let Ok(plt_site) = resolution.plt.get(name) {
-      target = arrange.symbol_address(resolution, layout, plt_site)?
-      through_plt = true
+  let plt_call = call_through_plt(unit.machine, kind)
+  if plt_call {
+    if symbol_index >= unit.first_global {
+      let name = table.names[symbol_index]
+      if let Ok(plt_site) = resolution.plt.get(name) {
+        target = arrange.symbol_address(resolution, layout, plt_site)?
+        through_plt = true
+      }
     }
   }
   if !through_plt {
@@ -174,18 +180,24 @@ pure linktime_site(resolution: plan.Resolution, object_index: Int, symbol_index:
   let chosen = site ?? plan.Site(object: 0, symbol: 0)
   let unit = resolution.objects[chosen.object]
   let table = unit.symbols
-  if object.symbol_kind(table, chosen.symbol) == STT_GNU_IFUNC { return Ok(null) }
-  if object.symbol_absolute(table, chosen.symbol) and (resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.StaticPie) { return Ok(null) }
+  let kind = object.symbol_kind(table, chosen.symbol)
+  if kind == STT_GNU_IFUNC { return Ok(null) }
+  let tag = object.symbol_place_tag(table, chosen.symbol)
+  if tag == object.PLACE_ABSOLUTE {
+    if resolution.output_kind is request.Pie or resolution.output_kind is request.Shared or resolution.output_kind is request.StaticPie { return Ok(null) }
+  }
   if resolution.output_kind == request.Shared {
     let visibility = object.symbol_visibility(table, chosen.symbol)
     let visible = visibility == 0 or visibility == 3
     let bind = object.symbol_bind(table, chosen.symbol)
-    if (bind == abi.STB_GLOBAL or bind == abi.STB_WEAK) and visible { return Ok(null) }
+    if bind == abi.STB_GLOBAL or bind == abi.STB_WEAK {
+      if visible { return Ok(null) }
+    }
   }
   if unit.name == "<linker>" {
-    let section = object.symbol_in_section(table, chosen.symbol)
-    if section != null {
-      let name = unit.sections[section ?? 0].name
+    if tag == object.PLACE_IN_SECTION {
+      let section = table.sections[chosen.symbol]
+      let name = unit.sections[section].name
       if name == ".plt" or name == ".copyrel" or name == ".copyrel.rel.ro" { return Ok(null) }
     }
   }
@@ -309,17 +321,24 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
     }
     let tls_kind = (is_amd64 and (kind == 19 or kind == 20 or kind == 22 or kind == 34 or kind == 35)) or (!is_amd64 and (kind == 513 or kind == 562 or kind == 563 or kind == 564 or kind == 569))
     var sequence_rewrite = false
-    if tls_kind and sequence.rewrites(machine, section.data, kind, offset) {
-      if !dynamic {
-        sequence_rewrite = true
-      } else {
-        if output_kind is request.Exec {
-          match linktime_site(resolution, object_index, symbol_index) {
-            Ok(site) => if site != null { sequence_rewrite = true }
-            Err(_) => ()
+    if tls_kind {
+      let sequence_rewritten = sequence.rewrites(machine, section.data, kind, offset)
+      if sequence_rewritten {
+        if !dynamic {
+          sequence_rewrite = true
+        } else {
+          if output_kind is request.Exec {
+            match linktime_site(resolution, object_index, symbol_index) {
+              Ok(site) => if site != null { sequence_rewrite = true }
+              Err(_) => ()
+            }
+          }
+          if !sequence_rewrite {
+            if kind == 20 {
+              if got.relaxes_tlsld(machine, output_kind, relax) { sequence_rewrite = true }
+            }
           }
         }
-        if !sequence_rewrite and kind == 20 and got.relaxes_tlsld(machine, output_kind, relax) { sequence_rewrite = true }
       }
     }
     if sequence_rewrite {
@@ -356,7 +375,13 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
       target = operand(resolution, layout, object_index, kind, symbol_index)?
     } else {
       let symbol_table = unit.symbols
-      let dead_target = symbol_index == 0 or (symbol_index >= unit.first_global and object.symbol_discarded_from(symbol_table, symbol_index) != null)
+      var dead_target = symbol_index == 0
+      if !dead_target {
+        if symbol_index >= unit.first_global {
+          let discarded = object.symbol_discarded_from(symbol_table, symbol_index)
+          dead_target = discarded != null
+        }
+      }
       if dead_target {
         if debug_section {
           let mark = tombstone.value(machine, kind, section.name)
@@ -370,11 +395,16 @@ export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_i
         var dead_site = false
         if site != null and debug_section {
           let chosen = site ?? plan.Site(object: 0, symbol: 0)
-          let place = object.symbol_place(resolution.objects[chosen.object].symbols, chosen.symbol)
-          match place {
-            object.InSection(target) => { dead_site = layout.addresses[chosen.object][target] == null and layout.positions[chosen.object][target] == null }
-            object.InObject(owner, target) => { dead_site = layout.addresses[owner][target] == null and layout.positions[owner][target] == null }
-            else => ()
+          let chosen_table = resolution.objects[chosen.object].symbols
+          let tag = object.symbol_place_tag(chosen_table, chosen.symbol)
+          if tag == object.PLACE_IN_SECTION {
+            let target = chosen_table.sections[chosen.symbol]
+            dead_site = layout.addresses[chosen.object][target] == null and layout.positions[chosen.object][target] == null
+          } else if tag == object.PLACE_IN_OBJECT {
+            let owner = chosen_table.sections[chosen.symbol]
+            let subsections = chosen_table.subsections
+            let target = if subsections != null { subsections[chosen.symbol] } else { -1 }
+            dead_site = layout.addresses[owner][target] == null and layout.positions[owner][target] == null
           }
         }
         if dead_site {

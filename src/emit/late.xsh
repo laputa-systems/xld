@@ -99,19 +99,26 @@ pure place_indices(layout: plan.Layout) -> Map[Int] {
 }
 
 pure site_index(resolution: plan.Resolution, places: Map[Int], site: plan.Site) -> Result[Int, failure.LinkError] {
-  let place = object.symbol_place(resolution.objects[site.object].symbols, site.symbol)
-  match place {
-    object.InSection(section) => match places.get(f"{site.object} {section}") {
-      Ok(index) => Ok(index)
-      Err(_) => Err(failure.malformed(LINKER, "a dynamic symbol's section is not in the output"))
+  let table = resolution.objects[site.object].symbols
+  let tag = object.symbol_place_tag(table, site.symbol)
+  if tag == object.PLACE_IN_SECTION {
+    let section = table.sections[site.symbol]
+    match places.get(f"{site.object} {section}") {
+      Ok(index) => return Ok(index)
+      Err(_) => return Err(failure.malformed(LINKER, "a dynamic symbol's section is not in the output"))
     }
-    object.InObject(owner, section) => match places.get(f"{owner} {section}") {
-      Ok(index) => Ok(index)
-      Err(_) => Err(failure.malformed(LINKER, "a dynamic symbol's section is not in the output"))
-    }
-    object.Absolute => Ok(abi.SHN_ABS)
-    else => Ok(0)
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[site.symbol]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[site.symbol] } else { -1 }
+    match places.get(f"{owner} {section}") {
+      Ok(index) => return Ok(index)
+      Err(_) => return Err(failure.malformed(LINKER, "a dynamic symbol's section is not in the output"))
+    }
+  }
+  if tag == object.PLACE_ABSOLUTE { return Ok(abi.SHN_ABS) }
+  Ok(0)
 }
 
 pure ordered_by_offset(entries: object.RelocationColumns) -> Bool {
@@ -143,39 +150,42 @@ pure dynsym_table(resolution: plan.Resolution, layout: plan.Layout, owner: Int, 
     if site == null { return Err(failure.malformed(LINKER, "a defined dynamic symbol has no definition")) }
     let found = site ?? plan.Site(object: 0, symbol: 0)
     let known_table = resolution.objects[found.object].symbols
-    let known_place = object.symbol_place(known_table, found.symbol)
+    let known_kind = object.symbol_kind(known_table, found.symbol)
+    let known_tag = object.symbol_place_tag(known_table, found.symbol)
     let known_value = known_table.values[found.symbol]
     let info = data.byte_at(offset - 8 + 4) ?? 0
-    let thread_local = info % 16 == abi.STT_TLS or object.symbol_kind(known_table, found.symbol) == abi.STT_TLS
+    let thread_local = info % 16 == abi.STT_TLS or known_kind == abi.STT_TLS
     var canonical = false
     if resolution.objects[found.object].name == LINKER {
-      let plt_section = object.symbol_in_section(known_table, found.symbol)
-      if plt_section != null and resolution.objects[found.object].sections[plt_section ?? 0].name == ".plt" { canonical = true }
+      if known_tag == object.PLACE_IN_SECTION {
+        let plt_section = known_table.sections[found.symbol]
+        if resolution.objects[found.object].sections[plt_section].name == ".plt" { canonical = true }
+      }
     }
     var simple = false
     var index = 0
     var address = 0
     if !thread_local and !canonical {
-      match known_place {
-        object.InSection(section) => {
-          let base = layout.addresses[found.object][section]
-          if base != null {
-            match places.get(f"{found.object} {section}") {
-              Ok(section_index) => { index = section_index; address = (base ?? 0) + known_value; simple = true }
-              Err(_) => ()
-            }
+      if known_tag == object.PLACE_IN_SECTION {
+        let section = known_table.sections[found.symbol]
+        let base = layout.addresses[found.object][section]
+        if base != null {
+          match places.get(f"{found.object} {section}") {
+            Ok(section_index) => { index = section_index; address = (base ?? 0) + known_value; simple = true }
+            Err(_) => ()
           }
         }
-        object.InObject(sec_owner, section) => {
-          let base = layout.addresses[sec_owner][section]
-          if base != null {
-            match places.get(f"{sec_owner} {section}") {
-              Ok(section_index) => { index = section_index; address = (base ?? 0) + known_value; simple = true }
-              Err(_) => ()
-            }
+      } else if known_tag == object.PLACE_IN_OBJECT {
+        let sec_owner = known_table.sections[found.symbol]
+        let subsections = known_table.subsections
+        let section = if subsections != null { subsections[found.symbol] } else { -1 }
+        let base = layout.addresses[sec_owner][section]
+        if base != null {
+          match places.get(f"{sec_owner} {section}") {
+            Ok(section_index) => { index = section_index; address = (base ?? 0) + known_value; simple = true }
+            Err(_) => ()
           }
         }
-        else => ()
       }
     }
     if !simple {
@@ -260,10 +270,15 @@ export pure dynsym_over_limit(resolution: plan.Resolution, layout: plan.Layout) 
       if site == null { continue }
       let found = site ?? plan.Site(object: 0, symbol: 0)
       let known = resolution.objects[found.object].symbols
-      let index = match object.symbol_place(known, found.symbol) {
-        object.InSection(index) => places.get(f"{found.object} {index}") ?? 0
-        object.InObject(sec_owner, index) => places.get(f"{sec_owner} {index}") ?? 0
-        else => 0
+      let tag = object.symbol_place_tag(known, found.symbol)
+      var index = 0
+      if tag == object.PLACE_IN_SECTION {
+        index = places.get(f"{found.object} {known.sections[found.symbol]}") ?? 0
+      } else if tag == object.PLACE_IN_OBJECT {
+        let sec_owner = known.sections[found.symbol]
+        let subsections = known.subsections
+        let section = if subsections != null { subsections[found.symbol] } else { -1 }
+        index = places.get(f"{sec_owner} {section}") ?? 0
       }
       if index >= abi.SHN_LORESERVE { return Ok(true) }
     }

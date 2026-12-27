@@ -113,10 +113,12 @@ pure import_bind(reference: Str, objects: List[object.Object], fallback: Int) ->
   for unit in objects {
     let table = unit.symbols
     for index in range(unit.first_global, object.symbol_count(table)) {
-      if object.symbol_undefined(table, index) and table.names[index] == reference {
-        found = true
-        if object.symbol_bind(table, index) != abi.STB_WEAK { weak = false }
-      }
+      let tag = object.symbol_place_tag(table, index)
+      if tag != object.PLACE_UNDEFINED { continue }
+      if table.names[index] != reference { continue }
+      found = true
+      let bind = object.symbol_bind(table, index)
+      if bind != abi.STB_WEAK { weak = false }
     }
   }
   if !found { return fallback }
@@ -149,15 +151,20 @@ export pure import_index(libraries: List[inputs.DynamicInput], objects: List[obj
   var first_references: Map[object.Symbol] = {}
   for unit in objects {
     let table = unit.symbols
+    let names = table.names
     for index in range(unit.first_global, object.symbol_count(table)) {
-      if !object.symbol_undefined(table, index) { continue }
-      let key = table.names[index]
+      let tag = object.symbol_place_tag(table, index)
+      if tag != object.PLACE_UNDEFINED { continue }
+      let key = names[index]
       if key not in first_references { first_references[key] = object.symbol_at(table, index) }
       let bind_code = object.symbol_bind(table, index)
       if key not in undefined_binds {
         undefined_binds[key] = if bind_code == abi.STB_WEAK { abi.STB_WEAK } else { abi.STB_GLOBAL }
-      } else if (undefined_binds.get(key) ?? abi.STB_GLOBAL) != abi.STB_WEAK or bind_code != abi.STB_WEAK {
-        undefined_binds[key] = abi.STB_GLOBAL
+      } else {
+        let known = undefined_binds.get(key) ?? abi.STB_GLOBAL
+        if known != abi.STB_WEAK or bind_code != abi.STB_WEAK {
+          undefined_binds[key] = abi.STB_GLOBAL
+        }
       }
     }
   }
@@ -205,12 +212,6 @@ export pure verdef_base(wanted: request.Request) -> Str {
   default_name(wanted)
 }
 
-pure place_of(table: object.SymbolColumns, index: Int) -> Int {
-  let section = object.symbol_in_section(table, index)
-  if section != null { return (section ?? 0) * 4294967296 + table.values[index] }
-  0
-}
-
 pure foreign_names(libraries: List[inputs.DynamicInput]) -> List[Str] {
   var names: List[Str] = []
   var seen: Map[Bool] = {}
@@ -255,27 +256,34 @@ pure collect(objects: List[object.Object], sites: Map[plan.Site], libraries: Lis
   var weak: List[Bool] = []
   for object_index, unit in objects {
     let table = unit.symbols
+    let names = table.names
     for index in range(unit.first_global, object.symbol_count(table)) {
-      if object.symbol_undefined(table, index) or object.symbol_common(table, index) { continue }
-      let name = table.names[index]
+      let tag = object.symbol_place_tag(table, index)
+      if tag == object.PLACE_UNDEFINED or tag == object.PLACE_COMMON { continue }
+      let name = names[index]
       guard let site = sites.get(name) else { continue }
       if site.object != object_index or site.symbol != index { continue }
       let visibility = object.symbol_visibility(table, index)
       let hidden = visibility == STV_INTERNAL or visibility == STV_HIDDEN
       let raw_name = symnames.raw_at(table, index)
       let kind = object.symbol_kind(table, index)
+      let bind = object.symbol_bind(table, index)
+      var place = 0
+      if tag == object.PLACE_IN_SECTION {
+        place = table.sections[index] * 4294967296 + table.values[index]
+      }
       symbols += [assign.Symbol(
         name: raw_name,
         demangled: demangled(raw_name),
         file: unit.name,
         object: object_index,
-        place: place_of(table, index),
+        place: place,
         hidden: hidden,
         is_func: kind == STT_FUNC or kind == STT_GNU_IFUNC,
         exclude_libs: from_excluded_archive(unit.name, exclude_libs),
         referenced_by_shared: raw_name in referenced or name in referenced,
       )]
-      weak += [object.symbol_bind(table, index) == abi.STB_WEAK]
+      weak += [bind == abi.STB_WEAK]
     }
   }
   Collected(symbols: symbols, weak: weak)
@@ -326,12 +334,16 @@ pure plain_exports(objects: List[object.Object], sites: Map[plan.Site], librarie
   var exported: Map[Bool] = {}
   for object_index, unit in objects {
     let table = unit.symbols
+    let names = table.names
     for index in range(unit.first_global, object.symbol_count(table)) {
-      if object.symbol_undefined(table, index) or object.symbol_common(table, index) { continue }
-      let raw_name = table.names[index]
+      let tag = object.symbol_place_tag(table, index)
+      if tag == object.PLACE_UNDEFINED or tag == object.PLACE_COMMON { continue }
+      let raw_name = names[index]
       guard let site = sites.get(raw_name) else { continue }
       if site.object != object_index or site.symbol != index { continue }
-      if object.symbol_suffix(table, index) != "" or raw_name.find("@") != null { return null }
+      let suffix = object.symbol_suffix(table, index)
+      if suffix != "" { return null }
+      if raw_name.find("@") != null { return null }
       let visibility = object.symbol_visibility(table, index)
       let hidden = visibility == STV_INTERNAL or visibility == STV_HIDDEN
       let kind = object.symbol_kind(table, index)
@@ -339,10 +351,20 @@ pure plain_exports(objects: List[object.Object], sites: Map[plan.Site], librarie
       if !hidden {
         if shared {
           take = true
-        } else if wanted.export_dynamic or (wanted.dynamic_list_data and kind != STT_FUNC and kind != STT_GNU_IFUNC) {
-          take = true
-        } else if raw_name in referenced {
-          take = true
+        } else {
+          var listed_data = false
+          if wanted.dynamic_list_data {
+            if kind != STT_FUNC {
+              if kind != STT_GNU_IFUNC { listed_data = true }
+            }
+          }
+          if wanted.export_dynamic {
+            take = true
+          } else if listed_data {
+            take = true
+          } else if raw_name in referenced {
+            take = true
+          }
         }
       }
       exported[raw_name] = take

@@ -26,20 +26,28 @@ export pure resolve(objects: List[object.Object], allow_multiple: Bool = false, 
   for object_index, unit in objects {
     let table = unit.symbols
     for index in range(unit.first_global, object.symbol_count(table)) {
-      if object.symbol_undefined(table, index) or object.symbol_common(table, index) { continue }
+      let tag = object.symbol_place_tag(table, index)
+      if tag == object.PLACE_UNDEFINED or tag == object.PLACE_COMMON { continue }
       let name = symnames.symbol_key_at(table, index)
       let known = sites.get(name)
       if let Ok(site) = known {
         let earlier = objects[site.object].symbols
         # `foo` and `foo@@V` of one object name one place; the suffixed entry carries the version.
-        if site.object == object_index and object.symbol_same_place(earlier, site.symbol, table, index) {
-          if object.symbol_suffix(earlier, site.symbol) == "" and object.symbol_suffix(table, index) != "" {
-            sites[name] = plan.Site(object: object_index, symbol: index)
+        if site.object == object_index {
+          let same = object.symbol_same_place(earlier, site.symbol, table, index)
+          if same {
+            let earlier_suffix = object.symbol_suffix(earlier, site.symbol)
+            if earlier_suffix == "" {
+              let suffix = object.symbol_suffix(table, index)
+              if suffix != "" { sites[name] = plan.Site(object: object_index, symbol: index) }
+            }
+            continue
           }
-          continue
         }
-        if object.symbol_bind(table, index) == abi.STB_WEAK { continue }
-        if object.symbol_bind(earlier, site.symbol) != abi.STB_WEAK {
+        let bind = object.symbol_bind(table, index)
+        if bind == abi.STB_WEAK { continue }
+        let earlier_bind = object.symbol_bind(earlier, site.symbol)
+        if earlier_bind != abi.STB_WEAK {
           if !allow_multiple {
             duplicates += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {spelled.shown(table.names[index], demangle_enabled, objects[site.object].is_rust)}"]
           }
@@ -60,12 +68,18 @@ export pure duplicates(objects: List[object.Object], demangle_enabled: Bool = tr
   for object_index, unit in objects {
     let table = unit.symbols
     for index in range(unit.first_global, object.symbol_count(table)) {
-      if object.symbol_undefined(table, index) or object.symbol_common(table, index) or object.symbol_bind(table, index) == abi.STB_WEAK { continue }
+      let tag = object.symbol_place_tag(table, index)
+      if tag == object.PLACE_UNDEFINED or tag == object.PLACE_COMMON { continue }
+      let bind = object.symbol_bind(table, index)
+      if bind == abi.STB_WEAK { continue }
       let name = symnames.symbol_key_at(table, index)
       let known = sites.get(name)
       if let Ok(site) = known {
         let earlier = objects[site.object].symbols
-        if site.object == object_index and object.symbol_same_place(earlier, site.symbol, table, index) { continue }
+        if site.object == object_index {
+          let same = object.symbol_same_place(earlier, site.symbol, table, index)
+          if same { continue }
+        }
         lines += [f"duplicate symbol: {unit.name}: {objects[site.object].name}: {spelled.shown(table.names[index], demangle_enabled, objects[site.object].is_rust)}"]
       } else {
         sites[name] = plan.Site(object: object_index, symbol: index)
@@ -88,22 +102,38 @@ export pure common_warnings(objects: List[object.Object], demangle_enabled: Bool
   var sizes: Map[Int] = {}
   for object_index, unit in objects {
     let table = unit.symbols
+    let sizes_column = table.sizes
     for index in range(unit.first_global, object.symbol_count(table)) {
-      if object.symbol_undefined(table, index) { continue }
-      let common = object.symbol_common(table, index)
+      let tag = object.symbol_place_tag(table, index)
+      if tag == object.PLACE_UNDEFINED { continue }
+      let common = tag == object.PLACE_COMMON
       let name = symnames.symbol_key_at(table, index)
-      let rank = if common { 5 } else if object.symbol_bind(table, index) == abi.STB_WEAK { 2 } else { 1 }
+      var rank = 1
+      if common {
+        rank = 5
+      } else {
+        let bind = object.symbol_bind(table, index)
+        if bind == abi.STB_WEAK { rank = 2 }
+      }
+      let size = sizes_column[index]
       if name not in owner {
         owner[name] = object_index
         ranks[name] = rank
-        sizes[name] = object.symbol_size(table, index)
+        sizes[name] = size
         continue
       }
       let old_rank = ranks.get(name) ?? 99
-      if rank < old_rank or (rank == old_rank and common and object.symbol_size(table, index) > (sizes.get(name) ?? 0)) {
+      if rank < old_rank {
         owner[name] = object_index
         ranks[name] = rank
-        sizes[name] = object.symbol_size(table, index)
+        sizes[name] = size
+      } else if rank == old_rank and common {
+        let old_size = sizes.get(name) ?? 0
+        if size > old_size {
+          owner[name] = object_index
+          ranks[name] = rank
+          sizes[name] = size
+        }
       }
     }
   }
@@ -111,7 +141,8 @@ export pure common_warnings(objects: List[object.Object], demangle_enabled: Bool
   for object_index, unit in objects {
     let table = unit.symbols
     for index in range(unit.first_global, object.symbol_count(table)) {
-      if !object.symbol_common(table, index) { continue }
+      let tag = object.symbol_place_tag(table, index)
+      if tag != object.PLACE_COMMON { continue }
       let name = symnames.symbol_key_at(table, index)
       if (owner.get(name) ?? object_index) == object_index { continue }
       let source = owner.get(name) ?? object_index
@@ -204,10 +235,12 @@ export pure merge_visibility(objects: List[object.Object]) -> List[object.Object
   for unit in objects {
     let table = unit.symbols
     for index in range(unit.first_global, object.symbol_count(table)) {
-      let vis = canonical_visibility(object.symbol_visibility(table, index))
+      let old_visibility = object.symbol_visibility(table, index)
+      let vis = canonical_visibility(old_visibility)
       let rank = visibility_rank(vis)
       let name = table.names[index]
-      if rank < (ranks.get(name) ?? 4) {
+      let held = ranks.get(name) ?? 4
+      if rank < held {
         ranks[name] = rank
         merged[name] = vis
       }
@@ -236,8 +269,12 @@ export pure definition(resolution: plan.Resolution, object_index: Int, index: In
   let table = unit.symbols
   if index < unit.first_global { return Ok(plan.Site(object: object_index, symbol: index)) }
   let name = symnames.symbol_key_at(table, index)
-  if let Ok(site) = resolution.sites.get(name) { return Ok(site) }
-  if object.symbol_bind(table, index) == abi.STB_WEAK or resolution.allow_undefined or name in resolution.imports { return Ok(null) }
+  let found = resolution.sites.get(name)
+  if let Ok(site) = found { return Ok(site) }
+  let bind = object.symbol_bind(table, index)
+  if bind == abi.STB_WEAK { return Ok(null) }
+  if resolution.allow_undefined { return Ok(null) }
+  if name in resolution.imports { return Ok(null) }
   let shown = spelled.shown(symnames.base(name), demangle_enabled, unit.is_rust)
   Err(failure.LinkError.Undefined(symbol: shown, input: unit.name, message: f"undefined symbol: {shown}: referenced by {unit.name}"))
 }

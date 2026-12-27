@@ -248,13 +248,17 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
       for entry_index in range(count) {
         let index = entry_symbols[entry_index]
         if index == 0 or index < unit.first_global or index >= symbol_count { continue }
+        let tag = object.symbol_place_tag(table, index)
+        if tag != object.PLACE_UNDEFINED { continue }
+        let discarded = object.symbol_discarded_from(table, index)
+        if discarded != null { continue }
+        let bind = object.symbol_bind(table, index)
+        if bind == abi.STB_WEAK { continue }
         let key = symnames.symbol_key_at(table, index)
         let visibility = object.symbol_visibility(table, index)
         let is_hidden = visibility == STV_HIDDEN or visibility == STV_INTERNAL
-        if object.symbol_discarded_from(table, index) != null { continue }
-        if !object.symbol_undefined(table, index) { continue }
-        if object.symbol_bind(table, index) == abi.STB_WEAK { continue }
-        if let Ok(site) = resolution.sites.get(key) {
+        let known = resolution.sites.get(key)
+        if let Ok(site) = known {
           if resolves(site, resolution.objects) { continue }
         }
         if key in foreign and !is_hidden { continue }

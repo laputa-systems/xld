@@ -30,14 +30,6 @@ pure reachable(distance: Int) -> Bool {
   distance >= 0 - thunks.REACH and distance < thunks.REACH
 }
 
-pure section_name(resolution: plan.Resolution, site: plan.Site, place: object.Place) -> Str {
-  match place {
-    object.InSection(index) => resolution.objects[site.object].sections[index].name
-    object.InObject(owner, index) => resolution.objects[owner].sections[index].name
-    else => ""
-  }
-}
-
 pure target_info(layout: plan.Layout, resolution: plan.Resolution, piece: plan.Piece, symbol_index: Int, addend: Int) -> Result[Info?, failure.LinkError] {
   let site = symbols.definition(resolution, piece.object, symbol_index)?
   if site == null { return Ok(null) }
@@ -45,27 +37,37 @@ pure target_info(layout: plan.Layout, resolution: plan.Resolution, piece: plan.P
   let table = resolution.objects[found.object].symbols
   let value = table.values[found.symbol]
   let name = table.names[found.symbol]
-  let place = object.symbol_place(table, found.symbol)
+  let tag = object.symbol_place_tag(table, found.symbol)
   var address: Int? = null
-  match place {
-    object.InSection(index) => {
-      if index < layout.addresses[found.object].len() {
-        let base = layout.addresses[found.object][index]
-        if base != null { address = (base ?? 0) + value + addend }
-      }
+  if tag == object.PLACE_IN_SECTION {
+    let index = table.sections[found.symbol]
+    if index < layout.addresses[found.object].len() {
+      let base = layout.addresses[found.object][index]
+      if base != null { address = (base ?? 0) + value + addend }
     }
-    object.InObject(owner, index) => {
-      if owner < layout.addresses.len() and index < layout.addresses[owner].len() {
-        let base = layout.addresses[owner][index]
-        if base != null { address = (base ?? 0) + value + addend }
-      }
+  } else if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[found.symbol]
+    let subsections = table.subsections
+    let index = if subsections != null { subsections[found.symbol] } else { -1 }
+    if owner < layout.addresses.len() and index < layout.addresses[owner].len() {
+      let base = layout.addresses[owner][index]
+      if base != null { address = (base ?? 0) + value + addend }
     }
-    object.Absolute => address = value + addend
-    else => ()
+  } else if tag == object.PLACE_ABSOLUTE {
+    address = value + addend
   }
   if address == null { return Ok(null) }
   var base = symnames.base(name)
-  if base == "" { base = section_name(resolution, found, place) }
+  if base == "" {
+    if tag == object.PLACE_IN_SECTION {
+      base = resolution.objects[found.object].sections[table.sections[found.symbol]].name
+    } else if tag == object.PLACE_IN_OBJECT {
+      let owner = table.sections[found.symbol]
+      let subsections = table.subsections
+      let index = if subsections != null { subsections[found.symbol] } else { -1 }
+      base = resolution.objects[owner].sections[index].name
+    }
+  }
   if base == "" { base = ".text" }
   Ok(Info(address: address ?? 0, base: base))
 }

@@ -43,9 +43,11 @@ pure is_archive(data: Bytes) -> Bool {
 # How strongly a symbol of a file claims its name; lower is stronger. Null when it defines nothing.
 pure rank_of(unit: contract.Object, index: Int, live: Bool) -> Int? {
   let table = unit.symbols
-  if contract.symbol_undefined(table, index) { return null }
-  if contract.symbol_common(table, index) { return if live { LIVE_COMMON } else { MEMBER_COMMON } }
-  if contract.symbol_bind(table, index) == abi.STB_WEAK { return if live { LIVE_WEAK } else { MEMBER_WEAK } }
+  let tag = contract.symbol_place_tag(table, index)
+  if tag == contract.PLACE_UNDEFINED { return null }
+  if tag == contract.PLACE_COMMON { return if live { LIVE_COMMON } else { MEMBER_COMMON } }
+  let bind = contract.symbol_bind(table, index)
+  if bind == abi.STB_WEAK { return if live { LIVE_WEAK } else { MEMBER_WEAK } }
   if live { LIVE_STRONG } else { MEMBER_STRONG }
 }
 
@@ -78,7 +80,8 @@ pure wrap_object(unit: contract.Object, wrap: List[Str]) -> contract.Object {
   var names = table.names
   var changed = false
   for index in range(unit.first_global, contract.symbol_count(table)) {
-    if !contract.symbol_undefined(table, index) { continue }
+    let tag = contract.symbol_place_tag(table, index)
+    if tag != contract.PLACE_UNDEFINED { continue }
     let renamed = wrapped(names[index], wrap)
     if renamed != names[index] {
       names[index] = renamed
@@ -96,7 +99,13 @@ pure object_of(units: List[Candidate], parsed: Map[contract.Object], at: Int, li
 # The global names a file defines.
 pure defined_names(unit: contract.Object) -> List[Str] {
   let table = unit.symbols
-  [table.names[index] for index in range(unit.first_global, contract.symbol_count(table)) if rank_of(unit, index, false) != null]
+  var names: List[Str] = []
+  for index in range(unit.first_global, contract.symbol_count(table)) {
+    let tag = contract.symbol_place_tag(table, index)
+    if tag == contract.PLACE_UNDEFINED { continue }
+    names += [table.names[index]]
+  }
+  names
 }
 
 pure contract_parse(unit: Candidate, limits: request.Limits) -> Result[contract.Object, failure.LinkError] {
@@ -238,7 +247,11 @@ export pure select_with_roots(sources: List[Source], referenced: List[Str], defi
     for index in range(found.first_global, contract.symbol_count(table)) {
       let name = table.names[index]
       let rank = rank_of(found, index, true)
-      if rank != null and rank < (claims.get(name) ?? NONE) { claims[name] = rank }
+      if rank != null {
+        let rank_value = rank ?? NONE
+        let held = claims.get(name) ?? NONE
+        if rank_value < held { claims[name] = rank_value }
+      }
     }
   }
 
@@ -247,11 +260,16 @@ export pure select_with_roots(sources: List[Source], referenced: List[Str], defi
     let found = object_of(units, parsed, queue[head], limits, wrap)?
     head += 1
     let table = found.symbols
+    let names = table.names
     for index in range(found.first_global, contract.symbol_count(table)) {
-      let name = table.names[index]
-      let common = contract.symbol_common(table, index)
+      let tag = contract.symbol_place_tag(table, index)
+      let name = names[index]
       # A weak reference pulls nothing. A common one pulls a member that defines the name outright.
-      if !common and (!contract.symbol_undefined(table, index) or contract.symbol_bind(table, index) == abi.STB_WEAK) { continue }
+      if tag != contract.PLACE_COMMON {
+        if tag != contract.PLACE_UNDEFINED { continue }
+        let bind = contract.symbol_bind(table, index)
+        if bind == abi.STB_WEAK { continue }
+      }
       let held = claims.get(name) ?? NONE
       if held <= LIVE_WEAK { continue }
       var best = NONE

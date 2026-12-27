@@ -46,39 +46,58 @@ pure drop(unit: object.Object, dropped: List[Bool], owners: List[Int], object_in
     sections += [if gone[index] { discarded_section(section) } else { section }]
   }
   let symbol_table = unit.symbols
+  let table_sections = symbol_table.sections
   var edits: List[object.SymbolEdit] = []
   for index in range(unit.first_global, object.symbol_count(symbol_table)) {
-    let target = object.symbol_in_section(symbol_table, index)
-    if target != null and (target ?? 0) < dropped.len() and dropped[target ?? 0] {
-      let owner = if (target ?? 0) < owners.len() and owners[target ?? 0] >= 0 { owners[target ?? 0] } else { object_index }
+    let tag = object.symbol_place_tag(symbol_table, index)
+    if tag != object.PLACE_IN_SECTION { continue }
+    let target = table_sections[index]
+    if target < dropped.len() and dropped[target] {
+      let owner = if target < owners.len() and owners[target] >= 0 { owners[target] } else { object_index }
       let entry = object.symbol_at(symbol_table, index)
       edits += [object.SymbolEdit(index: index, entry: {...entry, bind: abi.STB_GLOBAL, place: object.Undefined, discarded_from: owner})]
     }
   }
   let symbols = object.update_symbols(symbol_table, edits)
-  let null_symbol = object.symbol_count(symbol_table) > 0 and object.symbol_undefined(symbol_table, 0)
-  let redirect = [match object.symbol_place(symbol_table, index) {
-    object.InSection(target) => target < dropped.len() and dropped[target]
-    else => false
-  } for index in range(unit.first_global)]
+  var null_symbol = false
+  if object.symbol_count(symbol_table) > 0 {
+    let first_tag = object.symbol_place_tag(symbol_table, 0)
+    null_symbol = first_tag == object.PLACE_UNDEFINED
+  }
+  var redirect: List[Bool] = []
+  for index in range(unit.first_global) {
+    var dropped_symbol = false
+    let tag = object.symbol_place_tag(symbol_table, index)
+    if tag == object.PLACE_IN_SECTION {
+      let target = table_sections[index]
+      dropped_symbol = target < dropped.len() and dropped[target]
+    }
+    redirect += [dropped_symbol]
+  }
   var relocations: List[object.RelocationColumns] = []
   for index, entries in unit.relocations {
     if gone[index] {
       relocations += [object.empty_relocations()]
-    } else if null_symbol and tolerant(unit.sections[index]) {
-      let entry_symbols = entries.symbols
-      var moved_symbols = entry_symbols
-      var changed = false
-      for entry_index in range(object.relocation_count(entries)) {
-        let symbol_index = entry_symbols[entry_index]
-        if symbol_index < redirect.len() and redirect[symbol_index] {
-          moved_symbols[entry_index] = 0
-          changed = true
-        }
-      }
-      relocations += [if changed { {...entries, symbols: moved_symbols} } else { entries }]
     } else {
-      relocations += [entries]
+      var rewrite = false
+      if null_symbol {
+        rewrite = tolerant(unit.sections[index])
+      }
+      if rewrite {
+        let entry_symbols = entries.symbols
+        var moved_symbols = entry_symbols
+        var changed = false
+        for entry_index in range(object.relocation_count(entries)) {
+          let symbol_index = entry_symbols[entry_index]
+          if symbol_index < redirect.len() and redirect[symbol_index] {
+            moved_symbols[entry_index] = 0
+            changed = true
+          }
+        }
+        relocations += [if changed { {...entries, symbols: moved_symbols} } else { entries }]
+      } else {
+        relocations += [entries]
+      }
     }
   }
   {...unit, sections: sections, symbols: symbols, relocations: relocations}
@@ -102,10 +121,13 @@ pure without_ignored(unit: object.Object) -> object.Object {
     sections += [if gone[index] { discarded_section(section) } else { section }]
   }
   let symbol_table = unit.symbols
+  let table_sections = symbol_table.sections
   var edits: List[object.SymbolEdit] = []
   for index in range(unit.first_global, object.symbol_count(symbol_table)) {
-    let target = object.symbol_in_section(symbol_table, index)
-    if target != null and (target ?? 0) < gone.len() and gone[target ?? 0] {
+    let tag = object.symbol_place_tag(symbol_table, index)
+    if tag != object.PLACE_IN_SECTION { continue }
+    let target = table_sections[index]
+    if target < gone.len() and gone[target] {
       edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: object.Undefined})]
     }
   }

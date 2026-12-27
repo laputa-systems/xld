@@ -56,12 +56,15 @@ pure count_relocations(resolution: plan.Resolution, chunk: plan.Chunk) -> Int {
 }
 
 pure place_spot(resolution: plan.Resolution, spots: List[List[Spot]], object_index: Int, table: object.SymbolColumns, index: Int) -> Spot {
-  let section = object.symbol_in_section(table, index)
-  if section != null { return spots[object_index][section ?? 0] }
-  match object.symbol_place(table, index) {
-    object.InObject(owner, section) => if owner < spots.len() and section < spots[owner].len() { spots[owner][section] } else { Spot(shndx: 0, offset: 0) }
-    else => Spot(shndx: 0, offset: 0)
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION { return spots[object_index][table.sections[index]] }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[index]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[index] } else { -1 }
+    if owner < spots.len() and section < spots[owner].len() { return spots[owner][section] }
   }
+  Spot(shndx: 0, offset: 0)
 }
 
 pure section_target(spot: Spot, addend: Int, value: Int) -> Target {
@@ -81,7 +84,8 @@ pure symbol_ref(resolution: plan.Resolution, spots: List[List[Spot]], emitted: s
   if kind_code == abi.STT_SECTION {
     let spot = place_spot(resolution, spots, object_index, table, symbol_index)
     if spot.shndx == 0 {
-      if object.symbol_absolute(table, symbol_index) { return Target(index: 0, addend: addend + value) }
+      let tag = object.symbol_place_tag(table, symbol_index)
+      if tag == object.PLACE_ABSOLUTE { return Target(index: 0, addend: addend + value) }
       return Target(index: 0, addend: 0)
     }
     return section_target(spot, addend, value)

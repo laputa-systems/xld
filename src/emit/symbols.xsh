@@ -68,22 +68,20 @@ pure placed_in_file(layout: plan.Layout, owner: Int, section: Int) -> Int? {
 
 pure row_placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], owner: Int, address_row: List[Int?], position_row: List[Int?], shndx_row: List[Int], site: plan.Site, in_file: Bool, template: plan.Segment?) -> Result[Placement?, failure.LinkError] {
   let table = resolution.objects[site.object].symbols
-  let target = object.symbol_in_section(table, site.symbol)
-  if target != null {
-    let section = target ?? 0
-    if site.object != owner { return placement(resolution, layout, shndx, site, in_file) }
-    let loaded = address_row[section]
-    let placed = if section < position_row.len() { position_row[section] } else { null }
-    if loaded == null and placed == null { return Ok(null) }
-    if loaded == null and !in_file { return placement(resolution, layout, shndx, site, in_file) }
-    let base = if loaded != null { loaded ?? 0 } else { placed ?? 0 }
-    let address = base + table.values[site.symbol]
-    let thread_local = object.symbol_kind(table, site.symbol) == abi.STT_TLS
-    let index = if section < shndx_row.len() { shndx_row[section] } else { 0 }
-    Ok(Placement(shndx: index, value: if thread_local and template != null { address - thread.block_start(template ?? plan.Segment(kind: 0, flags: 0, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 1)) } else { address }))
-  } else {
-    placement(resolution, layout, shndx, site, in_file)
-  }
+  let tag = object.symbol_place_tag(table, site.symbol)
+  if tag != object.PLACE_IN_SECTION { return placement(resolution, layout, shndx, site, in_file) }
+  let section = table.sections[site.symbol]
+  if site.object != owner { return placement(resolution, layout, shndx, site, in_file) }
+  let loaded = address_row[section]
+  let placed = if section < position_row.len() { position_row[section] } else { null }
+  if loaded == null and placed == null { return Ok(null) }
+  if loaded == null and !in_file { return placement(resolution, layout, shndx, site, in_file) }
+  let base = if loaded != null { loaded ?? 0 } else { placed ?? 0 }
+  let address = base + table.values[site.symbol]
+  let kind = object.symbol_kind(table, site.symbol)
+  let thread_local = kind == abi.STT_TLS
+  let index = if section < shndx_row.len() { shndx_row[section] } else { 0 }
+  Ok(Placement(shndx: index, value: if thread_local and template != null { address - thread.block_start(template ?? plan.Segment(kind: 0, flags: 0, offset: 0, address: 0, file_size: 0, memory_size: 0, align: 1)) } else { address }))
 }
 
 pure in_section(resolution: plan.Resolution, layout: plan.Layout, shndx: List[List[Int]], site: plan.Site, owner: Int, section: Int, in_file: Bool, table: object.SymbolColumns, symbol_index: Int) -> Result[Placement?, failure.LinkError] {
@@ -109,44 +107,58 @@ pure placement(resolution: plan.Resolution, layout: plan.Layout, shndx: List[Lis
   let table = resolution.objects[site.object].symbols
   let value = table.values[site.symbol]
   let kind = object.symbol_kind(table, site.symbol)
-  match object.symbol_place(table, site.symbol) {
-    object.Absolute => Ok(Placement(shndx: abi.SHN_ABS, value: value, section: false))
-    object.Undefined => Ok(Placement(shndx: abi.SHN_UNDEF, value: 0, section: false))
-    object.Common => Ok(null)
-    object.InSection(section) => {
-      let loaded = layout.addresses[site.object][section]
-      if loaded != null and !in_file and kind != abi.STT_TLS {
-        Ok(Placement(shndx: shndx[site.object][section], value: (loaded ?? 0) + value))
-      } else {
-        in_section(resolution, layout, shndx, site, site.object, section, in_file, table, site.symbol)
-      }
+  let tag = object.symbol_place_tag(table, site.symbol)
+  if tag == object.PLACE_ABSOLUTE { return Ok(Placement(shndx: abi.SHN_ABS, value: value, section: false)) }
+  if tag == object.PLACE_UNDEFINED { return Ok(Placement(shndx: abi.SHN_UNDEF, value: 0, section: false)) }
+  if tag == object.PLACE_COMMON { return Ok(null) }
+  if tag == object.PLACE_IN_SECTION {
+    let section = table.sections[site.symbol]
+    let loaded = layout.addresses[site.object][section]
+    if loaded != null and !in_file and kind != abi.STT_TLS {
+      return Ok(Placement(shndx: shndx[site.object][section], value: (loaded ?? 0) + value))
     }
-    object.InObject(owner, section) => {
-      let loaded = layout.addresses[owner][section]
-      if loaded != null and !in_file and kind != abi.STT_TLS {
-        Ok(Placement(shndx: shndx[owner][section], value: (loaded ?? 0) + value))
-      } else {
-        in_section(resolution, layout, shndx, site, owner, section, in_file, table, site.symbol)
-      }
-    }
-    object.ChunkStart(name) => Ok(Placement(shndx: edge_index(layout, name, false), value: arrange.symbol_address(resolution, layout, site)?))
-    object.ChunkEnd(name) => Ok(Placement(shndx: edge_index(layout, name, true), value: arrange.symbol_address(resolution, layout, site)?))
-    object.TlsBlockStart => {
-      let template = thread.segment(layout)
-      if template == null { return Ok(Placement(shndx: abi.SHN_ABS, value: 0)) }
-      let address = arrange.symbol_address(resolution, layout, site)?
-      Ok(Placement(shndx: tls_section(layout), value: address - thread.block_start(template)))
-    }
-    else => edge_of_image(resolution, layout, site)
+    return in_section(resolution, layout, shndx, site, site.object, section, in_file, table, site.symbol)
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[site.symbol]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[site.symbol] } else { -1 }
+    let loaded = layout.addresses[owner][section]
+    if loaded != null and !in_file and kind != abi.STT_TLS {
+      return Ok(Placement(shndx: shndx[owner][section], value: (loaded ?? 0) + value))
+    }
+    return in_section(resolution, layout, shndx, site, owner, section, in_file, table, site.symbol)
+  }
+  if tag == object.PLACE_CHUNK_START {
+    let labels = table.labels
+    let name = if labels != null { labels[site.symbol] } else { "" }
+    let address = arrange.symbol_address(resolution, layout, site)?
+    return Ok(Placement(shndx: edge_index(layout, name, false), value: address))
+  }
+  if tag == object.PLACE_CHUNK_END {
+    let labels = table.labels
+    let name = if labels != null { labels[site.symbol] } else { "" }
+    let address = arrange.symbol_address(resolution, layout, site)?
+    return Ok(Placement(shndx: edge_index(layout, name, true), value: address))
+  }
+  if tag == object.PLACE_TLS_BLOCK_START {
+    let template = thread.segment(layout)
+    if template == null { return Ok(Placement(shndx: abi.SHN_ABS, value: 0)) }
+    let address = arrange.symbol_address(resolution, layout, site)?
+    return Ok(Placement(shndx: tls_section(layout), value: address - thread.block_start(template)))
+  }
+  if tag > object.PLACE_TLS_BLOCK_START { return Ok(Placement(shndx: abi.SHN_UNDEF, value: 0, section: false)) }
+  edge_of_image(resolution, layout, site)
 }
 
 pure entry_of(table: object.SymbolColumns, index: Int, bind: Int, at: Placement, other: Int = 0) -> Entry {
-  Entry(name: symnames.base(table.names[index]), info: bind * 16 + object.symbol_kind(table, index), shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { table.sizes[index] }, section: at.section, other: other)
+  let kind = object.symbol_kind(table, index)
+  Entry(name: symnames.base(table.names[index]), info: bind * 16 + kind, shndx: at.shndx, value: at.value, size: if at.shndx == abi.SHN_UNDEF { 0 } else { table.sizes[index] }, section: at.section, other: other)
 }
 
 pure undefined_entry(table: object.SymbolColumns, index: Int, name: Str, bind: Int) -> Entry {
-  Entry(name: name, info: bind * 16 + object.symbol_kind(table, index), shndx: abi.SHN_UNDEF, value: 0, size: 0)
+  let kind = object.symbol_kind(table, index)
+  Entry(name: name, info: bind * 16 + kind, shndx: abi.SHN_UNDEF, value: 0, size: 0)
 }
 
 pure encoded_shndx(item: Entry) -> Int {
@@ -211,11 +223,18 @@ pure temporary(name: Str) -> Bool {
 }
 
 pure mergeable(resolution: plan.Resolution, unit: object.Object, table: object.SymbolColumns, index: Int) -> Bool {
-  if let section = object.symbol_in_section(table, index) { return unit.sections[section].flags.word_and(abi.SHF_MERGE) != 0 }
-  match object.symbol_place(table, index) {
-    object.InObject(owner, section) => resolution.objects[owner].sections[section].flags.word_and(abi.SHF_MERGE) != 0
-    else => false
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION {
+    let section = table.sections[index]
+    return unit.sections[section].flags.word_and(abi.SHF_MERGE) != 0
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[index]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[index] } else { -1 }
+    return resolution.objects[owner].sections[section].flags.word_and(abi.SHF_MERGE) != 0
+  }
+  false
 }
 
 const LINKER = "<linker>"
@@ -224,12 +243,10 @@ const LINKER = "<linker>"
 # linker-synthesized symbols are written with default visibility.
 pure symbol_other(resolution: plan.Resolution, owner: Int, table: object.SymbolColumns, index: Int) -> Int {
   if resolution.objects[owner].name == LINKER { return 0 }
-  let visibility = object.symbol_visibility(table, index)
-  if object.symbol_in_section(table, index) != null { return visibility }
-  match object.symbol_place(table, index) {
-    object.InObject(_, _) => visibility
-    else => 0
-  }
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION { return object.symbol_visibility(table, index) }
+  if tag == object.PLACE_IN_OBJECT { return object.symbol_visibility(table, index) }
+  0
 }
 
 # Collects the local and global symbol entries of every object under the rules. Section and discarded-symbol locals are
@@ -262,12 +279,23 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
     let table = unit.symbols
     let names = table.names
     for index in range(object.symbol_count(table)) {
+      let tag = object.symbol_place_tag(table, index)
       let kind = object.symbol_kind(table, index)
+      let undefined = tag == object.PLACE_UNDEFINED
       let name = names[index]
       if index < unit.first_global {
         if rules.discard_all or filter { continue }
-        if kind == abi.STT_SECTION or object.symbol_undefined(table, index) { continue }
-        if temporary(name) and (rules.discard_locals or mergeable(resolution, unit, table, index)) { continue }
+        if kind == abi.STT_SECTION or undefined { continue }
+        var removable = false
+        if temporary(name) {
+          if rules.discard_locals {
+            removable = true
+          } else {
+            let merged = mergeable(resolution, unit, table, index)
+            if merged { removable = true }
+          }
+        }
+        if removable { continue }
         let at = row_placement(resolution, layout, shndx, owner, address_row, position_row, shndx_row, plan.Site(object: owner, symbol: index), in_file, template)?
         if at != null {
           if track { local_position[owner][index] = locals.len() }
@@ -275,7 +303,7 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
         }
         continue
       }
-      if object.symbol_undefined(table, index) {
+      if undefined {
         let key = symnames.symbol_key_at(table, index)
         if let live = rules.marked {
           if key not in live { continue }
@@ -285,7 +313,8 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
           undefined_seen[key] = true
           if track { undefined_position[key] = globals.len() }
           let shown = rules.import_names.get(key) ?? symnames.base(name)
-          globals += [undefined_entry(table, index, shown, object.symbol_bind(table, index))]
+          let bind_code = object.symbol_bind(table, index)
+          globals += [undefined_entry(table, index, shown, bind_code)]
         }
         continue
       }
@@ -297,12 +326,17 @@ pure collect_entries(resolution: plan.Resolution, layout: plan.Layout, in_file: 
       if at == null { continue }
       if unit.name == "<linker>" and kind == abi.STT_FUNC {
         var in_plt = false
-        let local_section = object.symbol_in_section(table, index)
-        if local_section != null and (local_section ?? 0) < unit.sections.len() and unit.sections[local_section ?? 0].name == ".plt" { in_plt = true }
+        if tag == object.PLACE_IN_SECTION {
+          let local_section = table.sections[index]
+          if local_section < unit.sections.len() {
+            if unit.sections[local_section].name == ".plt" { in_plt = true }
+          }
+        }
         if in_plt {
           if track { global_position[owner][index] = globals.len() }
           let shown = rules.import_names.get(symnames.symbol_key_at(table, index)) ?? name
-          globals += [undefined_entry(table, index, shown, object.symbol_bind(table, index))]
+          let bind_code = object.symbol_bind(table, index)
+          globals += [undefined_entry(table, index, shown, bind_code)]
           continue
         }
       }
@@ -370,10 +404,10 @@ export pure build_emitted(resolution: plan.Resolution, layout: plan.Layout, in_f
   for owner, unit in resolution.objects {
     let table = unit.symbols
     for symbol_index in range(unit.first_global, object.symbol_count(table)) {
-      if object.symbol_undefined(table, symbol_index) {
-        let name = symnames.symbol_key_at(table, symbol_index)
-        if let Ok(position) = gathered.undefined_position.get(name) { undefined_map[name] = first_global + position }
-      }
+      let tag = object.symbol_place_tag(table, symbol_index)
+      if tag != object.PLACE_UNDEFINED { continue }
+      let name = symnames.symbol_key_at(table, symbol_index)
+      if let Ok(position) = gathered.undefined_position.get(name) { undefined_map[name] = first_global + position }
     }
   }
   Ok(Emitted(tables: tables, index: index, undefined: undefined_map))

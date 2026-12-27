@@ -52,9 +52,12 @@ pure destination(resolution: plan.Resolution, object_index: Int, symbol_index: I
   let unit = resolution.objects[object_index]
   let table = unit.symbols
   if symbol_index < 0 or symbol_index >= object.symbol_count(table) { return null }
-  if object.symbol_kind(table, symbol_index) == abi.STT_SECTION {
-    let section = object.symbol_in_section(table, symbol_index)
-    if section != null { return Dest(owner: object_index, section: section ?? 0, offset: addend) }
+  let kind = object.symbol_kind(table, symbol_index)
+  if kind == abi.STT_SECTION {
+    let tag = object.symbol_place_tag(table, symbol_index)
+    if tag == object.PLACE_IN_SECTION {
+      return Dest(owner: object_index, section: table.sections[symbol_index], offset: addend)
+    }
     return null
   }
   var owner = object_index
@@ -71,12 +74,15 @@ pure destination(resolution: plan.Resolution, object_index: Int, symbol_index: I
     }
   }
   let value = target_table.values[target_index]
-  let section = object.symbol_in_section(target_table, target_index)
-  if section != null { return Dest(owner: owner, section: section ?? 0, offset: value) }
-  match object.symbol_place(target_table, target_index) {
-    object.InObject(other, section_index) => Dest(owner: other, section: section_index, offset: value)
-    else => null
+  let tag = object.symbol_place_tag(target_table, target_index)
+  if tag == object.PLACE_IN_SECTION { return Dest(owner: owner, section: target_table.sections[target_index], offset: value) }
+  if tag == object.PLACE_IN_OBJECT {
+    let other = target_table.sections[target_index]
+    let subsections = target_table.subsections
+    let section_index = if subsections != null { subsections[target_index] } else { -1 }
+    return Dest(owner: other, section: section_index, offset: value)
   }
+  null
 }
 
 # Whether an input section's contents at offset hold a landing pad.

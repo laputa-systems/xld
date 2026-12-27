@@ -7,20 +7,23 @@ use src.contracts.plan
 
 pure larger(left: Int, right: Int) -> Int { if left > right { left } else { right } }
 
-pure thread_local(table: object.SymbolColumns, index: Int) -> Bool {
-  object.symbol_kind(table, index) == abi.STT_TLS
-}
-
 pure largest(objects: List[object.Object], sites: Map[plan.Site], wanted_tls: Bool) -> Map[object.Symbol] {
   var commons: Map[object.Symbol] = {}
   for unit in objects {
     let table = unit.symbols
+    let names = table.names
+    let values = table.values
+    let sizes = table.sizes
     for index in range(unit.first_global, object.symbol_count(table)) {
-      let name = table.names[index]
-      if !object.symbol_common(table, index) or name in sites { continue }
-      if thread_local(table, index) != wanted_tls { continue }
+      let tag = object.symbol_place_tag(table, index)
+      if tag != object.PLACE_COMMON { continue }
+      let name = names[index]
+      if name in sites { continue }
+      let kind = object.symbol_kind(table, index)
+      let thread_local = kind == abi.STT_TLS
+      if thread_local != wanted_tls { continue }
       match commons.get(name) {
-        Ok(known) => { commons[name] = {...known, size: larger(table.sizes[index], known.size), value: larger(table.values[index], known.value)} }
+        Ok(known) => { commons[name] = {...known, size: larger(sizes[index], known.size), value: larger(values[index], known.value)} }
         Err(_) => { commons[name] = object.symbol_at(table, index) }
       }
     }

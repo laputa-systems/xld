@@ -82,11 +82,26 @@ pure slot_symbol(unit: object.Object, object_index: Int, symbol_index: Int) -> o
   if symbol_index >= unit.first_global {
     return object.Symbol(name: table.names[symbol_index], value: 0, size: 0, bind: abi.STB_WEAK, kind: 0, visibility: 0, place: object.Undefined)
   }
-  let symbol = object.symbol_at(table, symbol_index)
-  match symbol.place {
-    object.InSection(section) => {...symbol, visibility: 0, place: object.InObject(object_index, section)}
-    else => {...symbol, visibility: 0}
+  let tag = object.symbol_place_tag(table, symbol_index)
+  var place = object.Undefined
+  if tag == object.PLACE_IN_SECTION {
+    place = object.InObject(object_index, table.sections[symbol_index])
+  } else {
+    place = object.symbol_place(table, symbol_index)
   }
+  let discarded = object.symbol_discarded_from(table, symbol_index)
+  object.Symbol(
+    name: table.names[symbol_index],
+    value: table.values[symbol_index],
+    size: table.sizes[symbol_index],
+    bind: object.symbol_bind(table, symbol_index),
+    kind: object.symbol_kind(table, symbol_index),
+    visibility: 0,
+    place: place,
+    suffix: object.symbol_suffix(table, symbol_index),
+    variant_pcs: object.symbol_variant_pcs(table, symbol_index),
+    discarded_from: discarded,
+  )
 }
 
 # The symbols that have a slot in order of first reference, and whether the table's address is needed.
@@ -127,7 +142,10 @@ pure collect(objects: List[object.Object], machine: request.Machine, dynamic: Bo
         }
         if !(meaning is relocation.Slot or meaning is relocation.SlotOffset or meaning is relocation.TpSlot) { continue }
         # A load that is rewritten to an immediate move never reads the slot. A dynamic output keeps its dynamic form.
-        if !dynamic and tls.rewrites(machine, unit.sections[section_index].data, kind_code, entry_offsets[entry_index]) { continue }
+        if !dynamic {
+          let rewritten = tls.rewrites(machine, unit.sections[section_index].data, kind_code, entry_offsets[entry_index])
+          if rewritten { continue }
+        }
         let name = if meaning is relocation.TpSlot { tp_key(unit, object_index, symbol_index) } else { key(unit, object_index, symbol_index) }
         if name in table.slots { continue }
         table.slots[name] = table.symbols.len()
@@ -149,7 +167,9 @@ pure refers_to_table(objects: List[object.Object], sites: Map[plan.Site]) -> Boo
   for unit in objects {
     let table = unit.symbols
     for index in range(unit.first_global, object.symbol_count(table)) {
-      if table.names[index] == TABLE_SYMBOL and object.symbol_undefined(table, index) { return true }
+      if table.names[index] != TABLE_SYMBOL { continue }
+      let tag = object.symbol_place_tag(table, index)
+      if tag == object.PLACE_UNDEFINED { return true }
     }
   }
   false

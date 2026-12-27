@@ -225,57 +225,61 @@ pure local_symbols(objects: List[object.Object], placed: Placed, lead: Int) -> R
       let name = table.names[number]
       let kind = object.symbol_kind(table, number)
       let visibility = object.symbol_visibility(table, number)
+      let tag = object.symbol_place_tag(table, number)
       let value = table.values[number]
       let size = table.sizes[number]
-      let place = object.symbol_place(table, number)
       if kind == abi.STT_SECTION {
-        match place {
-          object.InSection(section) => {
-            let spot = spots[spot_starts[owner] + section]
-            if spot.out >= 0 {
-              index[row_start + number] = lead + spot.out + 1
-              shift[row_start + number] = spot.offset
-            }
+        if tag == object.PLACE_IN_SECTION {
+          let section = table.sections[number]
+          let spot = spots[spot_starts[owner] + section]
+          if spot.out >= 0 {
+            index[row_start + number] = lead + spot.out + 1
+            shift[row_start + number] = spot.offset
           }
-          object.InObject(other, section) => {
-            let spot = spots[spot_starts[other] + section]
-            if spot.out >= 0 {
-              index[row_start + number] = lead + spot.out + 1
-              shift[row_start + number] = spot.offset
-            }
+        } else if tag == object.PLACE_IN_OBJECT {
+          let other = table.sections[number]
+          let subsections = table.subsections
+          let section = if subsections != null { subsections[number] } else { -1 }
+          let spot = spots[spot_starts[other] + section]
+          if spot.out >= 0 {
+            index[row_start + number] = lead + spot.out + 1
+            shift[row_start + number] = spot.offset
           }
-          object.Absolute => {
-            let info = abi.STB_LOCAL * 16 + abi.STT_SECTION
-            index[row_start + number] = base + entries.len()
-            entries += [Entry(name: name, info: info, other: visibility, shndx: abi.SHN_ABS, value: value, size: size, section: false)]
-          }
-          else => {}
+        } else if tag == object.PLACE_ABSOLUTE {
+          let info = abi.STB_LOCAL * 16 + abi.STT_SECTION
+          index[row_start + number] = base + entries.len()
+          entries += [Entry(name: name, info: info, other: visibility, shndx: abi.SHN_ABS, value: value, size: size, section: false)]
         }
         continue
       }
       let info = abi.STB_LOCAL * 16 + kind
       var entry: Entry? = null
-      match place {
-        object.InSection(section) => {
-          if unit.sections[section].kind == abi.SHT_GROUP {
-            entry = Entry(name: name, info: info, other: visibility, shndx: abi.SHN_ABS, value: value, size: size, section: false)
-          } else {
-            let spot = spots[spot_starts[owner] + section]
-            if spot.out >= 0 {
-              entry = Entry(name: name, info: info, other: visibility, shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true)
-            }
-          }
-        }
-        object.InObject(other, section) => {
-          let spot = spots[spot_starts[other] + section]
+      if tag == object.PLACE_IN_SECTION {
+        let section = table.sections[number]
+        if unit.sections[section].kind == abi.SHT_GROUP {
+          entry = Entry(name: name, info: info, other: visibility, shndx: abi.SHN_ABS, value: value, size: size, section: false)
+        } else {
+          let spot = spots[spot_starts[owner] + section]
           if spot.out >= 0 {
             entry = Entry(name: name, info: info, other: visibility, shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true)
           }
         }
-        object.Absolute => { entry = Entry(name: name, info: info, other: visibility, shndx: abi.SHN_ABS, value: value, size: size, section: false) }
-        object.Undefined => { entry = Entry(name: name, info: info, other: visibility, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false) }
-        object.Common => { return Err(failure.malformed(unit.name, f"local common symbol {name}")) }
-        else => { return Err(failure.unsupported(f"{unit.name}: symbol {name} placed by a pass")) }
+      } else if tag == object.PLACE_IN_OBJECT {
+        let other = table.sections[number]
+        let subsections = table.subsections
+        let section = if subsections != null { subsections[number] } else { -1 }
+        let spot = spots[spot_starts[other] + section]
+        if spot.out >= 0 {
+          entry = Entry(name: name, info: info, other: visibility, shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true)
+        }
+      } else if tag == object.PLACE_ABSOLUTE {
+        entry = Entry(name: name, info: info, other: visibility, shndx: abi.SHN_ABS, value: value, size: size, section: false)
+      } else if tag == object.PLACE_UNDEFINED {
+        entry = Entry(name: name, info: info, other: visibility, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false)
+      } else if tag == object.PLACE_COMMON {
+        return Err(failure.malformed(unit.name, f"local common symbol {name}"))
+      } else {
+        return Err(failure.unsupported(f"{unit.name}: symbol {name} placed by a pass"))
       }
       if let found = entry {
         index[row_start + number] = base + entries.len()
@@ -304,7 +308,8 @@ pure check_tls(objects: List[object.Object]) -> Result[Unit, failure.LinkError] 
   for unit in objects {
     let table = unit.symbols
     for number in range(unit.first_global, object.symbol_count(table)) {
-      if !object.symbol_undefined(table, number) { defined[symnames.symbol_key_at(table, number)] = true }
+      let tag = object.symbol_place_tag(table, number)
+      if tag != object.PLACE_UNDEFINED { defined[symnames.symbol_key_at(table, number)] = true }
     }
   }
   var seen: Map[Bool] = {}
@@ -312,7 +317,8 @@ pure check_tls(objects: List[object.Object]) -> Result[Unit, failure.LinkError] 
   for unit in objects {
     let table = unit.symbols
     for number in range(unit.first_global, object.symbol_count(table)) {
-      if !object.symbol_undefined(table, number) { continue }
+      let tag = object.symbol_place_tag(table, number)
+      if tag != object.PLACE_UNDEFINED { continue }
       let key = symnames.symbol_key_at(table, number)
       if key in defined { continue }
       let kind = object.symbol_kind(table, number)
@@ -374,25 +380,30 @@ pure global_symbols(objects: List[object.Object], placed: Placed, first: Int, le
       let bind_code = object.symbol_bind(table, number)
       let kind = object.symbol_kind(table, number)
       let visibility = object.symbol_visibility(table, number)
+      let tag = object.symbol_place_tag(table, number)
       let empty = Global(name: key, display: symnames.raw_at(table, number), bind: bind_code, kind: kind, visibility: visibility, state: UNDEFINED, shndx: abi.SHN_UNDEF, value: 0, size: 0, section: false, all_weak: bind_code == abi.STB_WEAK, owner: unit.name)
       var wanted: Global = empty
-      match object.symbol_place(table, number) {
-        object.Undefined => {}
-        object.Common => { wanted = {...empty, state: COMMON, shndx: abi.SHN_COMMON, value: value, size: size} }
-        object.Absolute => { wanted = {...empty, state: definition_state(bind_code), shndx: abi.SHN_ABS, value: value, size: size} }
-        object.InSection(section) => {
-          let spot = spots[base + section]
-          if spot.out >= 0 {
-            wanted = {...empty, state: definition_state(bind_code), shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true}
-          }
+      if tag == object.PLACE_UNDEFINED {
+      } else if tag == object.PLACE_COMMON {
+        wanted = {...empty, state: COMMON, shndx: abi.SHN_COMMON, value: value, size: size}
+      } else if tag == object.PLACE_ABSOLUTE {
+        wanted = {...empty, state: definition_state(bind_code), shndx: abi.SHN_ABS, value: value, size: size}
+      } else if tag == object.PLACE_IN_SECTION {
+        let section = table.sections[number]
+        let spot = spots[base + section]
+        if spot.out >= 0 {
+          wanted = {...empty, state: definition_state(bind_code), shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true}
         }
-        object.InObject(other, section) => {
-          let spot = spots[starts[other] + section]
-          if spot.out >= 0 {
-            wanted = {...empty, state: definition_state(bind_code), shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true}
-          }
+      } else if tag == object.PLACE_IN_OBJECT {
+        let other = table.sections[number]
+        let subsections = table.subsections
+        let section = if subsections != null { subsections[number] } else { -1 }
+        let spot = spots[starts[other] + section]
+        if spot.out >= 0 {
+          wanted = {...empty, state: definition_state(bind_code), shndx: lead + spot.out + 1, value: shifted(unit, name, value, spot.offset)?, size: size, section: true}
         }
-        else => { return Err(failure.unsupported(f"{unit.name}: symbol {name} placed by a pass")) }
+      } else {
+        return Err(failure.unsupported(f"{unit.name}: symbol {name} placed by a pass"))
       }
       let at = index.get(key) ?? -1
       if at < 0 {

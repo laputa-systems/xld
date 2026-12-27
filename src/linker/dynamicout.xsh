@@ -286,19 +286,26 @@ type RelativeSpec = {place_owner: Int, place_section: Int, place_offset: Int, ta
 type NamedSpec = {place_owner: Int, place_section: Int, place_offset: Int, kind: Int, name: Str, addend: Int}
 
 pure local_target(table: object.SymbolColumns, index: Int) -> object.Symbol? {
-  if object.symbol_absolute(table, index) or object.symbol_undefined(table, index) or object.symbol_common(table, index) { return null }
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_ABSOLUTE { return null }
+  if tag == object.PLACE_UNDEFINED { return null }
+  if tag == object.PLACE_COMMON { return null }
   object.Symbol(name: "", value: table.values[index], size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.symbol_place(table, index))
 }
 
 pure input_local_target(unit_index: Int, table: object.SymbolColumns, index: Int) -> object.Symbol? {
   let value = table.values[index]
-  if let section = object.symbol_in_section(table, index) {
-    return object.Symbol(name: "", value: value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(unit_index, section))
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION {
+    return object.Symbol(name: "", value: value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(unit_index, table.sections[index]))
   }
-  match object.symbol_place(table, index) {
-    object.InObject(_, _) => object.Symbol(name: "", value: value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.symbol_place(table, index))
-    else => null
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[index]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[index] } else { -1 }
+    return object.Symbol(name: "", value: value, size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: object.InObject(owner, section))
   }
+  null
 }
 
 pure global_reference(name: Str) -> object.Symbol {
@@ -832,8 +839,11 @@ pure scan_got(scan: Scan, base: object.Object, got_index: Int, machine: request.
     let addend = entry_addends[entry_index]
     if symbol_index < base.first_global {
       let local = local_target(symbol_table, symbol_index)
-      if local != null and relative_output(kind) {
-        result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, target: local ?? object.symbol_at(symbol_table, symbol_index), addend: addend)]
+      let relative = relative_output(kind)
+      if relative {
+        if let target_symbol = local {
+          result.relative += [RelativeSpec(place_owner: objects_len, place_section: got_index, place_offset: offset, target: target_symbol, addend: addend)]
+        }
       }
       continue
     }
@@ -980,10 +990,13 @@ pure scan_objects(scan: Scan, objects: List[object.Object], libraries: List[inpu
         var name = symbol_table.names[symbol_index]
         if symbol_index < unit.first_global {
           let local = input_local_target(object_index, symbol_table, symbol_index)
-          if local != null and relative_output(kind) {
-            result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: offset, target: local ?? object.symbol_at(symbol_table, symbol_index), addend: addend)]
-            textrel = !writable
-            if name == "" { name = section.name }
+          let relative = relative_output(kind)
+          if relative {
+            if let target_symbol = local {
+              result.relative += [RelativeSpec(place_owner: object_index, place_section: section_index, place_offset: offset, target: target_symbol, addend: addend)]
+              textrel = !writable
+              if name == "" { name = section.name }
+            }
           }
         } else {
           match decide(name, kind, sites, objects, import_set, wanted, applied, extra) {
@@ -1338,27 +1351,32 @@ pure section_place(layout: plan.Layout, owner: Int, section: Int, offset: Int) -
 
 pure target_address_at(table: object.SymbolColumns, index: Int, owner: Int, layout: plan.Layout, objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], objects_len: Int) -> Result[Int, failure.LinkError] {
   let value = table.values[index]
-  match object.symbol_place(table, index) {
-    object.InSection(section) => {
-      let base = section_place(layout, owner, section, 0)?
-      Ok(base + value)
-    }
-    object.InObject(_, _) => arrange.place_address(layout, object.symbol_place(table, index), value)
-    object.Absolute => Ok(value)
-    object.Undefined => {
-      let name = table.names[index]
-      if name != "" {
-        if let Ok(site) = sites.get(name) {
-          return target_address_at(objects[site.object].symbols, site.symbol, site.object, layout, objects, sites, extra, objects_len)
-        }
-        if let Ok(known) = extra.get(name) {
-          return target_address(known, objects_len, layout, objects, sites, extra, objects_len)
-        }
-      }
-      Ok(0)
-    }
-    else => arrange.place_address(layout, object.symbol_place(table, index), value)
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION {
+    let section = table.sections[index]
+    let base = section_place(layout, owner, section, 0)?
+    return Ok(base + value)
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let sec_owner = table.sections[index]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[index] } else { -1 }
+    return arrange.place_address(layout, object.InObject(sec_owner, section), value)
+  }
+  if tag == object.PLACE_ABSOLUTE { return Ok(value) }
+  if tag == object.PLACE_UNDEFINED {
+    let name = table.names[index]
+    if name != "" {
+      if let Ok(site) = sites.get(name) {
+        return target_address_at(objects[site.object].symbols, site.symbol, site.object, layout, objects, sites, extra, objects_len)
+      }
+      if let Ok(known) = extra.get(name) {
+        return target_address(known, objects_len, layout, objects, sites, extra, objects_len)
+      }
+    }
+    return Ok(0)
+  }
+  arrange.place_address(layout, object.symbol_place(table, index), value)
 }
 
 pure target_address(symbol: object.Symbol, owner: Int, layout: plan.Layout, objects: List[object.Object], sites: Map[plan.Site], extra: Map[object.Symbol], objects_len: Int) -> Result[Int, failure.LinkError] {

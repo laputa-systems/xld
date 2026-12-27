@@ -146,19 +146,26 @@ pure symbol_key(unit_index: Int, unit: object.Object, index: Int) -> Str {
 # Whether the function an FDE describes is still in the link.
 pure is_live(unit: object.Object, index: Int) -> Bool {
   if index == 0 { return false }
-  let section = object.symbol_in_section(unit.symbols, index)
-  if section != null { return unit.sections[section ?? 0].kind != abi.SHT_NULL }
-  true
+  let table = unit.symbols
+  let tag = object.symbol_place_tag(table, index)
+  if tag != object.PLACE_IN_SECTION { return true }
+  unit.sections[table.sections[index]].kind != abi.SHT_NULL
 }
 
 # The part's symbol for an input symbol: a symbol of the input's section, or a reference to a global by name.
 pure reference(unit_index: Int, unit: object.Object, index: Int) -> object.Symbol {
   let table = unit.symbols
   if index >= unit.first_global {
-    return object.Symbol(name: table.names[index], value: 0, size: 0, bind: object.symbol_bind(table, index), kind: 0, visibility: 0, place: object.Undefined)
+    let bind = object.symbol_bind(table, index)
+    return object.Symbol(name: table.names[index], value: 0, size: 0, bind: bind, kind: 0, visibility: 0, place: object.Undefined)
   }
-  let section = object.symbol_in_section(table, index)
-  let place = if section != null { object.InObject(unit_index, section ?? 0) } else { object.symbol_place(table, index) }
+  let tag = object.symbol_place_tag(table, index)
+  var place = object.Undefined
+  if tag == object.PLACE_IN_SECTION {
+    place = object.InObject(unit_index, table.sections[index])
+  } else {
+    place = object.symbol_place(table, index)
+  }
   object.Symbol(name: "", value: table.values[index], size: 0, bind: abi.STB_LOCAL, kind: abi.STT_SECTION, visibility: 0, place: place)
 }
 
@@ -249,12 +256,12 @@ pure scan(objects: List[object.Object], machine: request.Machine) -> Result[Foun
       let symbol_table = rewritten[unit_index].symbols
       var symbol_edits: List[object.SymbolEdit] = []
       for symbol_index in range(object.symbol_count(symbol_table)) {
-        let target = object.symbol_in_section(symbol_table, symbol_index)
-        if target != null and (target ?? 0) == section_index {
-          let symbol = object.symbol_at(symbol_table, symbol_index)
-          let mapped = frame_symbol(symbol)
-          if mapped != null { symbol_edits += [object.SymbolEdit(index: symbol_index, entry: mapped ?? symbol)] }
-        }
+        let tag = object.symbol_place_tag(symbol_table, symbol_index)
+        if tag != object.PLACE_IN_SECTION { continue }
+        if symbol_table.sections[symbol_index] != section_index { continue }
+        let symbol = object.symbol_at(symbol_table, symbol_index)
+        let mapped = frame_symbol(symbol)
+        if mapped != null { symbol_edits += [object.SymbolEdit(index: symbol_index, entry: mapped ?? symbol)] }
       }
       let symbols = object.update_symbols(symbol_table, symbol_edits)
       var updated_relocations = rewritten[unit_index].relocations

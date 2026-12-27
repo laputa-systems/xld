@@ -38,24 +38,26 @@ pure section_display(unit: object.Object, section: object.Section) -> Str {
 # The section a definition is in, or its file when the definition has no input section in an ordinary object.
 pure target_display(resolution: plan.Resolution, site: plan.Site) -> Str {
   let unit = resolution.objects[site.object]
-  let place = object.symbol_place(unit.symbols, site.symbol)
-  match place {
-    object.InSection(index) => {
-      if unit.name == LINKER { return display(unit) }
-      if index < unit.sections.len() { return section_display(unit, unit.sections[index]) }
-      display(unit)
-    }
-    object.InObject(owner, index) => {
-      if owner < 0 or owner >= resolution.objects.len() { return display(unit) }
-      if resolution.objects[owner].name == LINKER { return display(unit) }
-      if index < resolution.objects[owner].sections.len() {
-        let moved = resolution.objects[owner]
-        return section_display(moved, moved.sections[index])
-      }
-      display(unit)
-    }
-    else => display(unit)
+  let table = unit.symbols
+  let tag = object.symbol_place_tag(table, site.symbol)
+  if tag == object.PLACE_IN_SECTION {
+    if unit.name == LINKER { return display(unit) }
+    let index = table.sections[site.symbol]
+    if index < unit.sections.len() { return section_display(unit, unit.sections[index]) }
+    return display(unit)
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[site.symbol]
+    let subsections = table.subsections
+    let index = if subsections != null { subsections[site.symbol] } else { -1 }
+    if owner < 0 or owner >= resolution.objects.len() { return display(unit) }
+    if resolution.objects[owner].name == LINKER { return display(unit) }
+    if index < resolution.objects[owner].sections.len() {
+      let moved = resolution.objects[owner]
+      return section_display(moved, moved.sections[index])
+    }
+  }
+  display(unit)
 }
 
 # The library that supplies a name, when one does.

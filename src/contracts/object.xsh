@@ -28,27 +28,45 @@ export type Relocation = {offset: Int, kind: Int, symbol: Int, addend: Int, sour
 ## One section group. signature is the name of the symbol its section names. members index the object's sections.
 export type Group = {signature: Str, comdat: Bool, members: List[Int]}
 
-const PLACE_UNDEFINED = 0
-const PLACE_ABSOLUTE = 1
-const PLACE_COMMON = 2
-const PLACE_IN_SECTION = 3
-const PLACE_IN_OBJECT = 4
-const PLACE_CHUNK_START = 5
-const PLACE_CHUNK_END = 6
-const PLACE_CHUNK_SIZE = 7
-const PLACE_IMAGE_START = 8
-const PLACE_IMAGE_END = 9
-const PLACE_TEXT_END = 10
-const PLACE_DATA_END = 11
-const PLACE_BSS_START = 12
-const PLACE_ORDER_SYMBOL = 13
-const PLACE_PHYS_CHUNK_START = 14
-const PLACE_PHYS_CHUNK_END = 15
-const PLACE_TLS_BLOCK_START = 16
+## The place tag of an undefined symbol.
+export const PLACE_UNDEFINED = 0
+## The place tag of an absolute symbol.
+export const PLACE_ABSOLUTE = 1
+## The place tag of a common symbol.
+export const PLACE_COMMON = 2
+## The place tag of a symbol in a section of its own object.
+export const PLACE_IN_SECTION = 3
+## The place tag of a symbol in a section of another object.
+export const PLACE_IN_OBJECT = 4
+## The place tag of a symbol at the start of a named output chunk.
+export const PLACE_CHUNK_START = 5
+## The place tag of a symbol at the end of a named output chunk.
+export const PLACE_CHUNK_END = 6
+## The place tag of a symbol whose value is a named output chunk's size.
+export const PLACE_CHUNK_SIZE = 7
+## The place tag of a symbol at the image start.
+export const PLACE_IMAGE_START = 8
+## The place tag of a symbol at the image end.
+export const PLACE_IMAGE_END = 9
+## The place tag of a symbol at the executable edge.
+export const PLACE_TEXT_END = 10
+## The place tag of a symbol at the data edge.
+export const PLACE_DATA_END = 11
+## The place tag of a symbol at the start of the zero-filled data.
+export const PLACE_BSS_START = 12
+## The place tag of a symbol whose value is an order symbol.
+export const PLACE_ORDER_SYMBOL = 13
+## The place tag of a symbol at a chunk's physical start.
+export const PLACE_PHYS_CHUNK_START = 14
+## The place tag of a symbol at a chunk's physical end.
+export const PLACE_PHYS_CHUNK_END = 15
+## The place tag of a symbol at the thread-local block start.
+export const PLACE_TLS_BLOCK_START = 16
 
-## Symbols in columnar form. `flags` packs bind, kind, visibility, variant_pcs and the place tag;
-## `sections` holds the place's first numeric payload (-1 when unused); `subsections`, `labels`,
-## `suffixes` and `discarded` are null when every symbol leaves them at their default.
+## Symbols in columnar form. `flags` packs the binding in its low 4 bits, the kind in the next 4, the visibility in
+## the next 2, `variant_pcs` in bit 10 and the place tag from bit 11: `bind + kind * 16 + visibility * 256 +
+## (if variant_pcs { 1024 } else { 0 }) + tag * 2048`. `sections` holds the place's first numeric payload (-1 when
+## unused); `subsections`, `labels`, `suffixes` and `discarded` are null when every symbol leaves them at their default.
 export type SymbolColumns = {
   names: List[Str],
   values: List[Int],
@@ -130,27 +148,30 @@ pure place_of(tag: Int, section: Int, subsection: Int, label: Str) -> Place {
   Undefined
 }
 
-pure place_tag(table: SymbolColumns, index: Int) -> Int { table.flags[index] / 2048 }
+## The place tag of the symbol at index.
+export pure symbol_place_tag(table: SymbolColumns, index: Int) -> Int { table.flags[index] / 2048 }
 
 ## Whether the symbol is undefined.
-export pure symbol_undefined(table: SymbolColumns, index: Int) -> Bool { place_tag(table, index) == PLACE_UNDEFINED }
+export pure symbol_undefined(table: SymbolColumns, index: Int) -> Bool { table.flags[index] / 2048 == PLACE_UNDEFINED }
 
 ## Whether the symbol is a common symbol.
-export pure symbol_common(table: SymbolColumns, index: Int) -> Bool { place_tag(table, index) == PLACE_COMMON }
+export pure symbol_common(table: SymbolColumns, index: Int) -> Bool { table.flags[index] / 2048 == PLACE_COMMON }
 
 ## Whether the symbol has an absolute value.
-export pure symbol_absolute(table: SymbolColumns, index: Int) -> Bool { place_tag(table, index) == PLACE_ABSOLUTE }
+export pure symbol_absolute(table: SymbolColumns, index: Int) -> Bool { table.flags[index] / 2048 == PLACE_ABSOLUTE }
 
 ## The section index of a symbol placed in a section of its own object, or null.
 export pure symbol_in_section(table: SymbolColumns, index: Int) -> Int? {
-  if place_tag(table, index) != PLACE_IN_SECTION { return null }
+  let flags = table.flags[index]
+  if flags / 2048 != PLACE_IN_SECTION { return null }
   table.sections[index]
 }
 
 ## Whether two symbols have the same place, comparing the place columns without materializing them.
 export pure symbol_same_place(left: SymbolColumns, left_index: Int, right: SymbolColumns, right_index: Int) -> Bool {
-  let left_tag = place_tag(left, left_index)
-  if left_tag != place_tag(right, right_index) { return false }
+  let left_tag = left.flags[left_index] / 2048
+  let right_tag = right.flags[right_index] / 2048
+  if left_tag != right_tag { return false }
   if left.sections[left_index] != right.sections[right_index] { return false }
   if left_tag == PLACE_IN_OBJECT {
     let left_subsections = left.subsections
@@ -195,7 +216,7 @@ export pure symbol_variant_pcs(table: SymbolColumns, index: Int) -> Bool { (tabl
 
 ## The symbol's place, materialized from the place columns.
 export pure symbol_place(table: SymbolColumns, index: Int) -> Place {
-  let tag = table.flags[index] / 2048
+  let tag = symbol_place_tag(table, index)
   let subsection_column = table.subsections
   let subsection = if tag == PLACE_IN_OBJECT and subsection_column != null { subsection_column[index] } else { -1 }
   let label_column = table.labels
@@ -235,63 +256,51 @@ export pure symbol_at(table: SymbolColumns, index: Int) -> Symbol {
   )
 }
 
-pure needs_subsection(entry: Symbol) -> Bool {
-  entry.place is InObject(_, _)
-}
-
-pure needs_label(entry: Symbol) -> Bool {
-  let parts = place_parts(entry.place)
-  parts.label != ""
-}
-
-pure needs_suffix(entry: Symbol) -> Bool {
-  entry.suffix != ""
-}
-
-pure needs_discarded(entry: Symbol) -> Bool {
-  entry.discarded_from != null
-}
-
 ## Builds columnar symbol storage from contract records; sparse columns are built only when populated.
 export pure columns_of_symbols(entries: List[Symbol]) -> SymbolColumns {
-  let names = [entry.name for entry in entries]
-  let values = [entry.value for entry in entries]
-  let sizes = [entry.size for entry in entries]
-  let flags = [
-    packed(entry.bind, entry.kind, entry.visibility, entry.variant_pcs, place_parts(entry.place).tag)
-    for entry in entries
-  ]
-  let sections = [place_parts(entry.place).section for entry in entries]
-  let subsections = if [entry for entry in entries if needs_subsection(entry)].len() > 0 {
-    [place_parts(entry.place).subsection for entry in entries]
-  } else {
-    null
+  var names: List[Str] = []
+  var values: List[Int] = []
+  var sizes: List[Int] = []
+  var flags: List[Int] = []
+  var sections: List[Int] = []
+  var subsections: List[Int] = []
+  var labels: List[Str] = []
+  var any_subsection = false
+  var any_label = false
+  var any_suffix = false
+  var any_discarded = false
+  for entry in entries {
+    let parts = place_parts(entry.place)
+    names += [entry.name]
+    values += [entry.value]
+    sizes += [entry.size]
+    flags += [packed(entry.bind, entry.kind, entry.visibility, entry.variant_pcs, parts.tag)]
+    sections += [parts.section]
+    subsections += [parts.subsection]
+    labels += [parts.label]
+    if parts.tag == PLACE_IN_OBJECT { any_subsection = true }
+    if parts.label != "" { any_label = true }
+    if entry.suffix != "" { any_suffix = true }
+    if entry.discarded_from != null { any_discarded = true }
   }
-  let labels = if [entry for entry in entries if needs_label(entry)].len() > 0 {
-    [place_parts(entry.place).label for entry in entries]
-  } else {
-    null
-  }
-  let suffixes = if [entry for entry in entries if needs_suffix(entry)].len() > 0 {
-    [entry.suffix for entry in entries]
-  } else {
-    null
-  }
-  let discarded = if [entry for entry in entries if needs_discarded(entry)].len() > 0 {
-    [entry.discarded_from ?? -1 for entry in entries]
-  } else {
-    null
-  }
+  var subsection_column: List[Int]? = null
+  if any_subsection { subsection_column = subsections }
+  var label_column: List[Str]? = null
+  if any_label { label_column = labels }
+  var suffix_column: List[Str]? = null
+  if any_suffix { suffix_column = [entry.suffix for entry in entries] }
+  var discarded_column: List[Int]? = null
+  if any_discarded { discarded_column = [entry.discarded_from ?? -1 for entry in entries] }
   SymbolColumns(
     names: names,
     values: values,
     sizes: sizes,
     flags: flags,
     sections: sections,
-    subsections: subsections,
-    labels: labels,
-    suffixes: suffixes,
-    discarded: discarded,
+    subsections: subsection_column,
+    labels: label_column,
+    suffixes: suffix_column,
+    discarded: discarded_column,
   )
 }
 

@@ -68,11 +68,19 @@ pure section_of(resolution: plan.Resolution, object_index: Int, index: Int) -> R
       target_index = site.symbol
     }
   }
-  if let section = object.symbol_in_section(target_table, target_index) { return Ref(object: owner, section: section) }
-  match object.symbol_place(target_table, target_index) {
-    object.InObject(other, section) => if other < resolution.objects.len() { Ref(object: other, section: section) } else { null }
-    else => null
+  let tag = object.symbol_place_tag(target_table, target_index)
+  if tag == object.PLACE_IN_SECTION {
+    let section = target_table.sections[target_index]
+    return Ref(object: owner, section: section)
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let other = target_table.sections[target_index]
+    if other >= resolution.objects.len() { return null }
+    let subsections = target_table.subsections
+    let section = if subsections != null { subsections[target_index] } else { -1 }
+    return Ref(object: other, section: section)
+  }
+  null
 }
 
 # The sections named by __start_NAME or __stop_NAME that nothing defines.
@@ -151,13 +159,14 @@ pure frames_of(resolution: plan.Resolution, object_index: Int, section_index: In
   var later = into.later
   var root_names = into.root_names
   var later_names = into.later_names
+  let symbols_total = object.symbol_count(symbol_table)
   for index in range(count) {
     let offset = offsets[index]
     let symbol_index = symbols[index]
     let record = record_at(found, offset)
     let target = section_of(resolution, object_index, symbol_index)
     var name = ""
-    if symbol_index >= unit.first_global and symbol_index < object.symbol_count(symbol_table) {
+    if symbol_index >= unit.first_global and symbol_index < symbols_total {
       let key = symnames.symbol_key_at(symbol_table, symbol_index)
       if key not in resolution.sites { name = key }
     }
@@ -201,9 +210,16 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
   for object_index, unit in objects {
     var flags: List[Bool] = []
     for section_index, section in unit.sections {
-      flags += [!is_loaded(section)]
-      if is_loaded(section) and boundaries.is_identifier(section.name) and patchable_owner(unit, section_index) == null {
-        named[section.name] = (named.get(section.name) ?? []) + [Ref(object: object_index, section: section_index)]
+      let loaded = is_loaded(section)
+      flags += [!loaded]
+      if loaded {
+        let identifier = boundaries.is_identifier(section.name)
+        if identifier {
+          let patchable = patchable_owner(unit, section_index)
+          if patchable == null {
+            named[section.name] = (named.get(section.name) ?? []) + [Ref(object: object_index, section: section_index)]
+          }
+        }
       }
     }
     live += [flags]
@@ -212,12 +228,16 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
   var roots: List[Ref] = []
   for object_index, unit in objects {
     for section_index, section in unit.sections {
-      if !is_loaded(section) { continue }
+      let loaded = is_loaded(section)
+      if !loaded { continue }
       if section.name == EH_FRAME {
         live[object_index][section_index] = true
         frames = frames_of(resolution, object_index, section_index, frames)?
-      } else if is_root(section) {
-        roots += [Ref(object: object_index, section: section_index)]
+      } else {
+        let root = is_root(section)
+        if root {
+          roots += [Ref(object: object_index, section: section_index)]
+        }
       }
     }
   }
@@ -252,8 +272,10 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
     for object_index, unit in objects {
       let table = unit.symbols
       for index in range(unit.first_global, object.symbol_count(table)) {
-        if object.symbol_undefined(table, index) or object.symbol_common(table, index) or object.symbol_absolute(table, index) { continue }
-        if !bindable(table, index) { continue }
+        let tag = object.symbol_place_tag(table, index)
+        if tag == object.PLACE_UNDEFINED or tag == object.PLACE_COMMON or tag == object.PLACE_ABSOLUTE { continue }
+        let okay = bindable(table, index)
+        if !okay { continue }
         let target = section_of(resolution, object_index, index)
         if target != null { roots += [target] }
       }
@@ -263,8 +285,10 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
     for object_index, unit in objects {
       let table = unit.symbols
       for index in range(unit.first_global, object.symbol_count(table)) {
-        if object.symbol_undefined(table, index) or object.symbol_common(table, index) or object.symbol_absolute(table, index) { continue }
-        if !bindable(table, index) { continue }
+        let tag = object.symbol_place_tag(table, index)
+        if tag == object.PLACE_UNDEFINED or tag == object.PLACE_COMMON or tag == object.PLACE_ABSOLUTE { continue }
+        let okay = bindable(table, index)
+        if !okay { continue }
         let target = section_of(resolution, object_index, index)
         if target != null { roots += [target] }
       }
@@ -311,6 +335,7 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
 
   var removed: List[Str] = []
   var kept: List[object.Object] = []
+  let empty = object.empty_relocations()
   for object_index, unit in objects {
     var sections = unit.sections
     var relocations = unit.relocations
@@ -321,7 +346,7 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
       }
       removed += [f"{paths.label(unit.name)}:({section.name})"]
       sections[section_index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
-      relocations[section_index] = object.empty_relocations()
+      relocations[section_index] = empty
     }
     kept += [{...unit, sections: sections, relocations: relocations}]
   }

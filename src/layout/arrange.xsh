@@ -80,7 +80,8 @@ pure linker_table(unit: object.Object, section: object.Section) -> Bool {
 }
 
 pure admitted(unit: object.Object, section: object.Section, prepared: placement.Prepared) -> Result[Bool, failure.LinkError] {
-  if placement.discarded(prepared, section.name) { return Ok(false) }
+  let discarded = placement.discarded(prepared, section.name)
+  if discarded { return Ok(false) }
   if section.kind == SHT_LLVM_ADDRSIG or section.kind == abi.SHT_AARCH64_ATTRIBUTES { return Ok(false) }
   if section.kind == abi.SHT_NULL or (section.size == 0 and unit.name == "<linker>" and section.name != ".relr.dyn") or section.kind == abi.SHT_SYMTAB or section.kind == abi.SHT_SYMTAB_SHNDX or section.kind == abi.SHT_GROUP or (section.kind == abi.SHT_STRTAB and !(unit.name == "<linker>" and section.name == ".dynstr")) or (section.kind == abi.SHT_RELA and !linker_table(unit, section)) { return Ok(false) }
   if section.flags.word_and(abi.SHF_EXCLUDE) != 0 or section.name in DROPPED_NAMES { return Ok(false) }
@@ -144,7 +145,8 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
   var known: Map[Int] = {}
   for object_index, unit in objects {
     for section_index, section in unit.sections {
-      if !admitted(unit, section, prepared)? { continue }
+      let admitted_section = admitted(unit, section, prepared)?
+      if !admitted_section { continue }
       if binary and section.flags.word_and(abi.SHF_ALLOC) == 0 { continue }
       let merged_name = unit.name == "<linker>" and section.flags.word_and(abi.SHF_MERGE) != 0
       let name = output_name(section.name, section.kind, merged_name, prepared)
@@ -152,7 +154,13 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
       let merged = unit.name == "<linker>" and section.flags.word_and(abi.SHF_MERGE) != 0
       if key not in known {
         known[key] = chunks.len()
-        let entry_size = if linker_table(unit, section) or merged { section.entry_size } else { 0 }
+        var entry_size = 0
+        if merged {
+          entry_size = section.entry_size
+        } else {
+          let table_section = linker_table(unit, section)
+          if table_section { entry_size = section.entry_size }
+        }
         let link = if unit.name == "<linker>" { section.link } else { 0 }
         let info = if unit.name == "<linker>" { section.info } else { 0 }
         chunks += [plan.Chunk(name: name, kind: section.kind, flags: 0, align: 1, address: 0, offset: 0, size: 0, pieces: [], entry_size: entry_size, link: link, info: info)]
@@ -171,11 +179,17 @@ pure gather(objects: List[object.Object], pie: Bool, bind_now: Bool, prepared: p
   let aligned = placement.section_aligned(chunks, prepared)
   let ordered = debug_sort.sort_chunks(placement.ordered_members(aligned, objects, prepared), objects, sort_debug)
   if !order_regular { return Ok(ordered) }
-  let code = [chunk for chunk in ordered if rank(chunk.kind, chunk.flags) == 1] |> sort-by { |chunk| chunk.name }
+  var code: List[plan.Chunk] = []
+  for chunk in ordered {
+    let chunk_rank = rank(chunk.kind, chunk.flags)
+    if chunk_rank == 1 { code += [chunk] }
+  }
+  code = code |> sort-by { |chunk| chunk.name }
   var named: List[plan.Chunk] = []
   var code_at = 0
   for chunk in ordered {
-    if rank(chunk.kind, chunk.flags) == 1 {
+    let chunk_rank = rank(chunk.kind, chunk.flags)
+    if chunk_rank == 1 {
       named += [code[code_at]]
       code_at += 1
     } else {
@@ -214,16 +228,22 @@ export pure dynsym_over_limit(resolution: plan.Resolution, machine: request.Mach
     if site == null { continue }
     let found = site ?? plan.Site(object: 0, symbol: 0)
     let known = resolution.objects[found.object].symbols
-    let at = match object.symbol_place(known, found.symbol) {
-      object.InSection(index) => match places.get(f"{found.object} {index}") {
-        Ok(position) => position
-        Err(_) => 0 - 1
+    let tag = object.symbol_place_tag(known, found.symbol)
+    var at = 0 - 1
+    if tag == object.PLACE_IN_SECTION {
+      let index = known.sections[found.symbol]
+      match places.get(f"{found.object} {index}") {
+        Ok(position) => { at = position }
+        Err(_) => ()
       }
-      object.InObject(sec_owner, index) => match places.get(f"{sec_owner} {index}") {
-        Ok(position) => position
-        Err(_) => 0 - 1
+    } else if tag == object.PLACE_IN_OBJECT {
+      let sec_owner = known.sections[found.symbol]
+      let subsections = known.subsections
+      let index = if subsections != null { subsections[found.symbol] } else { -1 }
+      match places.get(f"{sec_owner} {index}") {
+        Ok(position) => { at = position }
+        Err(_) => ()
       }
-      else => 0 - 1
     }
     if at >= abi.SHN_LORESERVE - 1 { return Ok(chunks.len()) }
   }
@@ -615,34 +635,64 @@ export pure place_address(layout: plan.Layout, place: object.Place, value: Int) 
 pure address_of(resolution: plan.Resolution, layout: plan.Layout, site: plan.Site, in_file: Bool) -> Result[Int, failure.LinkError] {
   let unit = resolution.objects[site.object]
   let table = unit.symbols
-  let name = table.names[site.symbol]
-  let value = table.values[site.symbol]
-  match object.symbol_place(table, site.symbol) {
-    object.Absolute => Ok(value)
-    object.InSection(index) => section_address(resolution, layout, site.object, index, name, value, in_file)
-    object.InObject(owner, index) => section_address(resolution, layout, owner, index, name, value, in_file)
-    object.Undefined => Ok(0)
-    object.Common => Err(failure.unsupported(f"{unit.name}: common symbol {name} used as a definition"))
-    object.ChunkStart(chunk) => Ok(edges(layout, chunk)?.start)
-    object.ChunkEnd(chunk) => Ok(edges(layout, chunk)?.end)
-    object.ChunkSize(chunk) => {
-      let found = edges(layout, chunk)?
-      Ok(found.end - found.start)
-    }
-    object.ImageStart => if layout.ordered { Ok(layout.ehdr_address) } else { Ok(image_start(layout).address) }
-    object.ImageEnd => Ok(image_edge(layout, 0, false))
-    object.TextEnd => Ok(image_edge(layout, abi.SHF_EXECINSTR, false))
-    object.DataEnd => Ok(image_edge(layout, 0, true))
-    object.BssStart => Ok(bss_start(layout))
-    object.OrderSymbol(chunk) => placement.order_symbol(layout, chunk)
-    object.PhysChunkStart(chunk) => {
-      let found = edges(layout, chunk)?
-      Ok(placement.physical_address(layout, found.start))
-    }
-    object.PhysChunkEnd(chunk) => {
-      let found = edges(layout, chunk)?
-      Ok(placement.physical_address(layout, found.start) + (found.end - found.start))
-    }
-    object.TlsBlockStart => tls_block_start(layout)
+  let index = site.symbol
+  let name = table.names[index]
+  let value = table.values[index]
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION {
+    let section = table.sections[index]
+    return section_address(resolution, layout, site.object, section, name, value, in_file)
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[index]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[index] } else { -1 }
+    return section_address(resolution, layout, owner, section, name, value, in_file)
+  }
+  if tag == object.PLACE_ABSOLUTE { return Ok(value) }
+  if tag == object.PLACE_UNDEFINED { return Ok(0) }
+  if tag == object.PLACE_COMMON { return Err(failure.unsupported(f"{unit.name}: common symbol {name} used as a definition")) }
+  if tag == object.PLACE_CHUNK_START {
+    let labels = table.labels
+    let chunk = if labels != null { labels[index] } else { "" }
+    return Ok(edges(layout, chunk)?.start)
+  }
+  if tag == object.PLACE_CHUNK_END {
+    let labels = table.labels
+    let chunk = if labels != null { labels[index] } else { "" }
+    return Ok(edges(layout, chunk)?.end)
+  }
+  if tag == object.PLACE_CHUNK_SIZE {
+    let labels = table.labels
+    let chunk = if labels != null { labels[index] } else { "" }
+    let found = edges(layout, chunk)?
+    return Ok(found.end - found.start)
+  }
+  if tag == object.PLACE_IMAGE_START {
+    if layout.ordered { return Ok(layout.ehdr_address) }
+    return Ok(image_start(layout).address)
+  }
+  if tag == object.PLACE_IMAGE_END { return Ok(image_edge(layout, 0, false)) }
+  if tag == object.PLACE_TEXT_END { return Ok(image_edge(layout, abi.SHF_EXECINSTR, false)) }
+  if tag == object.PLACE_DATA_END { return Ok(image_edge(layout, 0, true)) }
+  if tag == object.PLACE_BSS_START { return Ok(bss_start(layout)) }
+  if tag == object.PLACE_ORDER_SYMBOL {
+    let labels = table.labels
+    let chunk = if labels != null { labels[index] } else { "" }
+    return placement.order_symbol(layout, chunk)
+  }
+  if tag == object.PLACE_PHYS_CHUNK_START {
+    let labels = table.labels
+    let chunk = if labels != null { labels[index] } else { "" }
+    let found = edges(layout, chunk)?
+    return Ok(placement.physical_address(layout, found.start))
+  }
+  if tag == object.PLACE_PHYS_CHUNK_END {
+    let labels = table.labels
+    let chunk = if labels != null { labels[index] } else { "" }
+    let found = edges(layout, chunk)?
+    return Ok(placement.physical_address(layout, found.start) + (found.end - found.start))
+  }
+  if tag == object.PLACE_TLS_BLOCK_START { return tls_block_start(layout) }
+  Ok(0)
 }

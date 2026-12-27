@@ -58,13 +58,16 @@ export pure place(chunks: List[plan.Chunk], resolution: plan.Resolution, machine
       let site = symbols.definition(resolution, piece.object, entry_symbols[entry_index])?
       if site == null { continue }
       let target_table = resolution.objects[site.object].symbols
-      let target_place = object.symbol_place(target_table, site.symbol)
+      let target_tag = object.symbol_place_tag(target_table, site.symbol)
       var owner = 0 - 1
       var section = 0 - 1
-      match target_place {
-        object.InSection(index) => { owner = site.object; section = index }
-        object.InObject(at, index) => { owner = at; section = index }
-        else => ()
+      if target_tag == object.PLACE_IN_SECTION {
+        owner = site.object
+        section = target_table.sections[site.symbol]
+      } else if target_tag == object.PLACE_IN_OBJECT {
+        owner = target_table.sections[site.symbol]
+        let subsections = target_table.subsections
+        section = if subsections != null { subsections[site.symbol] } else { -1 }
       }
       if section < 0 { continue }
       let at = index_of.get(f"{owner} {section}")

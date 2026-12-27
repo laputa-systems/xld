@@ -87,34 +87,47 @@ pure is_func_call(machine: request.Machine, kind: Int) -> Bool {
 }
 
 pure place_ref(object_index: Int, table: object.SymbolColumns, index: Int) -> Ref? {
-  if let section = object.symbol_in_section(table, index) { return Ref(object: object_index, section: section) }
-  match object.symbol_place(table, index) {
-    object.InObject(owner, section) => Ref(object: owner, section: section)
-    else => null
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION {
+    let section = table.sections[index]
+    return Ref(object: object_index, section: section)
   }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[index]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[index] } else { -1 }
+    return Ref(object: owner, section: section)
+  }
+  null
 }
 
 pure null_place_identity(table: object.SymbolColumns, index: Int) -> Str {
   let name = table.names[index]
-  match object.symbol_place(table, index) {
-    object.Undefined => f"undef {name}"
-    object.Common => f"common {name}"
-    object.Absolute => f"absolute {table.values[index]}"
-    object.ChunkStart(chunk) => f"chunkstart {chunk}"
-    object.ChunkEnd(chunk) => f"chunkend {chunk}"
-    object.ChunkSize(chunk) => f"chunksize {chunk}"
-    object.ImageStart => "imagestart"
-    object.ImageEnd => "imageend"
-    object.TextEnd => "textend"
-    object.DataEnd => "dataend"
-    object.BssStart => "bssstart"
-    object.InSection(section) => f"section {section}"
-    object.InObject(owner, section) => f"object {owner} {section}"
-    object.OrderSymbol(chunk) => f"ordersymbol {chunk}"
-    object.PhysChunkStart(chunk) => f"physchunkstart {chunk}"
-    object.PhysChunkEnd(chunk) => f"physchunkend {chunk}"
-    object.TlsBlockStart => "tlsblockstart"
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_UNDEFINED { return f"undef {name}" }
+  if tag == object.PLACE_COMMON { return f"common {name}" }
+  if tag == object.PLACE_ABSOLUTE { return f"absolute {table.values[index]}" }
+  if tag == object.PLACE_IN_SECTION { return f"section {table.sections[index]}" }
+  if tag == object.PLACE_IN_OBJECT {
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[index] } else { -1 }
+    return f"object {table.sections[index]} {section}"
   }
+  if tag == object.PLACE_IMAGE_START { return "imagestart" }
+  if tag == object.PLACE_IMAGE_END { return "imageend" }
+  if tag == object.PLACE_TEXT_END { return "textend" }
+  if tag == object.PLACE_DATA_END { return "dataend" }
+  if tag == object.PLACE_BSS_START { return "bssstart" }
+  if tag == object.PLACE_TLS_BLOCK_START { return "tlsblockstart" }
+  let labels = table.labels
+  let label = if labels != null { labels[index] } else { "" }
+  if tag == object.PLACE_CHUNK_START { return f"chunkstart {label}" }
+  if tag == object.PLACE_CHUNK_END { return f"chunkend {label}" }
+  if tag == object.PLACE_CHUNK_SIZE { return f"chunksize {label}" }
+  if tag == object.PLACE_ORDER_SYMBOL { return f"ordersymbol {label}" }
+  if tag == object.PLACE_PHYS_CHUNK_START { return f"physchunkstart {label}" }
+  if tag == object.PLACE_PHYS_CHUNK_END { return f"physchunkend {label}" }
+  f"undef {name}"
 }
 
 pure visibility_of(objects: List[object.Object], resolution: plan.Resolution, wanted: request.Request, applied: versioning.Applied?) -> Visible {
@@ -519,9 +532,10 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
     let symbol_table = unit.symbols
     var symbol_edits: List[object.SymbolEdit] = []
     for index in range(object.symbol_count(symbol_table)) {
-      let local_section = object.symbol_in_section(symbol_table, index)
-      if local_section != null {
-        match folded_to.get(f"{object_index} {local_section ?? 0}") {
+      let tag = object.symbol_place_tag(symbol_table, index)
+      if tag == object.PLACE_IN_SECTION {
+        let local_section = symbol_table.sections[index]
+        match folded_to.get(f"{object_index} {local_section}") {
           Ok(leader) => {
             let place = if leader.object == object_index { object.InSection(leader.section) } else { object.InObject(leader.object, leader.section) }
             symbol_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: place})]
@@ -530,14 +544,14 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
         }
         continue
       }
-      match object.symbol_place(symbol_table, index) {
-        object.InObject(owner, section) => {
-          match folded_to.get(f"{owner} {section}") {
-            Ok(leader) => { symbol_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: object.InObject(leader.object, leader.section)})] }
-            Err(_) => ()
-          }
+      if tag == object.PLACE_IN_OBJECT {
+        let owner = symbol_table.sections[index]
+        let subsections = symbol_table.subsections
+        let section = if subsections != null { subsections[index] } else { -1 }
+        match folded_to.get(f"{owner} {section}") {
+          Ok(leader) => { symbol_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: object.InObject(leader.object, leader.section)})] }
+          Err(_) => ()
         }
-        else => ()
       }
     }
     let moved_symbols = object.update_symbols(symbol_table, symbol_edits)
