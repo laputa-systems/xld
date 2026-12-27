@@ -88,7 +88,7 @@ proc base_env(threads: Int) -> Map[Bytes] {
 }
 
 proc thread_args(tool: Str, threads: Int) -> List[Str] {
-  if threads > 0 and tool == "mold" { ["--threads", f"{threads}"] } else { [] }
+  if threads > 0 and tool == "mold" { ["--thread-count", f"{threads}"] } else { [] }
 }
 
 proc measure(arm: Arm, round: Int, argv: List[Str], threads: Int, work: Path, output: Path) -> Result[List[Str]] {
