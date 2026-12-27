@@ -98,10 +98,24 @@ proc verify_output(linker: Str, output: Path, work: Path) -> Result[List[Str]] {
   [f"check\t{target_name()}\t{linker}\tverify={verdict}"]
 }
 
+proc bald_version(work: Path) -> Str {
+  let out_log = work / "bald-version.stdout"
+  let err_log = work / "bald-version.stderr"
+  let status = process.run(process.command_argv(BALD, ["bald-elf", "--version"], cwd: work, stdout: out_log, stderr: err_log))?
+  let code = status.exit_code() ?? 255
+  if code != 0 { return f"unreadable(exit={code})" }
+  let text = if out_log.exists() { out_log.read_text()? } else { "" }
+  text.lines()[0].trim().replace("\t", with: " ")
+}
+
 proc main() {
   let target = target_name()
   let rounds = round_count()
   if !fp"{BALD}".exists() { fail f"bald-elf is missing at {BALD}; put the binary built from pin {BALD_PIN} there" }
+  let bald_data = fp"{BALD}".read_bytes()?
+  let bald_digest = hash.sha256(bald_data).hex()
+  let bald_bytes = bald_data.len()
+  let version = bald_version(p"/xld")
   let entries = read_manifest(manifest_of(target))?
   if entries.is_empty() { fail "manifest has no objects" }
   let objects = fp"{objects_of(target)}"
@@ -136,7 +150,7 @@ proc main() {
   var linkers = ["mold", "bald"]
   if with_xld() { linkers += ["xld"] }
   var rows: List[Str] = [
-    f"# bald-repro\t{target}\tbald_pin={BALD_PIN}\trounds={rounds}\tobjects={entries.len()}\tinput_bytes={total_bytes}\tthreads=default",
+    f"# bald-repro\t{target}\tbald_pin={BALD_PIN}\tbald_version={version}\tbald_bytes={bald_bytes}\tbald_sha256={bald_digest}\trounds={rounds}\tobjects={entries.len()}\tinput_bytes={total_bytes}\tthreads=default",
     "# columns\twall_ms=milliseconds\tuser_ms=milliseconds\tsystem_ms=milliseconds\tmax_rss_bytes=bytes\toutput_bytes=bytes",
   ]
   for round in range(1, rounds + 1) {
