@@ -144,3 +144,37 @@ Exclusive times are interpreter time: the interpreter-to-native boundary overhea
 this share, and the covered-kernel measurement (42.5x native on `kernel_harness.xsh`) shows the
 per-call gain once a function compiles. Each admission tranche is measured end to end by
 rebuilding `native-program` for the unchanged linker and running the fixture.
+
+## Admission tranches measured on the unchanged linker (xld `4d893e8`, pin `68e80f1e6`, x86_64 fixture)
+
+XSH admitted word operations (`525e06c30`, #1739), `Bytes` parameters and operations
+(`5e10db437`, #1743), and error-family values (#1745). For each translator commit
+`native-lex package src/main.xsh` and `native-program` were rebuilt on threadripper and the
+unchanged linker's fixture was run through `evaluation/native/bench.xsh` (2 alternating
+rounds, same interpreter, threadripper load noted — shared host, so wall/user are noisy; RSS
+and output identity are exact):
+
+| translator | compiled functions | profile-weighted exclusive | interpreter wall / user | native wall / user | max RSS |
+| --- | ---: | ---: | --- | --- | --- |
+| `35e375a97` | 334 (22.9%) | 5.40% | 36.3 / 35.8 s (quiet) | 37.1 / 35.4 s | 412-428 MB |
+| `525e06c30` word ops | 435 (29.8%) | — | 52.2-60.2 / 51.7-59.2 s (load 36-45) | 51.8-55.8 / 51.4-55.4 s | 444 → 297 MB |
+| `5e10db437` + `Bytes` | 495 (33.9%) | 42.87% | 41.5-47.4 / 41.0-46.9 s (load 22-30) | 36.3-38.3 / 33.7-36.1 s | 452 → 305 MB |
+
+Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
+build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
+RSS is 33% lower (native frames do not allocate). The `35e375a97` row with ~0 change confirms
+the effect is the compiled set, not the executable itself.
+
+The profile-weighted jump from 5.40% (334) to 42.87% (495) is mostly `inflate.decode`
+(9.15 s exclusive, 14.6% of total, the largest hotspot) plus the `words.*` helpers and the
+`Bytes`-parameter leaves (`xxh3.*`, `fields.u64`/`u32`, `adler32.compute`,
+`read_relocation_columns`). Next blockers by exclusive time at the 495 set: error value not a
+constructor (+5.64 s, 29 functions), comprehension over a pattern (+3.51 s, 9), `StmtForRecord`
+(+4.46 s, 31), a condition with a pattern (+1.30 s, 9), record spread (+0.76 s, 23); then the
+combination blockers `apply.relocated` (4.83 s; `ExprPipeline`, comprehension,
+`ExprModuleCall`, `StmtMatch`), `inflate.zlib` (4.41 s), `inflate.build` (2.67 s),
+`object.parse` (1.58 s).
+
+Note: the merge commit `70eae808a` (both #1743 and #1738) had `Ty::Bytes` back in the
+parameter refusal line, so a build at exactly `70eae808a` compiles 443 of 1,459 (the Bytes
+admission was lost in the merge); reported to the XSH captain.
