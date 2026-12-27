@@ -59,7 +59,7 @@ proc measure(engine: Str, round: Int, argv: List[Str], work: Path, output: Path)
   let out_log = work / f"{label}.stdout"
   let err_log = work / f"{label}.stderr"
   let target = if engine == "native" { native_binary() } else { interpreter() }
-  let words = if engine == "native" { ["xld-native", "--"] + argv } else { ["xsh", xld_script(), "--"] + argv }
+  let words = if engine == "native" { ["xld-native"] + argv } else { ["xsh", xld_script(), "--"] + argv }
   let measured = time.measure(process.command_argv(target, words, cwd: work, env: base_env(), stdout: out_log, stderr: err_log))?
   let code = measured.status.exit_code() ?? 255
   let usage = measured.status.usage()?
