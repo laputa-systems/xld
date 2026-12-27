@@ -1,9 +1,9 @@
 # Performance baseline for the runtime fixture; updated by make perf-record after a paired run.
-baseline	x86_64	mold	wall_ms=217	user_system_ms=7	max_rss_bytes=39972864	output_bytes=6418552	output_sha256=b6a8f8d86c807b9bc674631ba01b39d2fec79ff8181656d03eaf16f906ff27ed
-baseline	x86_64	xld	wall_ms=35872	user_system_ms=35806	max_rss_bytes=454193152	output_bytes=6393936	output_sha256=e710c9c1af50721bd9e6d7b393675ff9939741f558f8becace57c7c4f1417538	exec_alloc_bytes=7423965142	exec_alloc_count=34303137	exec_peak_bytes=220113238
-baseline	x86_64	phase_wall_ms	load=75	select=14661	prepass=447	gc=1710	icf=2	merge=8198	resolve=1512	dynamic=673	resolve2=65	layout=1157	relocate=5878	pack=32	emit=412	stamp=1	publish=35	total=34858
-baseline	x86_64	phase_cpu_ticks	load=9	select=1461	prepass=44	gc=171	icf=0	merge=817	resolve=150	dynamic=67	resolve2=6	layout=116	relocate=585	pack=3	emit=40	stamp=0	publish=4	total=3473
-baseline	aarch64	mold	wall_ms=145	user_system_ms=3	max_rss_bytes=37744640	output_bytes=6827608	output_sha256=d13d3ccd6a8569894647cc386405bf031588df3ed63cd17d14371fc801406bb7
-baseline	aarch64	xld	wall_ms=25935	user_system_ms=25560	max_rss_bytes=456232960	output_bytes=6823728	output_sha256=f6adabb3016114fe943a2f7c15f2857dff119e8e01d9bd0a693eadc7f6ad48bd	exec_alloc_bytes=7675764661	exec_alloc_count=35356166	exec_peak_bytes=245755022
-baseline	aarch64	phase_wall_ms	load=55	select=3893	prepass=344	gc=1818	icf=2	merge=7303	resolve=1483	dynamic=572	resolve2=57	layout=1146	relocate=11753	pack=59	emit=847	stamp=3	publish=60	total=29395
-baseline	aarch64	phase_cpu_ticks	load=6	select=391	prepass=34	gc=182	icf=0	merge=730	resolve=149	dynamic=57	resolve2=5	layout=115	relocate=1093	pack=6	emit=84	stamp=0	publish=6	total=2858
+baseline	x86_64	mold	wall_ms=299	user_system_ms=16	max_rss_bytes=38567936	output_bytes=6418552	output_sha256=b6a8f8d86c807b9bc674631ba01b39d2fec79ff8181656d03eaf16f906ff27ed
+baseline	x86_64	xld	wall_ms=45663	user_system_ms=45417	max_rss_bytes=450523136	output_bytes=6393936	output_sha256=e710c9c1af50721bd9e6d7b393675ff9939741f558f8becace57c7c4f1417538	exec_alloc_bytes=7196453767	exec_alloc_count=33968205	exec_peak_bytes=226638142
+baseline	x86_64	phase_wall_ms	load=86	select=20016	prepass=532	gc=2298	icf=1	merge=9546	resolve=2184	dynamic=1090	resolve2=106	layout=1742	relocate=8144	pack=35	emit=542	stamp=2	publish=49	total=46373
+baseline	x86_64	phase_cpu_ticks	load=10	select=1996	prepass=52	gc=229	icf=0	merge=951	resolve=212	dynamic=109	resolve2=10	layout=172	relocate=811	pack=3	emit=54	stamp=0	publish=5	total=4614
+baseline	aarch64	mold	wall_ms=379	user_system_ms=25	max_rss_bytes=37122048	output_bytes=6827608	output_sha256=d13d3ccd6a8569894647cc386405bf031588df3ed63cd17d14371fc801406bb7
+baseline	aarch64	xld	wall_ms=36355	user_system_ms=34570	max_rss_bytes=448716800	output_bytes=6823728	output_sha256=f6adabb3016114fe943a2f7c15f2857dff119e8e01d9bd0a693eadc7f6ad48bd	exec_alloc_bytes=7604129902	exec_alloc_count=35359706	exec_peak_bytes=251037902
+baseline	aarch64	phase_wall_ms	load=149	select=5087	prepass=508	gc=2429	icf=11	merge=14639	resolve=1822	dynamic=781	resolve2=94	layout=1439	relocate=9187	pack=57	emit=1058	stamp=17	publish=117	total=37395
+baseline	aarch64	phase_cpu_ticks	load=17	select=507	prepass=50	gc=243	icf=1	merge=1451	resolve=182	dynamic=77	resolve2=8	layout=144	relocate=918	pack=5	emit=106	stamp=0	publish=8	total=3717

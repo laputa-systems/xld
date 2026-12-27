@@ -655,3 +655,45 @@ per-process slow mode at this pin (about one process in four to eight runs takes
 gdb samples of slow-mode processes were not caught — captured processes were in ordinary
 evaluation frames). XSH traced the class to direct-mapped collisions in the accepted-type cache
 among a dozen-plus live large containers and is replacing it with the 4-way table (#1734).
+
+## Pin `release-12ec751eb` (#1731, #1734, #1735, #1736)
+
+`0306413` pinned `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` (18 assets; xsh/xsht
+sha256: x86_64-linux `b45f096f…`/`611766be…`, aarch64-linux `bdf6f05f…`/`bb43e7e6…`,
+aarch64-apple-darwin `e8b9e337…` and the matching xsht). #1731 shares record-field lists from
+construction; #1734 replaces the accepted-container cache with a 4-way set-associative table;
+#1735 and #1736 ride along. `2c51112` refroze the lab locks for image
+`xld-lab:933e2970f881ea6a`. The aarch64 image was assembled by installing the release's
+verified `xsh`/`xsht` into the previous lab image (the ctrs engine restart at 16:09Z dropped
+its donor build cache, and the full rebuild on the loaded mac exceeded 40 minutes); its
+`/opt/xsh` digests match `tools.toml` and `dev/lab/tools.sh check` passes. The release predates
+the native-translator tranches (#1739 onward), so the translator at this pin is unchanged from
+`35e375a97` and `evaluation/native/coverage.tsv` still applies.
+
+Matrices at the pin are clean on both architectures: x86_64 (threadripper) dynamic 433/433,
+ladder 36/36 native and 36/36 emulated, static 54/54, no recorded pass lost; aarch64 (mac lab
+image) dynamic 395/395, ladder 36/36 + 36/36 emulated, static 46/46, no recorded pass lost.
+`donor/relocatable-many-sections` and `-sections2` ran solo four times each (`XLD_CASE_SECONDS=120`):
+every pair passed in 79-80 s, so the rare per-process slow mode that #1734 targeted did not
+recur in eight cases.
+
+Runtime-only effect of the pin bump against the pinned columnar main at `68e80f1e6`
+(deterministic rows from `conformance/perf.tsv`, re-recorded at this pin):
+
+| pin `12ec751eb` vs `68e80f1e6` | x86_64 | aarch64 |
+| --- | --- | --- |
+| execution allocation bytes | 7,196,453,767 (was 7,423,965,142, -3.06%) | 7,604,129,902 (was 7,675,764,661, -0.93%) |
+| allocation count | 33,968,205 (was 34,303,137, -0.98%) | 35,359,706 (was 35,356,166, +0.01%) |
+| execution peak | 226,638,142 (was 220,113,238, +2.96%) | 251,037,902 (was 245,755,022, +2.15%) |
+| max RSS | 450.5 MB (was 454.2 MB) | 448.7 MB (was 456.2 MB) |
+| output SHA-256 | `e710c9c1…` unchanged | `f6adabb3…` unchanged |
+
+Wall and CPU ticks in this record are not comparable with the quiet-window baselines (x86_64
+wall 45.7 s against 35.9 s, ticks 4,614 against 3,473; aarch64 36.4 s against 25.9 s, ticks
+3,717 against 2,858): both hosts were loaded (threadripper ~35, mac ~35-60; VM load 2) during
+the runs. A paired 3-round old/new alternation on threadripper (old image `be7f23be3455cadd`,
+new `933e2970f881ea6a`, loads 19-39) put old at wall 49.2/53.0/70.8 s and user 47.0/52.4/69.4 s
+against new wall 49.5/64.3/66.7 s and user 51.9/64.3/65.9 s — the signs flip with load and
+there is no consistent difference. `conformance/perf.tsv` is re-recorded with these runs so the
+ratchet gates against the current measurement; re-record both architectures in a quiet window
+when the hosts clear.

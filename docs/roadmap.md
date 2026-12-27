@@ -121,10 +121,14 @@ put it in `lowered_value_fits` via `bind_lowered_values_owned`). `hill/perf-colu
 on main at `502f100`; [performance.md](performance.md) records the pin and columnar numbers
 (runtime-only x86_64: execution allocation bytes -22.8%, count -30.2%, wall -6.2%; columnar
 at the pin: peak -35.3%, bytes -2.2%, count +1.4%, wall -6.3%, output identical) and the
-x86_64 and aarch64 matrices at the pin are clean. The next pin is XSH master `0f13fb2e9`
-(#1731 record-field list sharing and #1734 a 4-way set-associative accepted cache, which
-target the columnar allocation count and the rare slow mode of
-`donor/relocatable-many-sections2`); its release is queued. The evaluation lane's numbers are
+x86_64 and aarch64 matrices at the pin are clean. The next pin was
+`release-12ec751eb` (#1731 record-field list sharing and #1734 a 4-way set-associative
+accepted cache, which target the columnar allocation count and the rare slow mode of
+`donor/relocatable-many-sections2`), pinned at `0306413` (locks `2c51112`, image
+`xld-lab:933e2970f881ea6a`): matrices clean on both architectures, `-sections`/-`sections2`
+solo 8/8 fast, execution allocation bytes -3.06% x86_64 and -0.93% aarch64, count -0.98% and
++0.01%, peak +2.96% and +2.15%, output identical; wall and CPU ticks were re-recorded under
+host load and are not comparable ([performance.md](performance.md)). The evaluation lane's numbers are
 in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
 compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh
 dev/native-coverage.sh pins`): at pin `68e80f1e6` 334 of 1,459 functions compile (22.9%) yet
