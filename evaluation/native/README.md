@@ -196,10 +196,17 @@ and #1748 (record-target `for` loops, merged in `5f0d918f4`), `native-lex packag
 at `5f0d918f4` compiles 609 of 1,459 functions (41.74%), but the profile-weighted exclusive
 time stays at **51.00%** (31.86 s of 62.47 s) — the same as at 584: the 25 newly compiled
 functions (thunks, ehframe, shared helpers) are outside the top-30 hotspots. The
-`native-program` build from that `compiled.rs` fails with five rustc E0502 errors (borrow of
+`native-program` build from that `compiled.rs` failed with five rustc E0502 errors (borrow of
 `rt` in an inline argument block of `rt.bytes_from_ints` / `rt.bytes_concat`, e.g. `words.xsh`
-`word` and `tls.xsh` `arm64_instruction`), reported to the XSH captain, so the 609-function
-end-to-end wall/RSS is not yet measured. Remaining blockers among the top-25 at 609: a
+`word` and `tls.xsh` `arm64_instruction`), reported to the XSH captain and fixed in #1751
+(`effda7ae5`, which binds computed arguments before the `rt` call). At `effda7ae5` the
+`native-program` builds and runs (2 alternating rounds, same interpreter, threadripper
+load 27-30 on both sides): interpreter wall 55.0 / 60.5 s, user 54.2 / 59.4 s, RSS 449.9 /
+450.3 MB; native wall 41.3 / 41.9 s, user 40.5 / 41.0 s, RSS 294.3 / 300.9 MB — wall median
+−28%, user −28%, RSS −34% (the 584-function run measured −46% at lower load, so the ratio
+moves with host contention; RSS and output identity do not). Output SHA `e710c9c1…` identical,
+exit 0. Boundary counters: `calls=2009305 ns=961364551` and `calls=2009305 ns=968823446`,
+about 480 ns per crossing including the native body, 0.96 s total (~1.7% of interpreter wall). Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
 0.91, `arrange.gather` 0.44), `StmtMatch` 5.74, `constant List` + `ExprSlice` + `ResultOk`/`ResultErr`
 4.41 each (`inflate.zlib` 4.41), record spread 3.48 (`object.parse` 1.58, `merge.rewrite` 1.38,
