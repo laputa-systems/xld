@@ -191,6 +191,24 @@ Note: the merge commit `70eae808a` (both #1743 and #1738) had `Ty::Bytes` back i
 parameter refusal line, so a build at exactly `70eae808a` compiles 443 of 1,459 (the Bytes
 admission was lost in the merge); reported to the XSH captain and fixed in #1746.
 
+After #1747 (`bytes.zero`/`from_ints`/`from_text`/`concat`/`with_bytes`, merged in `885fe93aa`)
+and #1748 (record-target `for` loops, merged in `5f0d918f4`), `native-lex package src/main.xsh`
+at `5f0d918f4` compiles 609 of 1,459 functions (41.74%), but the profile-weighted exclusive
+time stays at **51.00%** (31.86 s of 62.47 s) — the same as at 584: the 25 newly compiled
+functions (thunks, ehframe, shared helpers) are outside the top-30 hotspots. The
+`native-program` build from that `compiled.rs` fails with five rustc E0502 errors (borrow of
+`rt` in an inline argument block of `rt.bytes_from_ints` / `rt.bytes_concat`, e.g. `words.xsh`
+`word` and `tls.xsh` `arm64_instruction`), reported to the XSH captain, so the 609-function
+end-to-end wall/RSS is not yet measured. Remaining blockers among the top-25 at 609: a
+pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
+0.91, `arrange.gather` 0.44), `StmtMatch` 5.74, `constant List` + `ExprSlice` + `ResultOk`/`ResultErr`
+4.41 each (`inflate.zlib` 4.41), record spread 3.48 (`object.parse` 1.58, `merge.rewrite` 1.38,
+`gc.collect` 0.52), a condition with a pattern 3.21, a checked or compound store 2.67
+(`inflate.build`), `ExprTag` 1.38 (`merge.rewrite`), uncovered leaves `arrange.edges`
+(`arrange.address_of` 0.70) and `amd64.signed` (`amd64.encode` 0.67), a match for null on
+anything but an optional 0.65 (`read_symbol_columns`), membership of `Str` in `Map(Str, Int)`
+0.45 (`got.collect`).
+
 ### Interpreter-to-native boundary overhead (`XSH_NATIVE_BOUNDARY_STATS=1`)
 
 The `70eae808a` native-program build (443 functions, no Bytes) prints on stderr:
