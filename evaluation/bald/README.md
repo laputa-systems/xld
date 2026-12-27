@@ -91,6 +91,19 @@ against 67-123 ms; the A/A spread shows the noise band) and ~1,600-1,900x faster
 serial xld. The 12.1x mold/bald figure from the earlier 3-round default-thread run had mold
 running through the musl loader in a glibc container.
 
-Pending: quiet native host, ARM64 native qualification (run in progress), and the pinned
-aarch64 build of bald-elf (the aarch64 binary used is the official v1.1.0 musl release; the
-pinned x86_64 build `021e02c5df` refused to link for musl and was built against glibc).
+### ARM64 (aarch64 runtime fixture, ctrs arm64 VM, `qualify.xsh`)
+
+9 alternating rounds, arms `mold1=mold, bald1=bald, bald2=bald, mold2=mold`, `--thread-count 4` /
+`BALD_THREADS=4`, aarch64 binary from the official v1.1.0 musl release (70,922,920 B,
+sha256 `62ff4fb7…`; the pinned aarch64 build was not made — the pinned x86_64 build
+`021e02c5df` is glibc-dynamic because the musl target lacks `renameat2`). Host load was 49-172
+throughout the run (shared Mac, ctrs VM), so the wall times are noise-dominated: every arm
+exited 0 with `verify=ok` and `behavior=ok`; mold output `d13d3ccd…` 6,827,608 B, Bald output
+`bfc6de9b…` 6,967,496 B. Wall medians: mold1 3,183 ms, mold2 5,591 ms (min 1,197 / 436 ms);
+bald1 4,831 ms, bald2 4,483 ms (min 2,108 / 1,892 ms); the single rounds range from 0.4 s to
+385 s (queueing). This run qualifies structure and behavior only; a quiet-host ARM64 timing
+is still needed. xld was not re-run here; its arm64 fixture baseline is in `conformance/perf.tsv`
+(34.3 s, `a2a4fe9`).
+
+Pending: quiet native hosts for both architectures (threadripper and the mac were both heavily
+shared), and the pinned aarch64 build of bald-elf.
