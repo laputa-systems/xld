@@ -210,3 +210,15 @@ read `xsh-native-boundary calls=2001173 ns=591095333` and `calls=2001173 ns=6294
 two rounds: 2.0 M crossings, 295-315 ns per crossing including the native body (which now runs
 the decode loops), 0.59-0.63 s in total — about 1% of the interpreter's wall (47.6-61.6 s) —
 against a native wall of 27.7-31.4 s.
+
+### Boundary call-count sweep (aarch64, lab substrate lane, XSH `ad9f3655c`)
+
+A sweep over a tiny covered leaf (`locate`, binary search over 256 ints, called 1..1M times
+from an interpreted `main`; lab master `53da65f0`, `xld-perf/native-boundary/`, load 44.8-49.0):
+interpreted user slope 3,305 ns/call against 577 ns/call native between 100k and 1M calls
+(-2,728 ns/call, -82.5% end to end); the crossing plus native body is ~54-58 ns/call at steady
+state (boundary counter, 100k calls), the interpreted main loop floor is ~519 ns/call, and
+the interpreted leaf alone is ~2,786 ns/call. Startup (count 10): 4.8 ms interpreted against
+4.3 ms native (image verification); a single first crossing costs 2.7-146 us. This separates
+the per-call boundary cost from the native body and confirms that a compiled leaf pays off at
+roughly 50x its interpreted time.
