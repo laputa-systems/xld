@@ -1,8 +1,8 @@
 dd5356f8d3f2219ceca8cb2aac1a6cdf3cec4dc58a47f15abbeabfdc9f5bf81c  /opt/donor/mold
 5fcac2cb074583d30cb0374e5c3bf13c1b7aa75e911a72eb1ebec1b6b23e86c1  /opt/sysroot/aarch64/usr/lib/libc.a
 35ca98213a94cd3cb48d303ddfc6a784692fdcfc6c4eddf9823e7983f2b01cc8  /opt/sysroot/x86_64/usr/lib/libc.a
-89b180a7533cf8d29b1aa2c6ee3af11c5da0a2597f825e6bd2fa37e6ce5eb003  /opt/xsh/xsh
-e2fc55956cc4dfe8a99db9f4d49503e62c9b3f21cb5048a499e9844c993f478c  /opt/xsh/xsht
+b45f096f9ef065e94fb0ab8650437fc42a529ec2dfc43b5434a0268946285dfa  /opt/xsh/xsh
+611766bed8f86dac0ed4cc156fe37b1f6f015eb1e4c4c3ead9c1824285f7f807  /opt/xsh/xsht
 de886b8a70a35803ec72072d716461d14bbb526fc7bc8184f8e463da524bb057  /usr/bin/as
 99e6f6056ef7d1f7f92430095288eb4d513e01c4fca9d9dad18ffc2e4b36b8ea  /usr/bin/g++
 62547cb8152392a089bccda18cd7e152680e06e595add701129372afab5a5f53  /usr/bin/gcc
