@@ -227,13 +227,17 @@ rounds, same interpreter, load 34-35 on both sides): interpreter wall 64,154 / 6
 
 At `e4e66fde7` (#1753 Result patterns / `StmtMatch` / `if let` and #1754 bytes slice) the
 package compiles 788 of 1,459 (54.0%) and profile-weighted exclusive time reaches **54.42%**
-(34.0 s of 62.47 s). `select_with_roots` (0.91 s) and the `Result` patterns of `inflate.zlib`
-(4.41 s) and `apply.relocated` (4.83 s) are now partly through; what remains in the top-25 is
+(34.0 s of 62.47 s). The `Result` patterns, `StmtMatch` and if-let chains of `apply.relocated`,
+`inflate.zlib` and `select_with_roots` are admitted; what remains refused in the top-25 is
 `apply.relocated` (a pipeline whose stages are not enumerate, pattern `ErrorTest`),
 `inflate.zlib` (constant `List`, `ExprSlice`), `inflate.build` (a checked or compound store),
 `object.parse` (`starts_with` with 1 arguments on `Bytes`), `merge.rewrite` (method `get`,
-`ExprTag`), `arrange.address_of` (uncovered `arrange.edges`), `amd64.encode` (uncovered
-`amd64.signed`) and `read_symbol_columns` (a match for null on anything but an optional).
+`ExprTag`), `select_with_roots` (a pipeline whose stages are not enumerate),
+`arrange.address_of` (uncovered `arrange.edges`), `read_symbol_columns` (a match for null on
+anything but an optional), `gc.collect` (a store under a key that is not `Int`),
+`got.collect` (membership of `Str` in `Map(Str, Int)`), `arrange.gather` (a pipeline whose
+stages are not enumerate) and `symbols.definition` (method `get`); `amd64.encode` (0.67 s) now
+compiles.
 Bench at 788 (2 alternating rounds, same interpreter): interpreter wall 49.5 / 56.2 s, user
 49.0 / 55.6 s, RSS 419.7 / 447.1 MB (load 24.0 / 29.5); native wall 28.6 / 35.7 s, user 28.2 /
 34.5 s, RSS 304.2 / 303.3 MB (load 24.7 / 32.4) — wall median −39%, user −40%, RSS −30%;
