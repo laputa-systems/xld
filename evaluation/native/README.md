@@ -1,0 +1,90 @@
+# Native execution feasibility for xld (experiment)
+
+Bounded experiment under the principal's direction (request 685a1f8f): compile a few of xld's
+hot kernels with XSH's native/AOT machinery, measure what fraction of xld's hot code it covers,
+and measure native versus interpreted speed. Nothing here changes xld's product path or gates:
+`native-lex` and `native-program` are experiment binaries behind the `native-lex` Cargo feature
+of XSH, off by default.
+
+## How it was built (threadripper, XSH master `35e375a97`)
+
+1. `cargo build --locked --profile verification --features native-lex --bin native-lex --target x86_64-unknown-linux-musl`
+   in the XSH checkout (worktree at `35e375a97`), shared target dir.
+2. Coverage: `native-lex package src/main.xsh DIR` in a checkout of xld `c2e1b41`; it prepares the
+   whole linker program exactly as `xsh src/main.xsh` does, translates every function it covers
+   and prints `interpreted: NAME: construct` per refused function plus `compiled: N of M`.
+3. Executable: `cargo build ... --bin native-program` with `XSH_NATIVE_PROGRAM=DIR`; the result
+   embeds the prepared image and the translated functions in one static musl executable.
+4. Measurement: `evaluation/native/bench.xsh` inside `xld-lab:5eb13f2578b6580a` (the runtime
+   fixture: 1,217 objects, 35,138,392 B, x86_64) alternating interpreted and native rounds;
+   `evaluation/native/kernel_harness.xsh` for the covered-kernel micro measurement.
+
+## Coverage: `native-lex package src/main.xsh` at `35e375a97`
+
+`compiled: 290 of 1407 functions` (20.6 % of functions; none of the top-25 hottest functions).
+
+Top refusal constructs (of 1,117 refused functions, counts over all constructs named):
+
+| construct | functions |
+| --- | ---: |
+| a parameter of `Bytes` | 181 |
+| `ExprModuleCall` (a module-qualified call) | 145 |
+| `StmtForRecord` | 131 |
+| calls an uncovered function | 114 |
+| a constant tag (enum construction) | 93 |
+| pattern `ResultErr` / `ResultOk` | 78 / 77 |
+| record spread | 77 |
+| `ExprBytes` | 74 |
+| method `word_and` on `Int` | 68 |
+| `StmtMatch` | 66 |
+| an error that is not a constructor | 65 |
+| a pattern of a variant with fields | 48 |
+
+Hot functions and their refusal (from `interpreted:` lines):
+`apply.relocated` (match for null on anything but an optional; the error path), `merge.rewrite`
+(a parameter of `Bytes`), `inflate.decode` (a parameter of `Bytes`, `StmtMatch`, `ResultOk`/`ResultErr`),
+`amd64.encode` (module call, `ExprBytes`), `amd64.signed`/`unsigned` (patterns, module call),
+`elf.names.decode` (`Bytes` parameter and module call), `apply.operand` (a condition with a pattern),
+`arrange.admitted` (`word_and` on `Int`), `xxh3.mix16`/`accumulate_512` (`Bytes` parameter),
+`layout.names.output_name` (calls an uncovered function).
+
+Compiled functions that are hot (50 of 342 pure/proc sites with >= 1,000 calls): the leaf helpers
+`merge.locate` (67,848 calls, 0.35 s), `tombstone.value`, `version.names.base`,
+`versioning.has_suffix`, `apply.ordered_by_offset`, `gc.record_at`, `placement.discarded`,
+`initfini.legacy_name`, `comdat.ignored_section`, `amd64.width`, `apply.field_width`,
+`apply.call_through_plt`, `select.rank_of`, `boundaries.is_identifier`, `symbols.visibility_rank`
+and similar small pure functions.
+
+## Covered-kernel speed: `kernel_harness.xsh`
+
+A binary search over a 256-entry `List[Int]`, the shape of `merge.locate`, called 1,000,000 times
+in a `while` loop (`bench(count)` and `locate` both compile; `main` is refused for `StmtPrint`):
+`compiled: 2 of 3 functions`. Interpreted with the local `xsh` at `f23d8dd33`, native as a
+`native-program` executable built at `35e375a97`, three alternating rounds on threadripper:
+
+| engine | wall ms (rounds) | median | output |
+| --- | --- | ---: | --- |
+| interpreted | 4,840 / 4,846 / 4,952 | 4,846 ms | `127497688` |
+| native | 114 / 114 / 109 | 114 ms | `127497688` |
+
+Native is 42.5x faster on a covered scalar kernel with identical output, even including the
+native executable's ~3 ms full image verification at start.
+
+## Whole-linker fixture: native-program (290 functions) vs interpreter
+
+Same runtime fixture inside `xld-lab:5eb13f2578b6580a` on threadripper, 2 alternating rounds,
+load 6-11; interpreter is the `35e375a97` dist `xsh` (same revision as the native build) running
+`src/main.xsh` of xld `c2e1b41` with `XSH_PREPARED_CACHE=off`; native is the `native-program`
+executable built at `35e375a97` from the package above:
+
+| engine | wall ms (rounds) | user ms | output |
+| --- | --- | --- | --- |
+| interpreter | 36,286 / 35,842 | 35,953 / 35,514 | `e710c9c1…`, 6,393,936 B |
+| native (290 of 1407 functions) | 37,116 / 35,371 | 35,396 / 35,143 | `e710c9c1…`, 6,393,936 B |
+
+Identical output and byte-identical SHA-256; wall time unchanged within run-to-run noise
+(user time −0.6%). The 290 covered functions carry almost none of the link's time: the hot
+kernels are all refused (see above). The kernel micro-measurement shows what the covered shape
+gains once it compiles (42.5×), so the lever is coverage: `Bytes` parameters, module-qualified
+calls, `for` over records, enum tags/constants, `Result` patterns, record spread and `ExprBytes`
+account for most of the 1,117 refusals.
