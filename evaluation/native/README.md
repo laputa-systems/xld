@@ -176,6 +176,7 @@ and output identity are exact):
 | `bba44ad08` + #1770 enum payload patterns (`Tag`/`TagTest` fields bound, literals tested) | 1113 (76.3%) | 74.37%* | 55.1-61.2 / 53.4-60.6 s (load 24-33) | 20.6-18.3 / 20.2-18.0 s | 418 → 300 MB |
 | `3cc534701` + #1772 crypto, #1773 error patterns (`ErrorTest`/`ResultTest`, error field reads) | 1117 (76.6%) | 74.42%* | 49.5-49.9 / 49.0-49.5 s (load 19-22) | 16.5-16.0 / 16.2-15.9 s | 447 → 299 MB |
 | `506665d2e` + #1774 chunked store path | 1130 (77.5%) | 74.96%* | 46.6-51.9 / 46.1-51.4 s (load 19-24) | 15.4-15.3 / 14.9-15.0 s | 421 → 307 MB |
+| `1c99bf397` + #1781 `ExprStrMatch`/`StmtStrMatch`, #1764/#1780 merges | 1140 (78.1%) | 74.96%* | 35.9-30.7 / 35.6-30.4 s (load 5.7-10.7) | 10.9-10.1 / 10.8-10.0 s | 452 → 306 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -451,6 +452,20 @@ threadripper load 19-24 on both sides): interpreter wall 46,616 / 51,892 ms, use
 307.2 / 306.8 MB — wall median **−69% (3.2x)**, user −69%, RSS −27%; output SHA `e710c9c1…`
 identical, exit 0. Boundary: `calls=1816310 ns=1131906814` and `ns=1146328564`, ~625 ns per
 crossing including the native body, 1.13-1.15 s (~2.3% of interpreter wall).
+
+At `1c99bf397` (#1781 `ExprStrMatch`/`StmtStrMatch`; also carries #1764 native-kit proof merge and
+#1780 docs; the intermediate master `f3bfbdcb7` compiled the same 1,130 set as `506665d2e`) the
+package compiles 1,140 of 1,459 functions (78.13%): the ten new functions are demangler leaves
+(`demangle/cpp.xsh.std_class/std_prefix/std_type/substitution`, `demangle/rust.xsh.basic_type`,
+`legacy_*`) plus `linker/boundaries.standard`. Profile-weighted exclusive time stays
+**74.96%** (the new functions are outside the top-25; `symbols.definition` still calls uncovered
+`demangle.shown`, and the demangler is refused for owned `List(Str)`/`List(Record)`/`List(Shape)`
+and recursion). Bench (2 alternating rounds, threadripper load 5.7-10.7 — the quietest post-584
+window): interpreter wall 35,850 / 30,661 ms, user 35,553 / 30,440 ms, RSS 452.6 / 447.6 MB;
+native wall 10,885 / 10,114 ms, user 10,772 / 10,010 ms, RSS 305.5 / 307.6 MB — wall median
+**−70% (3.4x)**, user −70%, RSS −32%; output SHA `e710c9c1…` identical, exit 0. Boundary:
+`calls=1816320 ns=833181762` and `ns=776052625`, ~430-458 ns per crossing including the native
+body, 0.78-0.83 s (~2.3-2.5% of interpreter wall).
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
