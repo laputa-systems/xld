@@ -96,6 +96,57 @@ fn listsum(values: &[i64], count: i64) -> i64 {
     total
 }
 
+#[inline(never)]
+fn u64_at(data: &[u8], at: usize) -> i64 {
+    if at >= data.len() || data.len() - at < 8 {
+        -1
+    } else {
+        let mut buf = [0u8; 8];
+        buf.copy_from_slice(&data[at..at + 8]);
+        i64::from_le_bytes(buf)
+    }
+}
+
+#[inline(never)]
+fn elfread(data: &[u8], count: i64) -> i64 {
+    let mut total: i64 = 0;
+    let mut n: i64 = 0;
+    let span = (data.len() - 8) as i64;
+    while n < count {
+        let at = ((n * 37) % span) as usize;
+        total += u64_at(data, at) & 0xffff;
+        n += 1;
+    }
+    total
+}
+
+#[inline(never)]
+fn merge(a: &[i64], b: &[i64], count: i64) -> i64 {
+    let mut total: i64 = 0;
+    let mut n: i64 = 0;
+    while n < count {
+        let mut i: usize = 0;
+        let mut j: usize = 0;
+        let mut last: i64 = -1;
+        while i < a.len() || j < b.len() {
+            let value: i64;
+            if j >= b.len() || (i < a.len() && a[i] <= b[j]) {
+                value = a[i];
+                i += 1;
+            } else {
+                value = b[j];
+                j += 1;
+            }
+            if value != last {
+                total += value;
+                last = value;
+            }
+        }
+        n += 1;
+    }
+    total
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     let kernel = args.get(1).map(|s| s.as_str()).unwrap_or("search");
@@ -115,6 +166,15 @@ fn main() {
         "listsum" => {
             let values: Vec<i64> = (0..256).map(|i| i * 16).collect();
             println!("{}", listsum(&values, count));
+        }
+        "elfread" => {
+            let data: Vec<u8> = (0..65536).map(|i| ((i * 31 + 7) % 251) as u8).collect();
+            println!("{}", elfread(&data, count));
+        }
+        "merge" => {
+            let a: Vec<i64> = (0..256).map(|i| i * 16).collect();
+            let b: Vec<i64> = (0..256).map(|i| i * 16 + 8).collect();
+            println!("{}", merge(&a, &b, count));
         }
         _ => {
             eprintln!("unknown kernel: {}", kernel);
