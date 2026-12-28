@@ -51,7 +51,7 @@ proc measure(engine: Str, round: Int, work: Path) -> Result[List[Str]] {
 
 proc main() {
   let rounds = round_count()
-  let work = p"/xld/.work/tmp/native-quality-slopes"
+  let work = p"/xld/.work/tmp/native-quality-slopes-work"
   if work.exists() { work.remove()? }
   work.mkdir(parents: true)?
   var rows: List[Str] = [
