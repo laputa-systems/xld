@@ -166,6 +166,7 @@ and output identity are exact):
 | `eb3317c86` + slice expressions, dense `List` constants (#1756) | 827 (56.7%) | 54.93% | — (`native-program` build fails, below) | — | — |
 | `899eaf93c` + enum variants with fields (#1755) | 851 (58.3%) | 55.16% | — (`native-program` build fails, below) | — | — |
 | `6ec6ad9ec` + #1759 slice/variant borrow fixes | 851 (58.3%) | 55.16% | 42.0-43.5 / 41.7-43.1 s (load 12-17) | 23.7-23.9 / 23.5-23.6 s | 452 → 305 MB |
+| `ce60656a1` + #1758 native methods (`get` as Result, `starts_with`, `find`) | 908 (62.2%) | 55.71% | — (`native-program` build fails, below) | — | — |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -288,6 +289,26 @@ wall 43,478 / 42,046 ms, user 43,144 / 41,728 ms, RSS 452.4 / 422.1 MB; native w
 RSS −33%. Output SHA `e710c9c1…` identical, exit 0. Boundary: `calls=2458839
 ns=659715366` and `ns=667958083`, 268-272 ns per crossing including the native body, 0.66 s
 (~1.5% of interpreter wall).
+
+
+At `ce60656a1` (#1758: `Bytes` `starts_with`/`ends_with`/`find`/`hex`, `Str` `find(start)`/
+`replace`, `List`/`Map` `get` as `Result`) the package compiles 908 of 1,459 functions
+(62.23%) but profile-weighted exclusive time only reaches **55.71%** (34.80 s of 62.47 s):
+the newly compiled functions are small callers, and the heaviest refused hotspots moved to
+"a call to an uncovered function" — 8.07 s across four hotspots: `object.parse` (1.58 s) now
+calls `object.text_at` → `names.decode`, refused for `method utf8 with 0 arguments on Bytes`;
+`merge.rewrite` (1.38 s) calls `contracts/object.update_symbols` → `place_parts`, refused for
+`a pattern of a variant with fields, pattern TagTest`. Unchanged: `apply.relocated` 4.83
+(pipeline-not-enumerate, pattern `ErrorTest`), `inflate.zlib` 4.41 (calls uncovered
+`inflate.build`), `inflate.build` 2.67 (checked/compound store), `select_with_roots` 0.91
+(pipeline-not-enumerate), `arrange.address_of` 0.70 (uncovered `edges`), `gc.collect` 0.52
+(store under a key that is not `Int`), `got.collect` 0.45 (`Str` in `Map` membership),
+`arrange.gather` 0.44, `symbols.definition` 0.40 (`Str` in `Map` membership). The
+`native-program` build fails at `ce60656a1` with three E0502 errors from the new `Map get as
+Result` translation: `rt.text_map_get(image.shape57.field(...)?, ({ let a0 = s7.borrow();
+... enter_call(429, ...) xsh_429_symbol_key_at(rt, ...) ... }?).borrow().text())` in
+`section_of` — the key argument calls `rt`/a compiled function while `rt.text_map_get` borrows
+`rt`; reported to the XSH captain. No wall/RSS number for 908.
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
