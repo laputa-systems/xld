@@ -1,0 +1,61 @@
+##! Runner for the native code-quality parity lanes: runs the XSH native-program built from
+##! kernels.xsh and the Rust parity binary (parity.rs) on the same kernel and count, alternating
+##! rounds, recording wall/user/system time and the printed checksum (which must agree).
+##! Runs outside the correctness gates.
+##! Usage: xsh run.xsh -- <kernel> <count> <rounds> <out.tsv> <native-binary> <rust-binary>
+
+proc kernel_name() -> Str { args[0] }
+proc count_arg() -> Str { args[1] }
+proc round_count() -> Int { args[2] as Int }
+proc output_path() -> Path { Path.parse_bytes(bytes.from_text(args[3])) ?? p"quality.tsv" }
+proc native_binary() -> Str { args[4] }
+proc rust_binary() -> Str { args[5] }
+
+proc load_average() -> Str {
+  match fp"/proc/loadavg".read_text() {
+    Ok(text) => text.split(" ")[0],
+    Err(_) => "unknown"
+  }
+}
+
+proc base_env() -> Map[Bytes] {
+  var env: Map[Bytes] = {}
+  env
+}
+
+proc measure(engine: Str, round: Int, work: Path) -> Result[List[Str]] {
+  let label = f"{engine}-{round}"
+  let out_log = work / f"{label}.stdout"
+  let err_log = work / f"{label}.stderr"
+  let target = if engine == "xsh-native" { native_binary() } else { rust_binary() }
+  let words = if engine == "xsh-native" { ["native", kernel_name(), count_arg()] } else { ["rust", kernel_name(), count_arg()] }
+  let measured = time.measure(process.command_argv(target, words, cwd: work, env: base_env(), stdout: out_log, stderr: err_log))?
+  let code = measured.status.exit_code() ?? 255
+  let usage = measured.status.usage()?
+  let printed = match out_log.read_text() {
+    Ok(text) => text.trim(),
+    Err(_) => "-"
+  }
+  [f"run\t{kernel_name()}\t{count_arg()}\t{engine}\tround={round}\tload={load_average()}\texit={code}\twall_ms={measured.wall_ns / 1000000}\tuser_ms={measured.user_ns / 1000000}\tsystem_ms={measured.system_ns / 1000000}\tmax_rss_bytes={usage.max_rss_bytes}\tvalue={printed}"]
+}
+
+proc main() {
+  let rounds = round_count()
+  let work = p"/xld/.work/tmp/native-quality"
+  if work.exists() { work.remove()? }
+  work.mkdir(parents: true)?
+  var rows: List[Str] = [
+    f"# native-quality\t{kernel_name()}\tcount={count_arg()}\trounds={rounds}\tstart_load={load_average()}",
+    "# columns\twall_ms=milliseconds\tuser_ms=milliseconds\tsystem_ms=milliseconds\tmax_rss_bytes=bytes\tvalue=printed checksum",
+  ]
+  for round in range(1, rounds + 1) {
+    let order = if round % 2 == 1 { ["xsh-native", "rust"] } else { ["rust", "xsh-native"] }
+    for engine in order {
+      rows += measure(engine, round, work)?
+    }
+  }
+  rows += [f"# end_load\t{load_average()}"]
+  output_path().write(rows.join("\n") + "\n")?
+}
+
+main()

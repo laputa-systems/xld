@@ -405,3 +405,35 @@ the interpreted leaf alone is ~2,786 ns/call. Startup (count 10): 4.8 ms interpr
 4.3 ms native (image verification); a single first crossing costs 2.7-146 us. This separates
 the per-call boundary cost from the native body and confirms that a compiled leaf pays off at
 roughly 50x its interpreted time.
+
+## Whole-program build gate (`evaluation/native/wholeprogram.sh`)
+
+Several XSH translator improvements raised nominal coverage but emitted Rust that failed borrow
+checking (frame/call borrow errors in `rt` helper arguments, slice-expression temporaries), so
+the generated whole-program build is a downstream acceptance check, owned by the XSH compiler
+team: `evaluation/native/wholeprogram.sh` packages the unchanged xld linker with
+`native-lex package src/main.xsh`, builds `native-program` from the generated `compiled.rs`
+(failing on any rustc error and printing the first `error` lines), and, when the x86_64 runtime
+fixture objects are present, runs one alternating interpreter/native round and checks that the
+two outputs have the same SHA-256. It reuses the existing harness (`dev/runtime-fixture`,
+`evaluation/native/bench.xsh`) and runs outside the correctness gates. Inputs are environment
+variables: `XSH_REPO`, `XSH_REF` (default `origin/master`), `XLD_REPO`, `GATE_IMAGE` (an
+`xsh-test` image), `GATE_TARGET` (cargo target cache) and `GATE_WORK`. Exit 0 means the
+generated program compiles and its output matches the interpreter; anything else is a failure
+that names the first rustc errors.
+
+## Native code quality: Rust parity kernels (`evaluation/native/quality/`)
+
+Coverage alone does not bound speed: at ~68% profile-weighted coverage the native linker is
+~2.3-2.5x faster than the interpreter, while competing linkers are orders of magnitude faster
+still. The quality lane compares compiled XSH kernels with equivalently written Rust on the
+same algorithms, representations and inputs:
+
+- `kernels.xsh`: `search` (binary search over a `List[Int]` like `layout/merge.locate`),
+  `adler` (Adler-32 over `Bytes` like `codec/adler32.compute`), `wordmix` (xorshift over 64-bit
+  ints like `debug/words`), `listsum` (indexed `List[Int]` loop).
+- `parity.rs`: the same four functions in Rust (`Vec<i64>`, `&[u8]`, `u64`), built with
+  `rustc -O` for the same target (`x86_64-unknown-linux-musl`, static).
+- `run.xsh`: runs the `native-lex package` build of `kernels.xsh` against `parity`, alternating
+  rounds, and writes `native-quality-<kernel>.tsv` with wall/user/system ms, max RSS and the
+  printed checksum (which must agree between the two engines).
