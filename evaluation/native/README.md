@@ -164,6 +164,7 @@ and output identity are exact):
 | `e4f2d003e` + constant tags, record spread (#1750/#1752) | 669 (45.9%) | 51.30% | 63.6-64.2 / 63.0-63.5 s (load 34-35) | 36.7-38.2 / 36.3-37.7 s | 448 → 301 MB |
 | `e4e66fde7` + Result patterns, `StmtMatch`, if-let, bytes slice (#1753/#1754) | 788 (54.0%) | 54.42% | 49.5-56.2 / 49.0-55.6 s (load 24-30); quiet re-run 44.7-48.2 / 44.2-47.8 s (load 16-20) | 28.6-35.7 / 28.2-34.5 s; quiet 25.9-25.2 / 25.6-25.0 s | 433 → 304 MB |
 | `eb3317c86` + slice expressions, dense `List` constants (#1756) | 827 (56.7%) | 54.93% | — (`native-program` build fails, below) | — | — |
+| `899eaf93c` + enum variants with fields (#1755) | 851 (58.3%) | 55.16% | — (`native-program` build fails, below) | — | — |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -267,6 +268,18 @@ fails at `eb3317c86` with four rustc E0716 errors ("temporary value dropped whil
 in the new slice-expression translation: `let bytes = (rt.slice_value(...)?).borrow(); for
 byte in bytes.bytes()` (functions `newlines`, `number`, `looks_printable`, `printable`), so
 not yet measured; reported to the XSH captain. No wall/RSS number for 827.
+
+
+At `899eaf93c` (#1755 enum variants with fields on top of #1756) the package compiles 851 of
+1,459 (58.32%) and profile-weighted exclusive time is **55.16%** (34.46 s of 62.47 s);
+`merge.rewrite`'s `ExprTag` is cleared and its only blocker is `method get` (1.38 s). The
+`native-program` build now fails with ten errors in two families: the four slice-borrow
+E0716s above, and six E0502 borrow errors from #1755's variant construction with fields —
+`rt.tag(path, name, vec![<field expression calling rt / a compiled helper>])` (for example
+`rt.tag("...BuildId", "Hex", vec![match { let a0 = s0; let prior = rt.enter_call(28, ...);
+let result = xsh_28_build_id_bytes(rt, image, a0); rt.leave_call(prior); result }? ...])`),
+the same shape as the #1751 bytes-call borrow. Both reported to the XSH captain; no wall/RSS
+number for 851.
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
