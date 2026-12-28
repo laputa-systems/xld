@@ -174,6 +174,7 @@ and output identity are exact):
 | `7194e40aa` + #1766 str methods, map keys, bytes compare | 1024 (70.2%) | 69.86%* | 48.5-50.3 / 47.7-49.9 s (load 21-23) | 17.7-19.1 / 17.4-18.9 s | 450 → 305 MB |
 | `54171c8ed` + #1767 list pipelines (`where`, `sort-by`, `sort`) | 1058 (72.5%) | 72.00%* | 55.4-55.4 / 54.7-54.7 s (load 30-34) | 22.5-21.9 / 22.1-21.5 s | 450 → 305 MB |
 | `bba44ad08` + #1770 enum payload patterns (`Tag`/`TagTest` fields bound, literals tested) | 1113 (76.3%) | 74.37%* | 55.1-61.2 / 53.4-60.6 s (load 24-33) | 20.6-18.3 / 20.2-18.0 s | 418 → 300 MB |
+| `3cc534701` + #1772 crypto, #1773 error patterns (`ErrorTest`/`ResultTest`, error field reads) | 1117 (76.6%) | 74.42%* | 49.5-49.9 / 49.0-49.5 s (load 19-22) | 16.5-16.0 / 16.2-15.9 s | 447 → 299 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -415,6 +416,24 @@ ms, user 20,188 / 17,976 ms, RSS 300.1 / 303.4 MB — wall median −65% (2.8x),
 −31%; output SHA `e710c9c1…` identical, exit 0. Boundary: `calls=1862300
 ns=1495279576` and `ns=1487881468`, ~803 ns per crossing including the native body, 1.49 s
 (~2.7% of interpreter wall).
+
+
+At `3cc534701` (#1773 error patterns: `ErrorTest`, `ResultTest`, error payload field reads;
+with #1772 crypto, which does not touch the linker) the package compiles 1,117 of 1,459
+functions (76.55%) and profile-weighted exclusive time is **74.42%** (36.01 s of 48.39 s).
+`apply.relocated`'s blocker is now the chain `got_relaxation` → `linktime_site` →
+`symbols.definition` → `demangle.shown` (the demangler: recursion, owned list literals,
+`ExprStrMatch`), so the 4.41 s stays interpreted until those land. Other refused top-25
+unchanged: `merge.rewrite` 1.01 s (`concat_symbols`, an owned `List(Int)`), `object.parse`
+1.01 s (`read_crel` → `crel_uleb`: `StmtLoop`), `select_with_roots` 0.49 s (owned `List(Int)`),
+`gc.collect` 0.43 s (owned `List(Record)`), `symbols.definition` 0.37 s (`demangle.shown`),
+`merge.collect` 0.37 s and `arrange.gather` 0.36 s (a store through a path). Bench (2
+alternating rounds, same interpreter, threadripper load 19-22 on both sides): interpreter wall
+49,492 / 49,876 ms, user 49,020 / 49,468 ms, RSS 447.2 / 419.6 MB; native wall 16,466 / 16,025
+ms, user 16,204 / 15,853 ms, RSS 299.0 / 305.0 MB — wall median **−68% (3.0x)**, user −68%,
+RSS −29%; output SHA `e710c9c1…` identical, exit 0. Boundary: `calls=1862301
+ns=1185070313` and `ns=1175888435`, ~636 ns per crossing including the native body, 1.18 s
+(~2.4% of interpreter wall).
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
