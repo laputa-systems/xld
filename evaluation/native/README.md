@@ -177,6 +177,7 @@ and output identity are exact):
 | `3cc534701` + #1772 crypto, #1773 error patterns (`ErrorTest`/`ResultTest`, error field reads) | 1117 (76.6%) | 74.42%* | 49.5-49.9 / 49.0-49.5 s (load 19-22) | 16.5-16.0 / 16.2-15.9 s | 447 → 299 MB |
 | `506665d2e` + #1774 chunked store path | 1130 (77.5%) | 74.96%* | 46.6-51.9 / 46.1-51.4 s (load 19-24) | 15.4-15.3 / 14.9-15.0 s | 421 → 307 MB |
 | `1c99bf397` + #1781 `ExprStrMatch`/`StmtStrMatch`, #1764/#1780 merges | 1140 (78.1%) | 74.96%* | 35.9-30.7 / 35.6-30.4 s (load 5.7-10.7) | 10.9-10.1 / 10.8-10.0 s | 452 → 306 MB |
+| `3b3987944` + #1775 `StmtLoop`, #1782 docs | 1168 (80.1%) | 77.13%* | 41.2-41.2 / 40.9-41.0 s (load 12-14) | 12.4-12.4 / 12.3-12.2 s | 452 → 306 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -466,6 +467,26 @@ native wall 10,885 / 10,114 ms, user 10,772 / 10,010 ms, RSS 305.5 / 307.6 MB �
 **−70% (3.4x)**, user −70%, RSS −32%; output SHA `e710c9c1…` identical, exit 0. Boundary:
 `calls=1816320 ns=833181762` and `ns=776052625`, ~430-458 ns per crossing including the native
 body, 0.78-0.83 s (~2.3-2.5% of interpreter wall).
+
+At `3b3987944` (#1775 `StmtLoop`; #1782 is docs only; the intermediate `9b24be313` was superseded
+by this master and not measured separately) the package compiles 1,168 of 1,459 functions
+(80.05%, +28): the loop statement unlocks the LEB and debug readers — `elf/object.xsh.crel_uleb`,
+`crel_sleb`, `read_crel` and `parse` (the 1.01 s hotspot now compiles), `debug/compact.xsh.*`
+(9), `debug/dwarf.xsh.*` (7), `debug/reader.xsh.uleb`/`sleb`, `debug/index.write_index`,
+`debug/inputs.read_debug_units`, `resolve/select.xsh.contract_parse`/`object_of`/`parse_candidate`.
+Profile-weighted exclusive time rises to **77.13%** (37.32 s of 48.39 s, +2.17 pp). What stays
+interpreted in the top-25: `apply.relocated` 4.41 s (calls chain `got_relaxation` →
+`linktime_site` → `symbols.definition` → `demangle.shown`: owned `List(Str)`/`List(Record)`/
+`List(Shape)` and recursion), `merge.rewrite` 1.01 s (`concat_symbols`, an owned `List(Int)`),
+`select_with_roots` 0.49 s (an owned `List(Int)`), `gc.collect` 0.43 s (owned `List(Record)`),
+`merge.collect` 0.37 s (a nested store), `arrange.gather` 0.36 s (`sort_chunks`, an owned
+`List(Record)`). Bench (2 alternating rounds, threadripper load 12-14): interpreter wall
+41,155 / 41,213 ms, user 40,859 / 40,954 ms, RSS 452.4 / 451.4 MB; native wall 12,406 / 12,360
+ms, user 12,286 / 12,218 ms, RSS 306.4 / 306.4 MB — wall median **−70% (3.3x)**, user −70%, RSS
+−32%; output SHA `e710c9c1…` identical, exit 0. Boundary: `calls=1540893 ns=1005929497` and
+`ns=992111083`, ~645 ns per crossing including the native body, ~0.99-1.01 s (~2.4% of
+interpreter wall); the crossing count fell from 1.82 M because `object.parse`/`read_crel` are now
+native on both sides of the call.
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
