@@ -128,7 +128,14 @@ accepted cache, which target the columnar allocation count and the rare slow mod
 `xld-lab:933e2970f881ea6a`): matrices clean on both architectures, `-sections`/-`sections2`
 solo 8/8 fast, execution allocation bytes -3.06% x86_64 and -0.93% aarch64, count -0.98% and
 +0.01%, peak +2.96% and +2.15%, output identical; wall and CPU ticks were re-recorded under
-host load and are not comparable ([performance.md](performance.md)). The evaluation lane's numbers are
+host load and are not comparable ([performance.md](performance.md)). The pin `release-34d13701b` (#1773/#1772/#1771/#1777/#1778) followed at `66ee15b` (locks
+`b392fad`, image `xld-lab:4f48bd4583b1b632`): both native matrices clean, aarch64 quiet-window
+wall 15.86 s (was 16.47 s) and ticks 1,482 (was 1,541), allocations unchanged, output
+identical; x86_64 deterministic rows unchanged with wall/ticks recorded under host load
+([performance.md](performance.md)). The native translator at that pin compiles 1,117 of 1,459
+functions (74.42% profile-weighted, 3.0x wall, RSS -29%) — [performance.md](performance.md) and
+`evaluation/native/README.md`. The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
+is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
 in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
 compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh
 dev/native-coverage.sh pins`): at pin `68e80f1e6` 334 of 1,459 functions compile (22.9%) yet

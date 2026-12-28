@@ -715,3 +715,44 @@ record was 45.66 s), user 39,048 / 38,235 / 37,581 ms, mold 400 ms, phase CPU ti
 7,196,614,255, count 33,974,892, peak 226,638,062 B, max RSS 426.6 MB (stats 452.5 MB), output
 SHA `e710c9c1…` unchanged, verify/behavior/compare ok, ratchet no regression. The earlier quiet
 row at `68e80f1e6` was 35.9 s / 3,473 ticks; the load 17-21 pin record was 45.7 s / 4,614 ticks.
+
+## Pin `release-34d13701b` (#1773 error patterns, #1772 crypto, #1771 Ed25519, #1777, #1778)
+
+`66ee15b` pinned `release-34d13701b43f9850420efc98e68b0f87bec74565` (18 assets; Test and Lint
+green): #1773 error patterns (`ErrorTest`, `ResultTest`, error payload field reads), #1772
+X25519 and ChaCha20-Poly1305 module functions, #1777 regenerated Lean raw-IR exports, #1771
+Ed25519 signing, #1778 the `#[cfg(feature = "native-lex")]` gate that lets the dist build
+deny-warnings pass. xsh/xsht sha256: aarch64-apple-darwin `6148778b…`/`296f4d24…`,
+aarch64-linux-musl `38eb927f…`/`308e895e…`, x86_64-linux-musl `97807843…`/`2ef6ee8f…`.
+`b392fad` refroze the lab locks for image `xld-lab:4f48bd4583b1b632`: x86_64 from a full lab
+rebuild on threadripper; the arm64 image was assembled by installing the release's verified
+aarch64-linux binaries into the previous lab image (the full ctrs build on the shared mac
+exceeds the time budget); `/opt/xsh` digests match `tools.toml` and `dev/lab/tools.sh check`
+passes. The release's first packaging run failed the Darwin target test on the flaky
+`test_cat_broken_pipe_nonzero_and_message`; the rerun passed and the Darwin assets attached.
+
+Matrices at the pin are clean on both architectures: x86_64 dynamic 433/433, ladder 36/36
+native and 36/36 emulated, static 54/54, no recorded pass lost; aarch64 dynamic 395/395,
+ladder 36/36 and 36/36 emulated, static 46/46, no recorded pass lost. The translator at this
+pin is the one measured at `3cc534701` (1,117 of 1,459 functions compiled, 74.42%
+profile-weighted; `evaluation/native/README.md`).
+
+Runtime-only deltas against the previous pin `release-12ec751eb` (main `aa05f3d` rows):
+
+| pin `34d13701b` vs `12ec751eb` | aarch64 (quiet window, max load 2) | x86_64 (recorded under load 24-28) |
+| --- | --- | --- |
+| wall | 15,856 ms (was 16,467, -3.7%) | 55,684 ms (was 39,040 quiet; loaded, not comparable) |
+| user + system | 15,713 ms (was 16,362, -4.0%) | 55,366 ms (was 38,459 quiet) |
+| phase CPU ticks | 1,482 (was 1,541, -3.8%) | 5,365 (was 3,788 quiet) |
+| execution allocation bytes | 7,604,555,022 (was 7,604,246,965, +0.004%) | 7,196,505,519 (was 7,196,614,255, -0.0015%) |
+| allocation count | 35,376,644 (was 35,364,585, +0.03%) | 33,969,586 (was 33,974,892, -0.016%) |
+| execution peak | 251,037,782 B | 226,638,222 B |
+| max RSS | 423.3 MB (was 455.8 MB) | 423.0 MB (was 426.6 MB) |
+| output SHA-256 | `f6adabb3…` unchanged | `e710c9c1…` unchanged |
+
+The aarch64 run was taken in a quiet window (in-VM max load 2, host load1 ~4): phases select
+2,471 ms, merge 4,333 ms, relocate 4,286 ms, emit 523 ms, gc 981 ms, layout 755 ms, resolve
+753 ms, dynamic 379 ms (total 14,854 ms). The x86_64 rows were recorded while threadripper was
+shared (load 24-28, phases select 24.3 s, merge 11.9 s, relocate 8.3 s); the deterministic
+rows are the measurement, the wall and tick rows are context only, and the x86_64 baseline
+should be re-recorded in a quiet window when threadripper clears.
