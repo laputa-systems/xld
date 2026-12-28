@@ -27,8 +27,15 @@ proc measure(engine: Str, round: Int, work: Path) -> Result[List[Str]] {
   let label = f"{engine}-{round}"
   let out_log = work / f"{label}.stdout"
   let err_log = work / f"{label}.stderr"
-  let target = if engine == "xsh-native" { native_binary() } else { rust_binary() }
-  let words = if engine == "xsh-native" { ["native", kernel_name(), count_arg()] } else { ["rust", kernel_name(), count_arg()] }
+  var target = rust_binary()
+  var words = ["rust", kernel_name(), count_arg()]
+  if engine == "xsh-native" {
+    target = native_binary()
+    words = ["native", kernel_name(), count_arg()]
+  } else if engine == "interpreter" {
+    target = "/opt/xsh/xsh"
+    words = ["xsh", "/xld/evaluation/native/quality/kernels.xsh", "--", kernel_name(), count_arg()]
+  }
   let measured = time.measure(process.command_argv(target, words, cwd: work, env: base_env(), stdout: out_log, stderr: err_log))?
   let code = measured.status.exit_code() ?? 255
   let usage = measured.status.usage()?
@@ -49,7 +56,7 @@ proc main() {
     "# columns\twall_ms=milliseconds\tuser_ms=milliseconds\tsystem_ms=milliseconds\tmax_rss_bytes=bytes\tvalue=printed checksum",
   ]
   for round in range(1, rounds + 1) {
-    let order = if round % 2 == 1 { ["xsh-native", "rust"] } else { ["rust", "xsh-native"] }
+    let order = if round % 2 == 1 { ["interpreter", "xsh-native", "rust"] } else { ["rust", "xsh-native", "interpreter"] }
     for engine in order {
       rows += measure(engine, round, work)?
     }
