@@ -74,15 +74,18 @@ NATIVE="$CACHE/x86_64-unknown-linux-musl/verification/native-program"
 [ -x "$NATIVE" ] || { echo "quality: native-program missing after build" >&2; exit 1; }
 
 echo "quality: building parity $(date -u +%H:%M:%S)"
+# The container writes as root; clear its previous parity and set the mode there so the host
+# user never needs to touch a root-owned file.
+run -v "$BIN:/out" --entrypoint sh "$IMG" -c 'rm -f /out/parity' > /dev/null 2>&1 || true
 run -v "$ROOT/evaluation/native/quality:/quality:ro" -v "$BIN:/out" --entrypoint sh "$IMG" -c \
-    'R=$(command -v rustc || ls /root/.rustup/toolchains/*/bin/rustc 2>/dev/null | head -1); exec "$R" -O --target x86_64-unknown-linux-musl -C linker=clang /quality/parity.rs -o /out/parity' > "$WORK/parity.log" 2>&1 || {
+    'R=$(command -v rustc || ls /root/.rustup/toolchains/*/bin/rustc 2>/dev/null | head -1); "$R" -O --target x86_64-unknown-linux-musl -C linker=clang /quality/parity.rs -o /out/parity && chmod 755 /out/parity' > "$WORK/parity.log" 2>&1 || {
     echo "quality: parity failed to build" >&2
     tail -5 "$WORK/parity.log" >&2
     exit 1
 }
 [ -x "$BIN/parity" ] || { echo "quality: parity missing after build" >&2; exit 1; }
 cp "$NATIVE" "$BIN/xld-native-quality"
-chmod 755 "$BIN/xld-native-quality" "$BIN/parity"
+chmod 755 "$BIN/xld-native-quality"
 
 COMBINED=$ROOT/.work/tmp/quality-$TARGET.tsv
 printf '# target\t%s\n' "$TARGET" > "$COMBINED"
