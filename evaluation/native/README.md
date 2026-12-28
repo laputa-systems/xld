@@ -169,6 +169,7 @@ and output identity are exact):
 | `ce60656a1` + #1758 native methods (`get` as Result, `starts_with`, `find`) | 908 (62.2%) | 55.71% | — (`native-program` build fails, below) | — | — |
 | `780e3c1c1` + #1760 compound list stores | 916 (62.8%) | 67.16% | — (`native-program` build fails, below) | — | — |
 | `7444b2c97` + #1761 Str-map stores, #1762 argument binding | 973 (66.7%) | 68.10% | 50.8-55.1 / 50.2-54.5 s (load 23-30) | 20.3-24.0 / 19.9-23.7 s | 448 → 300 MB |
+| `c24530c4f` + #1763 `Bytes.utf8`, `decode_lossy`, narrowed null matches | 998 (68.4%) | 68.90%* | 61.2-62.1 / 60.6-61.3 s (load 34-40) | 24.9-25.1 / 24.6-24.6 s | 451 → 298 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -340,6 +341,28 @@ body, 0.93-1.19 s (~2% of interpreter wall). Remaining top-25 refused hotspots a
 from 916: `apply.relocated` 4.83, `object.parse` 1.58 (`text_at` → `names.decode`), `merge.rewrite`
 1.38 (`update_symbols` → `place_parts`), `select_with_roots` 0.91, `arrange.address_of` 0.70
 (`edges`), `read_symbol_columns` 0.65, `arrange.gather` 0.44.
+
+
+At `c24530c4f` (#1763 `Bytes.utf8`, `decode_lossy`, narrowed null matches) the package compiles
+998 of 1,459 (68.40%). The baseline profile `prof-68e-main.json` was lost when the host
+restart deleted the checkout (`.work/tmp` scratch), so it was regenerated on threadripper
+from the unchanged linker (`src/main.xsh` at `1dcd4b6` = same source as `4d893e8`) in the
+`68e80f1e6` lab image, load 13.9; its total exclusive time is 48.39 s rather than the loaded
+run's 62.47 s, so the weighted share is marked with an asterisk in the table and earlier
+seconds are not directly comparable. Against the regenerated profile the weighted exclusive
+is **68.90%** (33.34 s of 48.39 s). `native-program` builds clean and runs (2 alternating
+rounds, same interpreter, threadripper load 30-40): interpreter wall 62,060 / 61,239 ms, user
+61,339 / 60,593 ms, RSS 451.1 / 450.3 MB; native wall 25,084 / 24,933 ms, user 24,566 /
+24,634 ms, RSS 294.1 / 301.5 MB — wall median −59%, user −59%, RSS −33%; output SHA
+`e710c9c1…` identical, exit 0. Boundary: `calls=1868641 ns=1416671010` and `ns=1394037130`,
+750-760 ns per crossing including the native body, 1.39-1.42 s (~2.3% of interpreter wall).
+Remaining refused top-25 hotspots: `apply.relocated` 4.41 s (pipeline whose stages are not
+enumerate, pattern `ErrorTest`), `merge.rewrite` 1.01 s (calls uncovered `update_symbols` →
+`place_parts`: pattern of a variant with fields, `TagTest`), `object.parse` 1.01 s (calls
+uncovered `read_group`), `arrange.address_of` 0.63 s (calls uncovered `edges` →
+pipeline-not-enumerate), `select_with_roots` 0.49 s and `arrange.gather` 0.36 s
+(pipeline-not-enumerate), `gc.collect` 0.43 s (an owned `List(Record(...))`), `symbols.definition`
+0.37 s (calls uncovered `demangle.shown`), `merge.collect` 0.37 s (a store through a path).
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
