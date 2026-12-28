@@ -168,6 +168,7 @@ and output identity are exact):
 | `6ec6ad9ec` + #1759 slice/variant borrow fixes | 851 (58.3%) | 55.16% | 42.0-43.5 / 41.7-43.1 s (load 12-17) | 23.7-23.9 / 23.5-23.6 s | 452 → 305 MB |
 | `ce60656a1` + #1758 native methods (`get` as Result, `starts_with`, `find`) | 908 (62.2%) | 55.71% | — (`native-program` build fails, below) | — | — |
 | `780e3c1c1` + #1760 compound list stores | 916 (62.8%) | 67.16% | — (`native-program` build fails, below) | — | — |
+| `7444b2c97` + #1761 Str-map stores, #1762 argument binding | 973 (66.7%) | 68.10% | 50.8-55.1 / 50.2-54.5 s (load 23-30) | 20.3-24.0 / 19.9-23.7 s | 448 → 300 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -325,6 +326,20 @@ anything but an optional), `gc.collect` 0.52 / `got.collect` 0.45 / `symbols.def
 (`Str` in `Map` membership). The `native-program` still fails at `780e3c1c1` with the three
 `rt.text_map_get` E0502s (fixed by the XSH captain's #1762, not yet in that commit); no
 wall/RSS number for 916.
+
+At `7444b2c97` (#1761 Str-keyed map stores and membership, #1762 argument binding for the new
+`rt` helpers) the package compiles 973 of 1,459 (66.68%) and profile-weighted exclusive time
+is **68.10%** (42.54 s of 62.47 s); the `native-program` builds clean and runs. Bench (2
+alternating rounds, same interpreter, threadripper load 23-30): interpreter wall 50,751 /
+55,054 ms, user 50,201 / 54,514 ms, RSS 447.1 / 449.6 MB; native wall 20,285 / 23,969 ms,
+user 19,896 / 23,716 ms, RSS 297.3 / 303.6 MB — wall median −58% (2.3x), user −59%,
+RSS −33%. Output SHA `e710c9c1…` identical, exit 0. Boundary: `calls=1800593
+ns=927540424` and `ns=1186351217` — fewer crossings than at 851 (1.80 M against 2.46 M,
+more work is inside compiled functions now), 515-659 ns per crossing including the native
+body, 0.93-1.19 s (~2% of interpreter wall). Remaining top-25 refused hotspots are unchanged
+from 916: `apply.relocated` 4.83, `object.parse` 1.58 (`text_at` → `names.decode`), `merge.rewrite`
+1.38 (`update_symbols` → `place_parts`), `select_with_roots` 0.91, `arrange.address_of` 0.70
+(`edges`), `read_symbol_columns` 0.65, `arrange.gather` 0.44.
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
