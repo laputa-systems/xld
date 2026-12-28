@@ -697,3 +697,14 @@ against new wall 49.5/64.3/66.7 s and user 51.9/64.3/65.9 s — the signs flip w
 there is no consistent difference. `conformance/perf.tsv` is re-recorded with these runs so the
 ratchet gates against the current measurement; re-record both architectures in a quiet window
 when the hosts clear.
+
+The aarch64 quiet-window re-record landed at `9eadfc7` (main `334a970`, pin `release-12ec751eb`,
+image `xld-lab:933e2970f881ea6a`, 3 rounds, in-VM max load 0.57, host load1 4.5-5.6): xld wall
+16,348 / 16,513 / 16,467 ms (median 16.47 s; the loaded record was 36.36 s), user 16,135 /
+16,310 / 16,242 ms, mold 104-118 ms, phase CPU ticks 1,635 (was 3,717; select 258, merge 449,
+relocate 447), phase wall total 15,417 ms, execution bytes 7,604,246,965, count 35,364,585,
+peak 251,037,822 B, max RSS 455.8 MB, output SHA `f6adabb3…` unchanged, verify/behavior/compare
+ok, ratchet no regression. The earlier `68e80f1e6` aarch64 quiet-window row was 25.94 s and
+2,858 ticks; the drop to 16.47 s and 1,635 ticks is the `12ec751eb` pin bump plus the quieter
+window. The x86_64 quiet-window re-record is still pending (threadripper was shared when the
+pin rows were taken).
