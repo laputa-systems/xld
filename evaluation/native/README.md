@@ -490,10 +490,11 @@ interpreter wall); the crossing count fell from 1.82 M because `object.parse`/`r
 native on both sides of the call.
 
 At `9b3c10150` (#1776 list concat / owned-list operations; the later `ed6672896` (#1783),
-`d13e1ce55` (#1784) and `9d61fff3f8` (#1786) are docs/TODO only and compile the same 1,220
-functions; re-runs at `d13e1ce55`, load 10.5-15.8: interpreter 37.3/34.8 s vs native 9.35/8.72 s,
-boundary 1.12-1.17 s, and at `9d61fff3f8`, load 8.0-10.6: interpreter 34.4/34.8 s vs native
-7.92/8.26 s, boundary 0.97-1.01 s) the package compiles 1,220 of 1,459
+`d13e1ce55` (#1784), `9d61fff3f8` (#1786) and `eec9a304e` (#1788) are docs/TODO only and compile
+the same 1,220 functions; re-runs at `d13e1ce55`, load 10.5-15.8: interpreter 37.3/34.8 s vs
+native 9.35/8.72 s, boundary 1.12-1.17 s; at `9d61fff3f8`, load 8.0-10.6: interpreter 34.4/34.8 s
+vs native 7.92/8.26 s, boundary 0.97-1.01 s; at `eec9a304e`, load 9.4-13.3: interpreter
+40.3/33.7 s vs native 8.76/7.93 s, boundary 0.92-1.07 s) the package compiles 1,220 of 1,459
 functions (83.61%, +52) and profile-weighted exclusive time jumps to **83.00%** (40.17 s of
 48.39 s, +5.87 pp). The new set covers almost everything that was refused for owned lists:
 `contracts/object.xsh.concat_symbols`, `layout/merge.xsh.rewrite` (1.01 s), `layout/arrange.xsh.gather`,
