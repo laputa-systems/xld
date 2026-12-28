@@ -134,7 +134,17 @@ wall 15.86 s (was 16.47 s) and ticks 1,482 (was 1,541), allocations unchanged, o
 identical; x86_64 deterministic rows unchanged with wall/ticks recorded under host load
 ([performance.md](performance.md)). The native translator at that pin compiles 1,117 of 1,459
 functions (74.42% profile-weighted, 3.0x wall, RSS -29%) — [performance.md](performance.md) and
-`evaluation/native/README.md`. The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
+`evaluation/native/README.md`. The pin `release-ed6672896` (#1775 StmtLoop, #1776 list concat,
+#1781 strmatch, #1764 native-kit relocation proof, #1774 store path, docs) followed at `b72b206`
+(locks `276130c`, image `xld-lab:1c981fba41f37876`): both native matrices clean, quiet-window
+perf re-recorded on both architectures (aarch64 wall 15.11 s / 1,436 ticks, x86_64 36.61 s /
+3,341 ticks, allocations and output identical), and the translator compiles 1,220 of 1,459
+functions (83.00% profile-weighted, 4.0x wall, RSS -34%) — `evaluation/native/README.md`. The
+six-kernel Rust-parity quality ratchet (`conformance/quality.tsv`, `make quality`) has its quiet
+baseline at XSH `ed6672896` and reports `native_vs_baseline` per kernel; the owner steering of
+2026-12-28 (generic native-to-interpreted calls for unsupported callees, with `apply.relocated`
+and its transitive demangler dependency as the motivating workload; code-quality emphasis) is
+recorded below. The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
 is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
 in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
 compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh

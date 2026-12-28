@@ -759,6 +759,48 @@ re-recorded in a quiet window (load 5-8, three rounds, medians): phases select 1
 3,503 CPU ticks, 0.04% fewer allocations at the same peak; the `conformance/perf.tsv` x86_64
 rows are this quiet-window run.
 
+## Pin `release-ed6672896` (#1775 StmtLoop, #1776 list concat, #1781 strmatch, #1764)
+
+`b72b206` pinned `release-ed6672896e713b85393110267d030d65f04df7c6` (18 assets; Test and Lint
+green): #1774 store through list-element paths, #1775 `StmtLoop`, #1776 list concat / owned-list
+operations, #1781 `ExprStrMatch`/`StmtStrMatch`, #1780/#1782/#1783/#1784/#1786 docs/TODO,
+#1764 the native-kit relocation proof (merged; it touches only `experiments/native-kit` and
+its workflow). xsh/xsht sha256: aarch64-apple-darwin `bbaf0189…`/`a44c7641…`,
+aarch64-linux-musl `52aed984…`/`fb85e4f0…`, x86_64-linux-musl `13a78555…`/`8dbf6837…`.
+`276130c` refroze the lab locks for image `xld-lab:1c981fba41f37876`: x86_64 from a full lab
+rebuild on threadripper; the arm64 image was assembled from the previous lab image plus the
+release's verified aarch64-linux binaries (with permissions and entrypoint restored to the
+prior image's configuration); `/opt/xsh` digests match `tools.toml` and `dev/lab/tools.sh check`
+passes. A first attempt accidentally pinned `release-1c99bf397` (18 assets, but pre-#1775/#1776);
+reverted at `f8d02ba` before any image or lock was built.
+
+Matrices at the pin are clean on both architectures: x86_64 dynamic 433/433, ladder 36/36
+native and 36/36 emulated, static 54/54, no recorded pass lost; aarch64 dynamic 395/395,
+ladder 36/36 and 36/36 emulated, static 46/46, no recorded pass lost. The translator at this
+pin compiles 1,220 of 1,459 functions (83.00% profile-weighted, 4.0x wall; `evaluation/native/README.md`).
+
+Runtime-only deltas against the previous pin `release-34d13701b` (main `292bc96` rows):
+
+| pin `ed6672896` vs `34d13701b` | aarch64 (quiet window, in-VM max load 0.77, host ~5-6) | x86_64 (quiet window, max load 6) |
+| --- | --- | --- |
+| wall | 15,108 ms (was 15,856, -4.7%) | 36,614 ms (was 38,823, -5.7%) |
+| user + system | 15,000 ms (was 15,713, -4.5%) | 36,470 ms (was 36,388, +0.2%) |
+| phase CPU ticks | 1,436 (was 1,482, -3.1%) | 3,341 (was 3,503, -4.6%) |
+| execution allocation bytes | 7,604,173,686 (was 7,604,555,022, -0.005%) | 7,196,326,931 (was 7,196,338,287, -0.0002%) |
+| allocation count | 35,360,755 (was 35,376,644, -0.045%) | 33,962,150 (was 33,962,618, -0.001%) |
+| execution peak | 251,037,942 B | 226,638,062 B |
+| max RSS | 426.4 MB (was 423.3 MB) | 424.3 MB (was 422.0 MB) |
+| output SHA-256 | `f6adabb3…` unchanged | `e710c9c1…` unchanged |
+
+The aarch64 rows are the second of two runs (the first at host load 8-12 gave 16.6 s / 1,652
+ticks; the re-run at host load ~5-6 gave 15.1 s / 1,436 ticks; phases select 2,372 ms, merge
+4,213 ms, relocate 4,192 ms, gc 947 ms, layout 724 ms, resolve 713 ms, dynamic 355 ms, total
+14,366 ms; mold 97 ms). The x86_64 rows are likewise the second run (the first at load 6.5-9
+with a 15-minute average of 11 gave 40.4 s / 3,769 ticks; the re-run at load 3-6 gave 36.6 s /
+3,341 ticks; phases select 14.7 s, merge 7.5 s, relocate 5.4 s, gc 1.8 s, layout 1.2 s, resolve
+1.3 s, dynamic 0.7 s, total 33.6 s; mold 235 ms). Both re-runs also ratcheted clean against the
+previous baseline before being recorded.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
