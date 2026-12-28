@@ -165,6 +165,7 @@ and output identity are exact):
 | `e4e66fde7` + Result patterns, `StmtMatch`, if-let, bytes slice (#1753/#1754) | 788 (54.0%) | 54.42% | 49.5-56.2 / 49.0-55.6 s (load 24-30); quiet re-run 44.7-48.2 / 44.2-47.8 s (load 16-20) | 28.6-35.7 / 28.2-34.5 s; quiet 25.9-25.2 / 25.6-25.0 s | 433 → 304 MB |
 | `eb3317c86` + slice expressions, dense `List` constants (#1756) | 827 (56.7%) | 54.93% | — (`native-program` build fails, below) | — | — |
 | `899eaf93c` + enum variants with fields (#1755) | 851 (58.3%) | 55.16% | — (`native-program` build fails, below) | — | — |
+| `6ec6ad9ec` + #1759 slice/variant borrow fixes | 851 (58.3%) | 55.16% | 42.0-43.5 / 41.7-43.1 s (load 12-17) | 23.7-23.9 / 23.5-23.6 s | 452 → 305 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -278,8 +279,15 @@ E0716s above, and six E0502 borrow errors from #1755's variant construction with
 `rt.tag(path, name, vec![<field expression calling rt / a compiled helper>])` (for example
 `rt.tag("...BuildId", "Hex", vec![match { let a0 = s0; let prior = rt.enter_call(28, ...);
 let result = xsh_28_build_id_bytes(rt, image, a0); rt.leave_call(prior); result }? ...])`),
-the same shape as the #1751 bytes-call borrow. Both reported to the XSH captain; no wall/RSS
-number for 851.
+the same shape as the #1751 bytes-call borrow. Both reported to the XSH captain and fixed in
+#1759 (`6ec6ad9ec`: bytes loop heads bind the value before `.borrow()`, variant fields are
+bound to locals before `rt.tag`). At `6ec6ad9ec` the `native-program` builds clean and runs
+(851 functions, 2 alternating rounds, same interpreter, threadripper load 12-17): interpreter
+wall 43,478 / 42,046 ms, user 43,144 / 41,728 ms, RSS 452.4 / 422.1 MB; native wall 23,922 /
+23,650 ms, user 23,584 / 23,461 ms, RSS 305.3 / 303.7 MB — wall median −44%, user −44%,
+RSS −33%. Output SHA `e710c9c1…` identical, exit 0. Boundary: `calls=2458839
+ns=659715366` and `ns=667958083`, 268-272 ns per crossing including the native body, 0.66 s
+(~1.5% of interpreter wall).
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
