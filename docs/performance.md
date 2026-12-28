@@ -781,7 +781,8 @@ combined run with `conformance/quality.tsv`:
 
 - **gated:** every engine exits 0 in every round; the printed checksum agrees across rounds and
   engines and with the baseline `value`; the workload count matches the baseline; native median
-  user CPU is at most 1.25x the baseline plus 2 ms;
+  user CPU is at most 1.6x the baseline plus 2 ms (the bound absorbs host-load differences —
+  record the baseline in a quiet window, and read the interpreter column as the load signal);
 - **reported:** interpreter and Rust medians, `interp/native` and `native/rust` ratios, and
   `native_vs_baseline` (the per-kernel native user-CPU change against the recorded baseline, so
   codegen improvements and regressions are visible per run).

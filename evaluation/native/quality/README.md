@@ -13,8 +13,32 @@ checksum agreement), `results/<kernel>-<target>.tsv` (raw rows).
 Permanent ratchet: `conformance/quality.tsv` records the medians; `dev/quality.sh` (`make quality`)
 rebuilds the native-program at `XSH_REPO`'s `XSH_REF`, runs the six kernels in the lab and gates
 through `dev/quality-report.xsh` (exit status, checksum agreement and the baseline, workload count,
-native user CPU within 1.25x plus 2 ms); `make quality-record` rewrites the baseline and the raw
+native user CPU within 1.6x plus 2 ms); `make quality-record` rewrites the baseline and the raw
 rows here. See `docs/performance.md` ("Native code-quality ratchet").
+
+## Quiet-window baseline (XSH `ed6672896`, xld `684c94c`, threadripper load 4-6)
+
+The ratchet baseline is recorded in a quiet window so its absolute user-CPU numbers are usable.
+`dev/quality.sh --record` at XSH `ed6672896` (#1774/#1775/#1776/#1781/#1782/#1783 in; kernels
+still 9 of 10 compiled, `main` refused for the captured variable `args` and `StmtPrint`;
+`parity` built in the xsh-test image with `-C linker=clang`), 3 alternating rounds, load 4.0-5.9:
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `search` | 4,370 ms | 102 ms | 4 ms | 43x | 26x |
+| `adler` | 560 ms | 39 ms | < 1 ms | 14x | >= 50x |
+| `wordmix` | 1,323 ms | 4 ms | 1 ms | 331x | ~4x (1 ms granularity) |
+| `listsum` | 80 ms | 4 ms | < 1 ms | 20x | >= 10x |
+| `elfread` | 2,565 ms | 41 ms | < 1 ms | 63x | >= 40x |
+| `merge` | 5,622 ms | 78 ms | 4 ms | 72x | 20x |
+
+The ratios are the load-independent part: against the earlier loaded run at 2797fea74 (load
+30-50: search 9,646/235/9 ms, adler 1,168/84/<1, wordmix 3,041/12/1, listsum 164/10/<1,
+elfread 5,617/98/2, merge 12,730/236/9) both columns fell together (~2.2-2.6x) with the host
+load and the native/Rust ratio is unchanged (search 26x, merge 26x -> 20x, wordmix ~12x -> 4x
+at 1 ms granularity) — no measured codegen movement yet at ed6672896, so the ratchet now
+reports `native_vs_baseline` per kernel against this quiet baseline and the bound is 1.6x plus
+2 ms to absorb host-load differences; read the interpreter column as the load signal.
 
 ## Setup
 

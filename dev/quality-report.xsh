@@ -212,7 +212,7 @@ proc report(found: Candidate, base: Map[Str]) -> Bool {
       Err(_) => ()
     }
     if let recorded_native = base_int(base, f"{kernel}.xsh_native_user_ms") {
-      let bound = recorded_native + recorded_native / 4 + 2
+      let bound = recorded_native + recorded_native * 3 / 5 + 2
       if native > bound {
         print f"  ratchet: {kernel} native user CPU grew from {recorded_native} to {native} ms"
         bad = true
