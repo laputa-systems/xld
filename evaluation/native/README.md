@@ -489,10 +489,11 @@ ms, user 12,286 / 12,218 ms, RSS 306.4 / 306.4 MB — wall median **−70% (3.3x
 interpreter wall); the crossing count fell from 1.82 M because `object.parse`/`read_crel` are now
 native on both sides of the call.
 
-At `9b3c10150` (#1776 list concat / owned-list operations; the later `ed6672896` (#1783) and
-`d13e1ce55` (#1784) are docs/TODO only and compile the same 1,220 functions; a second run at
-`d13e1ce55`, load 10.5-15.8: interpreter 37.3/34.8 s vs native 9.35/8.72 s, boundary 1.12-1.17 s)
-the package compiles 1,220 of 1,459
+At `9b3c10150` (#1776 list concat / owned-list operations; the later `ed6672896` (#1783),
+`d13e1ce55` (#1784) and `9d61fff3f8` (#1786) are docs/TODO only and compile the same 1,220
+functions; re-runs at `d13e1ce55`, load 10.5-15.8: interpreter 37.3/34.8 s vs native 9.35/8.72 s,
+boundary 1.12-1.17 s, and at `9d61fff3f8`, load 8.0-10.6: interpreter 34.4/34.8 s vs native
+7.92/8.26 s, boundary 0.97-1.01 s) the package compiles 1,220 of 1,459
 functions (83.61%, +52) and profile-weighted exclusive time jumps to **83.00%** (40.17 s of
 48.39 s, +5.87 pp). The new set covers almost everything that was refused for owned lists:
 `contracts/object.xsh.concat_symbols`, `layout/merge.xsh.rewrite` (1.01 s), `layout/arrange.xsh.gather`,
