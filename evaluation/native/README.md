@@ -557,6 +557,41 @@ the interpreted leaf alone is ~2,786 ns/call. Startup (count 10): 4.8 ms interpr
 the per-call boundary cost from the native body and confirms that a compiled leaf pays off at
 roughly 50x its interpreted time.
 
+### Hybrid execution evidence (native-to-interpreted calls for unsupported callees)
+
+The 2026-12-28 owner steering asks XSH for a generic native-to-interpreted call boundary so an
+otherwise compilable kernel is not held interpreted by a transitive, rarely taken callee. The
+motivating workload is the unchanged linker at `9b3c10150` (83.0% profile-weighted; `prof-68e-main.json`,
+48.39 s of exclusive proc/pure time in the fixture link):
+
+- `reloc/apply.xsh.relocated` is the largest interpreted function and the largest hotspot left:
+  **5,119 calls, 4,413 ms exclusive, 8,012 ms inclusive** — 9.1% of exclusive time and 16.6% of
+  the link's inclusive time under its call tree. Every other function on the path compiles
+  (`concat_symbols`, `merge.rewrite`, `select_with_roots`, `gc.collect` landed at #1776;
+  `got_relaxation`, `linktime_site` are small leaves).
+- The block is transitive: `relocated` calls `got_relaxation` (13 calls per link) →
+  `linktime_site` (13) → `symbols.definition` (13 of its 219,697 calls) → `demangle.shown` →
+  `demangle.display`, refused because the C++ demangler recurses (`function_type`, `array_type`,
+  `member_pointer`, `expand`, `read_type`, `name`, `nested`, `special`, `template_args`, plus
+  `ExprSelfCall` in `template_arg`/`unqualified` and `Tag`-in-`List(Tag)` membership in `wrap`).
+- The demangler itself is cheap: all `demangle/*.xsh` functions together take **169 ms
+exclusive (0.35% of the link)**; `demangle_cpp` is called 24,556 times (34.8 ms exclusive,
+170 ms inclusive) mostly from version names (`linker/versioning.xsh`), and `shown` is on
+  diagnostic paths only. Paying a boundary per call — the measured crossing cost is ~430-1000 ns
+  including the native body (section above) — for 13 calls per link (~12 us) instead of leaving
+  8.0 s of inclusive time interpreted is the trade the boundary buys.
+- What the boundary must preserve, as specified to XSH: verified native-to-interpreted call
+  boundaries with explicit verification, correct error propagation, resource semantics (no leak
+  on unwind), bounded interruption behaviour, call-depth limits carried across the boundary,
+  error attribution (source positions) and interpreter/native differential qualification; then
+  measure crossing frequency and overhead on this fixture and the whole-program xld gate.
+
+XSH owns the boundary as a compiler capability; xld re-measures coverage, crossing counts,
+overhead and the fixture bench once it exists, and the six-kernel Rust-parity ratchet
+(`conformance/quality.tsv`, `make quality`) carries measured code-quality deltas as codegen
+work (typed arithmetic, container access, polling) lands. No linker-specific compiler
+exceptions, PGO or safety-semantic relaxation.
+
 ## Whole-program build gate (`evaluation/native/wholeprogram.sh`)
 
 Several XSH translator improvements raised nominal coverage but emitted Rust that failed borrow

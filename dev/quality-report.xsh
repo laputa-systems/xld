@@ -183,7 +183,16 @@ proc report(found: Candidate, base: Map[Str]) -> Bool {
     }
     let ratio_interp = if native > 0 { f"{(interp + native / 2) / native}x" } else { "n/a" }
     let ratio_rust = if rust > 0 { f"{(native + rust / 2) / rust}x" } else { "n/a" }
-    print f"  {kernel}: work={count} value={value} interp={interp} ms native={native} ms rust={rust} ms  interp/native={ratio_interp} native/rust={ratio_rust}"
+    var delta = ""
+    if let recorded_native = base_int(base, f"{kernel}.xsh_native_user_ms") {
+      if recorded_native > 0 {
+        let tenths = ((native - recorded_native) * 1000 + recorded_native / 2) / recorded_native
+        let sign = if tenths < 0 { "-" } else { "+" }
+        let magnitude = if tenths < 0 { -tenths } else { tenths }
+        delta = f" native_vs_baseline={sign}{magnitude / 10}.{magnitude % 10}%"
+      }
+    }
+    print f"  {kernel}: work={count} value={value} interp={interp} ms native={native} ms rust={rust} ms  interp/native={ratio_interp} native/rust={ratio_rust}{delta}"
     match base.get(f"{kernel}.count") {
       Ok(recorded_count) => {
         if recorded_count != count {

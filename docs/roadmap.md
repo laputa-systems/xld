@@ -144,6 +144,22 @@ with `Bytes` parameters (27.3 s exclusive), module-qualified calls (17.8 s), com
 (14.9 s), `ExprBytes` (8.0 s), `ExprPipeline` (6.2 s) and `StmtMatch` (5.7 s); XSH owns the
 translator work, xld re-measures end to end after each tranche.
 
+Owner steering (2026-12-28): after 83.0% profile-weighted coverage (1,220 of 1,459 functions at
+`9b3c10150`, 4.0x wall, RSS -34%, byte-identical), the operator asked for **generic
+native-to-interpreted calls for unsupported callees** as the next compiler capability — an
+otherwise compilable relocation kernel (`apply.relocated`, blocked transitively by the
+recursive C++ demangler on an uncommon path) should not stay interpreted. It is a generic
+hybrid-execution boundary (verified native-to-interpreted calls, error propagation, resource
+semantics, bounded interruption, call-depth limits, crossing counts and overhead measured,
+interpreter/native differential qualification), not a linker-specific exception; XSH scopes
+and owns the boundary, xld supplies the motivating workload (`evaluation/native/README.md`,
+"Hybrid execution evidence") and re-measures crossing counts and overhead once it exists. In
+parallel: keep closing genuine translator gaps and shift optimization capacity toward
+generated code quality (typed arithmetic, container access, polling overhead) using the
+evaluation/native/quality Rust-parity kernels (`conformance/quality.tsv`, `make quality`) and
+the whole-program xld gate, recording measured deltas as codegen work lands. No
+linker-specific compiler exceptions, PGO or safety-semantic relaxation.
+
 ### Known gaps to carry into later units
 
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
