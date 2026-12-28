@@ -178,6 +178,7 @@ and output identity are exact):
 | `506665d2e` + #1774 chunked store path | 1130 (77.5%) | 74.96%* | 46.6-51.9 / 46.1-51.4 s (load 19-24) | 15.4-15.3 / 14.9-15.0 s | 421 → 307 MB |
 | `1c99bf397` + #1781 `ExprStrMatch`/`StmtStrMatch`, #1764/#1780 merges | 1140 (78.1%) | 74.96%* | 35.9-30.7 / 35.6-30.4 s (load 5.7-10.7) | 10.9-10.1 / 10.8-10.0 s | 452 → 306 MB |
 | `3b3987944` + #1775 `StmtLoop`, #1782 docs | 1168 (80.1%) | 77.13%* | 41.2-41.2 / 40.9-41.0 s (load 12-14) | 12.4-12.4 / 12.3-12.2 s | 452 → 306 MB |
+| `9b3c10150` + #1776 list concat and owned-list patterns | 1220 (83.6%) | 83.00%* | 36.9-40.7 / 36.6-40.4 s (load 9.9-10.4) | 9.5-9.7 / 9.4-9.6 s | 454 → 300 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -487,6 +488,31 @@ ms, user 12,286 / 12,218 ms, RSS 306.4 / 306.4 MB — wall median **−70% (3.3x
 `ns=992111083`, ~645 ns per crossing including the native body, ~0.99-1.01 s (~2.4% of
 interpreter wall); the crossing count fell from 1.82 M because `object.parse`/`read_crel` are now
 native on both sides of the call.
+
+At `9b3c10150` (#1776 list concat / owned-list operations) the package compiles 1,220 of 1,459
+functions (83.61%, +52) and profile-weighted exclusive time jumps to **83.00%** (40.17 s of
+48.39 s, +5.87 pp). The new set covers almost everything that was refused for owned lists:
+`contracts/object.xsh.concat_symbols`, `layout/merge.xsh.rewrite` (1.01 s), `layout/arrange.xsh.gather`,
+`layout/debug_sort.xsh.sort_chunks`, `resolve/select.xsh.select_with_roots` (0.49 s) and
+`resolve/gc.xsh.collect` (0.43 s), demangler assembly (`demangle/cpp.xsh.push`, `pushed`,
+`reversed`, `quals_of`, `demangle/rust.xsh.ident_text`, `punycode`), the emit/image writers
+(`emit/image.xsh.pack_image`, `ordered_pack`, `emit/relocatable.xsh.write`, `emit/compressed.xsh.encode`,
+`emit/separate_debug.xsh.with_debuglink`), `codec/zstd_writer.xsh.*` (8 fns), `linker/ehframe.xsh.construct`,
+`linker/versioning.xsh.resolve_import`, `dynamic/relr.xsh.android`, `report/dependencies.xsh.lines`,
+`debug/inputs.xsh.read_units`/`read_pubnames`, `version/matcher.xsh.build`, `link.xsh.relocatable_part`.
+What stays interpreted in the top-25: `apply.relocated` 4.41 s — its chain still ends at
+`demangle/demangle.xsh.display`, refused for **recursion** (the C++ demangler's recursive
+`function_type`/`array_type`/`member_pointer`/`expand`/`read_type`/`name`/`nested`/`special`/
+`template_args` and `template_arg`/`unqualified` `ExprSelfCall`, plus membership of `Tag` in
+`List(Tag)` in `wrap`) — and `symbols.definition` 0.37 s through the same `demangle.shown`,
+plus `merge.collect` 0.37 s (a nested store into a list of `Map(Int, Record)`). Unlock ranking
+is now: a checked or compound store (+0.63 s, 5 fns), a block without a value, recursion
+(+0.08 s, 11 fns), record-target-not-key-value, a computed default, a call inside an operand.
+Bench (2 alternating rounds, threadripper load 9.9-10.4): interpreter wall 36,851 / 40,745 ms,
+user 36,619 / 40,442 ms, RSS 453.9 / 453.6 MB; native wall 9,481 / 9,666 ms, user 9,381 / 9,555
+ms, RSS 299.3 / 300.9 MB — wall median **−75% (4.0x)**, user −75%, RSS −34%; output SHA
+`e710c9c1…` identical, exit 0. Boundary: `calls=1168901 ns=1115299477` and `ns=1165422851`,
+~954-997 ns per crossing including the native body, 1.12-1.17 s (~2.9-3.2% of interpreter wall).
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
