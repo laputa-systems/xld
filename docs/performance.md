@@ -706,5 +706,12 @@ relocate 447), phase wall total 15,417 ms, execution bytes 7,604,246,965, count 
 peak 251,037,822 B, max RSS 455.8 MB, output SHA `f6adabb3…` unchanged, verify/behavior/compare
 ok, ratchet no regression. The earlier `68e80f1e6` aarch64 quiet-window row was 25.94 s and
 2,858 ticks; the drop to 16.47 s and 1,635 ticks is the `12ec751eb` pin bump plus the quieter
-window. The x86_64 quiet-window re-record is still pending (threadripper was shared when the
-pin rows were taken).
+window.
+
+The x86_64 quiet-window re-record landed at main `c1b7402` (pin `release-12ec751eb`, 3 rounds,
+threadripper load 8.8-9.2): xld wall 39,816 / 39,040 / 38,343 ms (median 39.04 s; the loaded
+record was 45.66 s), user 39,048 / 38,235 / 37,581 ms, mold 400 ms, phase CPU ticks 3,788 (was
+4,614; select 1,696, merge 801, relocate 635), phase wall total 38,337 ms, execution bytes
+7,196,614,255, count 33,974,892, peak 226,638,062 B, max RSS 426.6 MB (stats 452.5 MB), output
+SHA `e710c9c1…` unchanged, verify/behavior/compare ok, ratchet no regression. The earlier quiet
+row at `68e80f1e6` was 35.9 s / 3,473 ticks; the load 17-21 pin record was 45.7 s / 4,614 ticks.
