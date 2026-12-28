@@ -756,3 +756,33 @@ The aarch64 run was taken in a quiet window (in-VM max load 2, host load1 ~4): p
 shared (load 24-28, phases select 24.3 s, merge 11.9 s, relocate 8.3 s); the deterministic
 rows are the measurement, the wall and tick rows are context only, and the x86_64 baseline
 should be re-recorded in a quiet window when threadripper clears.
+
+## Native code-quality ratchet
+
+`conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
+[`evaluation/native/quality`](../evaluation/native/quality/README.md) (`search`, `adler`, `wordmix`,
+`listsum`, `elfread`, `merge`). Coverage says how much of the linker compiles natively; this ratchet
+says how the compiled code compares with equivalent Rust on the same algorithms, inputs and
+checksums, so a translator or runtime change that keeps coverage but slows the generated code fails
+a gate instead of passing silently.
+
+```
+XSH_REPO=~/xsh QUALITY_IMAGE=xsh-test:latest QUALITY_TARGET=~/xsh-p1-target sh dev/quality.sh   # make quality
+XSH_REPO=~/xsh QUALITY_IMAGE=xsh-test:latest QUALITY_TARGET=~/xsh-p1-target sh dev/quality.sh --record
+```
+
+`dev/quality.sh` builds `native-lex` and the generated `native-program` for `kernels.xsh` at
+`XSH_REPO`'s `XSH_REF` (default `origin/master`), builds `parity.rs` with `rustc -O` for
+`x86_64-unknown-linux-musl`, and runs three alternating rounds of interpreter, native-program and
+Rust per kernel inside the pinned lab image (`dev/lab.sh`). `dev/quality-report.xsh` compares the
+combined run with `conformance/quality.tsv`:
+
+- **gated:** every engine exits 0 in every round; the printed checksum agrees across rounds and
+  engines and with the baseline `value`; the workload count matches the baseline; native median
+  user CPU is at most 1.25x the baseline plus 2 ms;
+- **reported:** interpreter and Rust medians, `interp/native` and `native/rust` ratios.
+
+`--record` (or `make quality-record`) rewrites the target's baseline rows and the raw kernel TSVs
+under `evaluation/native/quality/results/`. The current x86_64 baseline is the run at XSH
+`2797fea74` recorded in the README there: native is 14-253x faster than the interpreter and
+1.3-50x slower than Rust (the word-mix loop is closest, the byte loop and field reader furthest).

@@ -6,9 +6,15 @@ algorithms, representations and inputs, to attribute the residual overhead betwe
 coverage limits and execution-efficiency limits. Findings go to the XSH native-compiler campaign;
 no competing compiler lives here.
 
-Files: `kernels.xsh` (four kernels), `parity.rs` (the same four in Rust: `Vec<i64>`, `&[u8]`,
+Files: `kernels.xsh` (six kernels), `parity.rs` (the same six in Rust: `Vec<i64>`, `&[u8]`,
 `u64`), `run.xsh` (alternating rounds of interpreter, `native-lex package` build, Rust, with
 checksum agreement), `results/<kernel>-<target>.tsv` (raw rows).
+
+Permanent ratchet: `conformance/quality.tsv` records the medians; `dev/quality.sh` (`make quality`)
+rebuilds the native-program at `XSH_REPO`'s `XSH_REF`, runs the six kernels in the lab and gates
+through `dev/quality-report.xsh` (exit status, checksum agreement and the baseline, workload count,
+native user CPU within 1.25x plus 2 ms); `make quality-record` rewrites the baseline and the raw
+rows here. See `docs/performance.md` ("Native code-quality ratchet").
 
 ## Setup
 
