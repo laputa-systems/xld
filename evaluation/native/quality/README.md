@@ -12,34 +12,45 @@ checksum agreement), `results/<kernel>-<target>.tsv` (raw rows).
 
 ## Setup
 
-- xld `4d64bc4` (unchanged source), XSH master `9ea4cafc2` (same translator as `c24530c4f`),
+- xld `168df35` (unchanged source), XSH master `2797fea74` (translator same as `54171c8ed`),
   `xld-lab:933e2970f881ea6a` image on threadripper (x86_64).
-- `native-lex-master package evaluation/native/quality/kernels.xsh`: **6 of 7 functions
-  compiled** (`main` is refused: the captured variable `args`, `StmtPrint`). The four kernels
-  and their bodies are native.
+- `native-lex-master package evaluation/native/quality/kernels.xsh`: **9 of 10 functions
+  compiled** (`main` is refused for the captured variable `args` and `StmtPrint`); the six
+  kernels and their helpers (`locate`, `u64`, `adler`, `search`, `elfread`, `merge`, `wordmix`,
+  `listsum`, `adler_loop`) are native.
 - `parity` built with `rustc -O --target x86_64-unknown-linux-musl` (rustc 1.100.0, static-pie).
-- Each kernel: 3 alternating rounds; threads on the host were busy (load 29-50), so user CPU time
-  is used for the ratios. All printed checksums agreed across interpreter, xsh-native and Rust.
+- Each kernel: 3 alternating rounds (interpreter, xsh-native, rust; reversed in even rounds),
+  host load 30-50 on threadripper, so user CPU time is used. All printed checksums agreed across
+  the three engines (`results/<kernel>-x86_64.tsv`).
 
-## Results (x86_64 threadripper, load 29-50, so user CPU time and marginal slopes)
+## Results at `2797fea74` (median user CPU; x86_64 threadripper)
 
-Small-count 3-round runs (`results/<kernel>-x86_64.tsv`; all checksums identical across
-interpreter, xsh-native and Rust) plus larger-count one-off slopes (`search 0/1M/2M`,
-`adler 1/3000`, `listsum 0/100000`, `wordmix 100M`) that separate the ~7-20 ms native startup
-from per-iteration cost:
+| kernel | work | interpreter | xsh-native | Rust | interp / native | native / Rust |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `search` | 1M `locate` calls (binary search over 256-int `List[Int]`) | 9,646 ms (9.6 us/call) | 235 ms (235 ns/call) | 9 ms (9 ns/call) | 41x | 26x |
+| `adler` | 30 x 64 KiB Adler-32 over `Bytes` | 1,168 ms (594 ns/byte) | 84 ms (43 ns/byte) | < 1 ms (< 0.5 ns/byte) | 14x | >= 50x |
+| `wordmix` | 1M iterations, 64-bit xorshift (`word_shl`/`word_shr`/`word_xor`) | 3,041 ms (3.0 us/iter) | 12 ms (12 ns/iter) | 1 ms (1 ns/iter) | 253x | ~10x* |
+| `listsum` | 1,000 x 256 indexed `List[Int]` reads | 164 ms (640 ns/elem) | 10 ms (39 ns/elem) | < 1 ms (< 4 ns/elem) | 16x | >= 10x* |
+| `elfread` | 1M bounds-checked little-endian u64 reads (`bytes.read_le`) | 5,617 ms (5.6 us/read) | 98 ms (98 ns/read) | 2 ms (2 ns/read) | 57x | 49x |
+| `merge` | 10,000 sorted merges of two 256-int lists (dedupe/compaction) | 12,730 ms (2.5 us/element) | 236 ms (46 ns/element) | 9 ms (1.8 ns/element) | 54x | 26x |
 
-| kernel | work | interpreter | xsh-native | Rust | per-unit interp / native | native / Rust |
-| --- | --- | ---: | ---: | ---: | --- | ---: |
-| `search` | 1M `locate` calls (binary search, 256-int `List[Int]`) | 6,060 ms | 140 ms (startup 7 ms; slope ~150-160 ns/call) | 6 ms (~6 ns/call) | 43x (~40 us vs ~155 ns per call) | ~25x |
-| `adler` | 64 KiB buffer, Adler-32 (`adler32.compute` shape) | 769 ms for 30 (391 ns/byte) | 54 ms for 30; slope 0.58 ms/call (8.8 ns/byte) | < 1 ms for 30 (loop likely hoisted: constant input) | 14x (~40x on slope) | >= 50x |
-| `wordmix` | 1M iterations, 64-bit xorshift (`word_shl`/`word_shr`/`word_xor`) | 1,687 ms (1.69 us/iter) | 5 ms (100M: 0.25-0.33 s, ~2.8 ns/iter) | 1 ms (100M: 0.15-0.25 s, ~1.5-2.5 ns/iter) | 337x | ~1.3-1.5x |
-| `listsum` | 256-element indexed `List[Int]` loop | 109 ms for 1000 (426 ns/iter) | 5 ms for 1000 (100k: 0.25 s, ~9.5 ns/element) | < 1 ms (1M passes: 0.11 s, ~0.44 ns/element) | 22x | ~22x |
+\* At 1M iterations / 1,000 passes the native binary's ~7-20 ms startup dominates the Rust
+column (Rust finishes under the 1 ms timer granularity); larger-count one-offs give the slopes:
+`wordmix` 100M iterations native 0.25-0.33 s (~2.5-3.3 ns/iter) against Rust 0.15-0.25 s
+(~1.5-2.5 ns/iter) — about **1.3-1.5x from Rust**, the closest kernel; `listsum` 100,000 passes
+native 0.22-0.25 s (~9.5 ns/element) against Rust 1M passes 0.11 s (~0.43 ns/element) — about
+**22x**; `adler` slope 0.58 ms per 64 KiB call (8.8 ns/byte) at load 13 versus 43 ns/byte in
+this loaded run, so per-byte numbers move ~5x with host contention while the Rust side (< 0.5
+ns/byte) does not.
 
-Native execution is 14-337x faster than the interpreter on these kernels, but still 1.3-25x
-(and up to >=50x on the byte loop) slower than Rust with identical algorithms. The closest to
-Rust is the word-operation loop (`wordmix`: ~2.8 ns/iter against ~1.5-2.5 ns/iter), the
-furthest are the byte loop (`adler`: 8.8 ns/byte) and the binary search (~155 ns/call against
-~6 ns).
+Native execution is 14-253x faster than the interpreter on these kernels, but 1.3-50x slower
+than Rust with identical algorithms. The closest to Rust is the word-operation loop
+(`wordmix`: ~1.3-1.5x); the furthest are the byte loop (`adler`), the binary search and the
+field reader (~25-50x).
+
+Earlier runs at `9ea4cafc2`/`54171c8ed` (four kernels) showed the same picture: `search`
+~40 us interp / ~155 ns native / ~6 ns Rust; `adler` 391 / 8.8 / <1 ns/byte; `wordmix` 1.69 us
+/ ~2.8 ns / ~1.5-2.5 ns; `listsum` 426 / 9.5 / 0.44 ns/element.
 
 ## Where the residual goes (from the generated code)
 

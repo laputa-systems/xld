@@ -1,12 +1,12 @@
-# native-quality	adler	count=30	rounds=3	start_load=42.17
+# native-quality	adler	count=30	rounds=3	start_load=43.17
 # columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
-run	adler	30	interpreter	round=1	load=42.17	exit=0	wall_ms=763	user_ms=759	system_ms=2	max_rss_bytes=25939968	value=18042767160
-run	adler	30	xsh-native	round=1	load=42.17	exit=0	wall_ms=56	user_ms=53	system_ms=3	max_rss_bytes=29786112	value=18042767160
-run	adler	30	rust	round=1	load=42.17	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=23474176	value=18042767160
-run	adler	30	rust	round=2	load=42.17	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=23474176	value=18042767160
-run	adler	30	xsh-native	round=2	load=42.17	exit=0	wall_ms=56	user_ms=54	system_ms=1	max_rss_bytes=29523968	value=18042767160
-run	adler	30	interpreter	round=2	load=42.17	exit=0	wall_ms=776	user_ms=769	system_ms=4	max_rss_bytes=23474176	value=18042767160
-run	adler	30	interpreter	round=3	load=40.31	exit=0	wall_ms=787	user_ms=784	system_ms=0	max_rss_bytes=23474176	value=18042767160
-run	adler	30	xsh-native	round=3	load=40.31	exit=0	wall_ms=76	user_ms=75	system_ms=1	max_rss_bytes=29523968	value=18042767160
-run	adler	30	rust	round=3	load=40.31	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=23474176	value=18042767160
-# end_load	40.31
+run	adler	30	interpreter	round=1	load=43.17	exit=0	wall_ms=1168	user_ms=1153	system_ms=4	max_rss_bytes=25837568	value=18042767160
+run	adler	30	xsh-native	round=1	load=43.17	exit=0	wall_ms=92	user_ms=84	system_ms=6	max_rss_bytes=29474816	value=18042767160
+run	adler	30	rust	round=1	load=43.17	exit=0	wall_ms=2	user_ms=0	system_ms=0	max_rss_bytes=24449024	value=18042767160
+run	adler	30	rust	round=2	load=43.17	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=24449024	value=18042767160
+run	adler	30	xsh-native	round=2	load=43.17	exit=0	wall_ms=94	user_ms=84	system_ms=6	max_rss_bytes=29212672	value=18042767160
+run	adler	30	interpreter	round=2	load=43.16	exit=0	wall_ms=1189	user_ms=1168	system_ms=11	max_rss_bytes=24449024	value=18042767160
+run	adler	30	interpreter	round=3	load=43.16	exit=0	wall_ms=1190	user_ms=1176	system_ms=3	max_rss_bytes=24449024	value=18042767160
+run	adler	30	xsh-native	round=3	load=43.16	exit=0	wall_ms=93	user_ms=85	system_ms=3	max_rss_bytes=29212672	value=18042767160
+run	adler	30	rust	round=3	load=43.16	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=24449024	value=18042767160
+# end_load	43.16

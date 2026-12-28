@@ -1,0 +1,12 @@
+# native-quality	merge	count=10000	rounds=3	start_load=49.00
+# columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
+run	merge	10000	interpreter	round=1	load=48.82	exit=0	wall_ms=12575	user_ms=12452	system_ms=12	max_rss_bytes=24100864	value=10465280000
+run	merge	10000	xsh-native	round=1	load=48.82	exit=0	wall_ms=241	user_ms=222	system_ms=3	max_rss_bytes=25661440	value=10465280000
+run	merge	10000	rust	round=1	load=48.82	exit=0	wall_ms=11	user_ms=8	system_ms=0	max_rss_bytes=24100864	value=10465280000
+run	merge	10000	rust	round=2	load=48.82	exit=0	wall_ms=11	user_ms=9	system_ms=0	max_rss_bytes=24100864	value=10465280000
+run	merge	10000	xsh-native	round=2	load=48.82	exit=0	wall_ms=247	user_ms=236	system_ms=2	max_rss_bytes=25665536	value=10465280000
+run	merge	10000	interpreter	round=2	load=47.66	exit=0	wall_ms=12855	user_ms=12730	system_ms=25	max_rss_bytes=24100864	value=10465280000
+run	merge	10000	interpreter	round=3	load=47.31	exit=0	wall_ms=13021	user_ms=12920	system_ms=10	max_rss_bytes=24100864	value=10465280000
+run	merge	10000	xsh-native	round=3	load=47.31	exit=0	wall_ms=257	user_ms=249	system_ms=3	max_rss_bytes=25985024	value=10465280000
+run	merge	10000	rust	round=3	load=47.31	exit=0	wall_ms=11	user_ms=9	system_ms=0	max_rss_bytes=24100864	value=10465280000
+# end_load	47.31
