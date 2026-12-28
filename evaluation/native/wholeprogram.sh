@@ -39,11 +39,11 @@ git -C "$WT" checkout -q --detach "$FULL"
 echo "native-gate: xsh $FULL, xld $(git -C "$XLD" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 
 run() { docker run --rm --pids-limit 4096 --security-opt no-new-privileges "$@"; }
-BASE_ARGS="-v $WT:/work -v $TARGET:/work/target -e XSH_CODEGEN=llvm -e XSH_LIBC=musl -e XSH_SOURCE_REVISION=$FULL --entrypoint sh $IMG"
+BASE_ARGS="-v $WT:/work -v $TARGET:/work/target -e XSH_CODEGEN=llvm -e XSH_LIBC=musl -e XSH_SOURCE_REVISION=$FULL"
 
 echo "native-gate: building native-lex $(date -u +%H:%M:%S)"
 # shellcheck disable=SC2086
-run $BASE_ARGS -c "cd /work && cargo build --locked --profile verification --features native-lex --bin native-lex --target x86_64-unknown-linux-musl" > "$WORK/native-lex.log" 2>&1
+run $BASE_ARGS --entrypoint sh "$IMG" -c "cd /work && cargo build --locked --profile verification --features native-lex --bin native-lex --target x86_64-unknown-linux-musl" > "$WORK/native-lex.log" 2>&1
 LEX="$TARGET/x86_64-unknown-linux-musl/verification/native-lex"
 [ -x "$LEX" ] || { echo "native-gate: native-lex missing after build" >&2; exit 1; }
 
@@ -56,7 +56,7 @@ grep -m1 '^compiled:' "$WORK/package.log" || true
 
 echo "native-gate: building native-program $(date -u +%H:%M:%S)"
 # shellcheck disable=SC2086
-if ! run $BASE_ARGS -v "$WORK/package:/native-program:ro" -e XSH_NATIVE_PROGRAM=/native-program -c "cd /work && cargo build --locked --profile verification --features native-lex --bin native-program --target x86_64-unknown-linux-musl" > "$WORK/native-program.log" 2>&1; then
+if ! run $BASE_ARGS -v "$WORK/package:/native-program:ro" -e XSH_NATIVE_PROGRAM=/native-program --entrypoint sh "$IMG" -c "cd /work && cargo build --locked --profile verification --features native-lex --bin native-program --target x86_64-unknown-linux-musl" > "$WORK/native-program.log" 2>&1; then
     echo "native-gate: native-program failed to compile from xld's compiled.rs:" >&2
     grep -E '^error' "$WORK/native-program.log" | head -10 >&2
     tail -3 "$WORK/native-program.log" >&2

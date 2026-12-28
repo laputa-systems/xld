@@ -48,11 +48,11 @@ git -C "$WT" checkout -q --detach "$FULL"
 echo "quality: xsh $FULL, xld $(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 
 run() { docker run --rm --pids-limit 4096 --security-opt no-new-privileges "$@"; }
-BASE_ARGS="-v $WT:/work -v $CACHE:/work/target -e XSH_CODEGEN=llvm -e XSH_LIBC=musl -e XSH_SOURCE_REVISION=$FULL --entrypoint sh $IMG"
+BASE_ARGS="-v $WT:/work -v $CACHE:/work/target -e XSH_CODEGEN=llvm -e XSH_LIBC=musl -e XSH_SOURCE_REVISION=$FULL"
 
 echo "quality: building native-lex $(date -u +%H:%M:%S)"
 # shellcheck disable=SC2086
-run $BASE_ARGS -c "cd /work && cargo build --locked --profile verification --features native-lex --bin native-lex --target x86_64-unknown-linux-musl" > "$WORK/native-lex.log" 2>&1
+run $BASE_ARGS --entrypoint sh "$IMG" -c "cd /work && cargo build --locked --profile verification --features native-lex --bin native-lex --target x86_64-unknown-linux-musl" > "$WORK/native-lex.log" 2>&1
 LEX="$CACHE/x86_64-unknown-linux-musl/verification/native-lex"
 [ -x "$LEX" ] || { echo "quality: native-lex missing after build" >&2; exit 1; }
 
@@ -64,7 +64,7 @@ grep -m1 '^compiled:' "$WORK/package.log" || true
 
 echo "quality: building native-program $(date -u +%H:%M:%S)"
 # shellcheck disable=SC2086
-run $BASE_ARGS -v "$WORK/package:/native-program:ro" -e XSH_NATIVE_PROGRAM=/native-program -c "cd /work && cargo build --locked --profile verification --features native-lex --bin native-program --target x86_64-unknown-linux-musl" > "$WORK/native-program.log" 2>&1 || {
+run $BASE_ARGS -v "$WORK/package:/native-program:ro" -e XSH_NATIVE_PROGRAM=/native-program --entrypoint sh "$IMG" -c "cd /work && cargo build --locked --profile verification --features native-lex --bin native-program --target x86_64-unknown-linux-musl" > "$WORK/native-program.log" 2>&1 || {
     echo "quality: native-program failed to compile:" >&2
     grep -E '^error' "$WORK/native-program.log" | head -5 >&2
     tail -3 "$WORK/native-program.log" >&2
