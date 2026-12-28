@@ -162,7 +162,8 @@ and output identity are exact):
 | `5ee713296` + error values, discard comprehensions (#1745/#1746) | 584 (40.0%) | 51.00% | 47.6-61.6 / 47.2-61.0 s (load 25-29) | 27.7-31.4 / 27.5-31.1 s | 451 → 309 MB |
 | `effda7ae5` + bytes module calls, record-target loops (#1747/#1748/#1751) | 609 (41.7%) | 51.00% | 55.0-60.5 / 54.2-59.4 s (load 27-30) | 41.3-41.9 / 40.5-41.0 s | 450 → 298 MB |
 | `e4f2d003e` + constant tags, record spread (#1750/#1752) | 669 (45.9%) | 51.30% | 63.6-64.2 / 63.0-63.5 s (load 34-35) | 36.7-38.2 / 36.3-37.7 s | 448 → 301 MB |
-| `e4e66fde7` + Result patterns, `StmtMatch`, if-let, bytes slice (#1753/#1754) | 788 (54.0%) | 54.42% | 49.5-56.2 / 49.0-55.6 s (load 24-30) | 28.6-35.7 / 28.2-34.5 s | 433 → 304 MB |
+| `e4e66fde7` + Result patterns, `StmtMatch`, if-let, bytes slice (#1753/#1754) | 788 (54.0%) | 54.42% | 49.5-56.2 / 49.0-55.6 s (load 24-30); quiet re-run 44.7-48.2 / 44.2-47.8 s (load 16-20) | 28.6-35.7 / 28.2-34.5 s; quiet 25.9-25.2 / 25.6-25.0 s | 433 → 304 MB |
+| `eb3317c86` + slice expressions, dense `List` constants (#1756) | 827 (56.7%) | 54.93% | — (`native-program` build fails, below) | — | — |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -249,6 +250,23 @@ wall 44.7 / 48.2 s, user 44.2 / 47.8 s, RSS 419.6 / 422.4 MB; native wall 25.9 /
 25.6 / 25.0 s, RSS 302.9 / 306.4 MB — wall median −45%, user −45%, RSS −28%; boundary
 `calls=2426377 ns=661480196` and `ns=661561738`, 273 ns per crossing, 0.66 s (~1.4% of
 interpreter wall).
+
+
+At `eb3317c86` (#1756 slice expressions and dense `List` constants) the package compiles 827 of
+1,459 functions (56.68%) and profile-weighted exclusive time reaches **54.93%** (34.32 s of
+62.47 s). `inflate.zlib`'s own blockers (`constant List`, `ExprSlice`) are cleared; its only
+remaining blocker is now `a call to inflate.build, which is not covered`, and `inflate.build`
+is refused for `a checked or compound store`, so zlib's 4.41 s waits on the store in
+`build` (2.67 s). Remaining top-25 refused: `apply.relocated` 4.83 (pipeline-not-enumerate,
+pattern `ErrorTest`), `inflate.zlib` 4.41, `inflate.build` 2.67, `object.parse` 1.58
+(`starts_with` on `Bytes`), `merge.rewrite` 1.38 (method `get`, `ExprTag`), `select_with_roots`
+0.91 (pipeline-not-enumerate), `arrange.address_of` 0.70 (uncovered `edges`), `gc.collect`
+0.52 (store under key not `Int`), `got.collect` 0.45 (`Str` in `Map` membership),
+`arrange.gather` 0.44, `symbols.definition` 0.40 (method `get`). The `native-program` build
+fails at `eb3317c86` with four rustc E0716 errors ("temporary value dropped while borrowed")
+in the new slice-expression translation: `let bytes = (rt.slice_value(...)?).borrow(); for
+byte in bytes.bytes()` (functions `newlines`, `number`, `looks_printable`, `printable`), so
+not yet measured; reported to the XSH captain. No wall/RSS number for 827.
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
