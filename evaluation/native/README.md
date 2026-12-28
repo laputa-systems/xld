@@ -167,6 +167,7 @@ and output identity are exact):
 | `899eaf93c` + enum variants with fields (#1755) | 851 (58.3%) | 55.16% | — (`native-program` build fails, below) | — | — |
 | `6ec6ad9ec` + #1759 slice/variant borrow fixes | 851 (58.3%) | 55.16% | 42.0-43.5 / 41.7-43.1 s (load 12-17) | 23.7-23.9 / 23.5-23.6 s | 452 → 305 MB |
 | `ce60656a1` + #1758 native methods (`get` as Result, `starts_with`, `find`) | 908 (62.2%) | 55.71% | — (`native-program` build fails, below) | — | — |
+| `780e3c1c1` + #1760 compound list stores | 916 (62.8%) | 67.16% | — (`native-program` build fails, below) | — | — |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -309,6 +310,21 @@ Result` translation: `rt.text_map_get(image.shape57.field(...)?, ({ let a0 = s7.
 ... enter_call(429, ...) xsh_429_symbol_key_at(rt, ...) ... }?).borrow().text())` in
 `section_of` — the key argument calls `rt`/a compiled function while `rt.text_map_get` borrows
 `rt`; reported to the XSH captain. No wall/RSS number for 908.
+
+
+At `780e3c1c1` (#1760 compound list stores) the package compiles 916 of 1,459 (62.78%) and the
+profile-weighted exclusive time jumps to **67.16%** (41.95 s of 62.47 s): `inflate.build` and
+`inflate.zlib` now compile (with `decode` and `take`, the whole inflate path is native). What
+is left in the top-25: `apply.relocated` 4.83 (pipeline-not-enumerate, pattern `ErrorTest`),
+`object.parse` 1.58 (calls uncovered `text_at`, itself refused for `method utf8 with 0
+arguments on Bytes` via `names.decode`), `merge.rewrite` 1.38 (calls uncovered `update_symbols`,
+refused for `a pattern of a variant with fields, pattern TagTest` via `place_parts`),
+`select_with_roots` 0.91 and `arrange.gather` 0.44 (pipeline-not-enumerate),
+`arrange.address_of` 0.70 (uncovered `edges`), `read_symbol_columns` 0.65 (a match for null on
+anything but an optional), `gc.collect` 0.52 / `got.collect` 0.45 / `symbols.definition` 0.40
+(`Str` in `Map` membership). The `native-program` still fails at `780e3c1c1` with the three
+`rt.text_map_get` E0502s (fixed by the XSH captain's #1762, not yet in that commit); no
+wall/RSS number for 916.
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
