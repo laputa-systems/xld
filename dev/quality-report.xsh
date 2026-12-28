@@ -1,31 +1,35 @@
 ##! Compares a native code-quality run (evaluation/native/quality) with conformance/quality.tsv.
-##! Usage: xsh quality-report.xsh -- report|ratchet|record BASELINE CANDIDATE
+##! Usage: xsh quality-report.xsh -- report|ratchet|record BASELINE CANDIDATE [ROUNDS]
 ##! report prints the per-kernel user-CPU medians next to the baseline; ratchet also exits 1 when an
 ##! engine fails, the printed checksums disagree across engines or with the baseline, the workload
 ##! count changed, or native user CPU regresses; record rewrites the target's baseline rows.
 
 const ENGINES = ["interpreter", "xsh-native", "rust"]
+const KERNELS = ["search", "adler", "wordmix", "listsum", "elfread", "merge"]
 
 type Run = {round: Int, exit_code: Int, user_ms: Int, wall_ms: Int, value: Str}
 type Candidate = {target: Str, kernels: List[Str], counts: Map[Str], rounds: Int, runs: Map[List[Run]]}
 
-pure int_of(text: Str) -> Int {
-  match text.parse_int() {
-    Ok(value) => value
-    Err(_) => 0
-  }
-}
-
-pure field(fields: List[Str], key: Str) -> Str {
+pure required_field(fields: List[Str], key: Str) -> Result[Str] {
   let prefix = key + "="
+  var found = ""
+  var seen = false
   for item in fields {
-    if item.starts_with(prefix) { return item.byte_slice(prefix.byte_len()) }
+    if item.starts_with(prefix) {
+      guard !seen else { fail f"duplicate field {key}" }
+      seen = true
+      found = item.byte_slice(prefix.byte_len())
+    }
   }
-  ""
+  guard seen and !found.is_empty() else { fail f"missing field {key}" }
+  found
 }
 
-pure int_field(fields: List[Str], key: Str) -> Int {
-  int_of(field(fields, key))
+pure required_int(fields: List[Str], key: Str) -> Result[Int] {
+  let text = required_field(fields, key)?
+  guard let value = text.parse_int_decimal() else { fail f"invalid integer field {key}" }
+  guard value >= 0 else { fail f"invalid integer field {key}" }
+  value
 }
 
 pure median(values: List[Int]) -> Int {
@@ -45,40 +49,61 @@ pure median(values: List[Int]) -> Int {
   sorted[sorted.len() / 2]
 }
 
-proc read_candidate(path: Path) -> Result[Candidate] {
+proc read_candidate(path: Path, expected_rounds: Int) -> Result[Candidate] {
   var target = ""
   var kernels: List[Str] = []
   var counts: Map[Str] = {}
   var runs: Map[List[Run]] = {}
-  var rounds = 0
   for line in path.read_text()?.lines() {
     if line.is_empty() { continue }
     let fields = line.split("\t")
-    if fields.len() >= 2 and fields[0] == "# target" {
+    if fields[0] == "# target" {
+      guard fields.len() == 2 and target == "" and !fields[1].is_empty() else { fail "invalid or duplicate target header" }
       target = fields[1]
       continue
     }
-    if fields.len() > 2 and fields[0] == "# native-quality" {
+    if fields[0] == "# native-quality" {
+      guard fields.len() >= 2 else { fail "missing kernel name" }
       let kernel = fields[1]
-      if kernel not in kernels { kernels += [kernel] }
-      counts[kernel] = field(fields, "count")
-      let reported = int_field(fields, "rounds")
-      if reported > rounds { rounds = reported }
+      guard kernel in KERNELS and kernel not in kernels else { fail f"unknown or duplicate kernel {kernel}" }
+      let count = required_field(fields, "count")?
+      guard let number = count.parse_int_decimal() else { fail f"invalid count for {kernel}" }
+      guard number > 0 else { fail f"invalid count for {kernel}" }
+      guard required_int(fields, "rounds")? == expected_rounds else { fail f"unexpected rounds for {kernel}" }
+      kernels += [kernel]
+      counts[kernel] = count
       continue
     }
-    if fields.len() < 5 or fields[0] != "run" { continue }
-    let key = f"{fields[1]}.{fields[3]}"
+    if line.starts_with("#") { continue }
+    guard fields.len() >= 5 and fields[0] == "run" else { fail "invalid run row" }
+    let kernel = fields[1]
+    let engine = fields[3]
+    guard kernel in kernels and engine in ENGINES else { fail f"unknown run {kernel} {engine}" }
+    guard fields[2] == counts[kernel] else { fail f"run count differs for {kernel}" }
+    let round = required_int(fields, "round")?
+    guard round > 0 and round <= expected_rounds else { fail f"invalid round for {kernel} {engine}" }
+    let key = f"{kernel}.{engine}"
     var list = runs.get(key) ?? []
+    for item in list { guard item.round != round else { fail f"duplicate round for {key}" } }
     list += [Run(
-      round: int_field(fields, "round"),
-      exit_code: int_field(fields, "exit"),
-      user_ms: int_field(fields, "user_ms"),
-      wall_ms: int_field(fields, "wall_ms"),
-      value: field(fields, "value"),
+      round: round,
+      exit_code: required_int(fields, "exit")?,
+      user_ms: required_int(fields, "user_ms")?,
+      wall_ms: required_int(fields, "wall_ms")?,
+      value: required_field(fields, "value")?,
     )]
     runs[key] = list
   }
-  Ok(Candidate(target: target, kernels: kernels, counts: counts, rounds: rounds, runs: runs))
+  guard !target.is_empty() else { fail "missing target header" }
+  for kernel in KERNELS {
+    guard kernel in kernels else { fail f"missing kernel {kernel}" }
+    for engine in ENGINES {
+      let key = f"{kernel}.{engine}"
+      let list = runs.get(key) ?? []
+      guard list.len() == expected_rounds else { fail f"incomplete rounds for {key}" }
+    }
+  }
+  Ok(Candidate(target: target, kernels: kernels, counts: counts, rounds: expected_rounds, runs: runs))
 }
 
 proc read_baseline(path: Path, target: Str) -> Map[Str] {
@@ -98,7 +123,7 @@ proc read_baseline(path: Path, target: Str) -> Map[Str] {
 
 pure base_int(rows: Map[Str], key: Str) -> Int? {
   match rows.get(key) {
-    Ok(text) => text.parse_int() ?? null
+    Ok(text) => text.parse_int_decimal() ?? null
     Err(_) => null
   }
 }
@@ -200,7 +225,10 @@ proc report(found: Candidate, base: Map[Str]) -> Bool {
           bad = true
         }
       }
-      Err(_) => ()
+      Err(_) => {
+        print f"  ratchet: {kernel} missing baseline count"
+        bad = true
+      }
     }
     match base.get(f"{kernel}.value") {
       Ok(recorded_value) => {
@@ -209,7 +237,10 @@ proc report(found: Candidate, base: Map[Str]) -> Bool {
           bad = true
         }
       }
-      Err(_) => ()
+      Err(_) => {
+        print f"  ratchet: {kernel} missing baseline checksum"
+        bad = true
+      }
     }
     if let recorded_native = base_int(base, f"{kernel}.xsh_native_user_ms") {
       let bound = recorded_native + recorded_native * 3 / 5 + 2
@@ -219,23 +250,26 @@ proc report(found: Candidate, base: Map[Str]) -> Bool {
       } else if native < recorded_native - recorded_native / 5 - 2 {
         print f"  ratchet: {kernel} native user CPU shrank from {recorded_native} to {native} ms"
       }
+    } else {
+      print f"  ratchet: {kernel} missing or invalid baseline native user CPU"
+      bad = true
     }
     if !engines_ok or !values_agree {
       print f"  ratchet: {kernel} checksums do not agree across engines"
     }
   }
-  var recorded_any = false
-  for kernel in found.kernels {
-    if f"{kernel}.xsh_native_user_ms" in base { recorded_any = true }
-  }
-  if !recorded_any {
-    print f"  ratchet: no baseline rows for {found.target}; record one first"
-    bad = true
-  }
   bad
 }
 
 proc record(found: Candidate, path: Path) -> Result[Unit] {
+  for kernel in found.kernels {
+    let value = engine_value(found, kernel, "interpreter")
+    for engine in ENGINES {
+      guard engine_ok(found, kernel, engine) and engine_consistent(found, kernel, engine) and engine_value(found, kernel, engine) == value else {
+        fail f"cannot record failed or mismatched run for {kernel} {engine}"
+      }
+    }
+  }
   var lines: List[Str] = []
   for kernel in found.kernels {
     let count = found.counts.get(kernel) ?? ""
@@ -266,9 +300,12 @@ proc main() {
   let mode = args[0]
   let baseline = fp"{args[1]}"
   let candidate = fp"{args[2]}"
-  let found = read_candidate(candidate)?
-  if found.target == "" { fail "quality-report: candidate has no target header" }
-  if found.kernels.is_empty() { fail "quality-report: candidate has no kernel rows" }
+  let expected_rounds = if args.len() > 3 { args[3].parse_int_decimal() ?? 0 } else { 3 }
+  if expected_rounds <= 0 { print "ratchet: invalid expected rounds"; exit 1 }
+  guard let found = read_candidate(candidate, expected_rounds) else { |problem|
+    print f"ratchet: invalid candidate: {problem.message}"
+    exit 1
+  }
   if mode == "record" {
     record(found, baseline)?
     print f"quality: recorded baseline for {found.target} in {baseline}"

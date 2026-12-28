@@ -105,7 +105,7 @@ done
 
 XSH_BIN=$ROOT/.work/tools/xsh
 if [ "$MODE" = record ]; then
-    "$XSH_BIN" "$ROOT/dev/quality-report.xsh" -- record "$ROOT/conformance/quality.tsv" "$COMBINED"
+    "$XSH_BIN" "$ROOT/dev/quality-report.xsh" -- record "$ROOT/conformance/quality.tsv" "$COMBINED" "$ROUNDS"
 else
-    "$XSH_BIN" "$ROOT/dev/quality-report.xsh" -- ratchet "$ROOT/conformance/quality.tsv" "$COMBINED"
+    "$XSH_BIN" "$ROOT/dev/quality-report.xsh" -- ratchet "$ROOT/conformance/quality.tsv" "$COMBINED" "$ROUNDS"
 fi
