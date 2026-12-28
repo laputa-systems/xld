@@ -75,7 +75,7 @@ NATIVE="$CACHE/x86_64-unknown-linux-musl/verification/native-program"
 
 echo "quality: building parity $(date -u +%H:%M:%S)"
 run -v "$ROOT/evaluation/native/quality:/quality:ro" -v "$BIN:/out" --entrypoint sh "$IMG" -c \
-    'R=$(command -v rustc || ls /root/.rustup/toolchains/*/bin/rustc 2>/dev/null | head -1); exec "$R" -O --target x86_64-unknown-linux-musl /quality/parity.rs -o /out/parity' > "$WORK/parity.log" 2>&1 || {
+    'R=$(command -v rustc || ls /root/.rustup/toolchains/*/bin/rustc 2>/dev/null | head -1); exec "$R" -O --target x86_64-unknown-linux-musl -C linker=clang /quality/parity.rs -o /out/parity' > "$WORK/parity.log" 2>&1 || {
     echo "quality: parity failed to build" >&2
     tail -5 "$WORK/parity.log" >&2
     exit 1
