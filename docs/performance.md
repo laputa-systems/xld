@@ -739,23 +739,25 @@ profile-weighted; `evaluation/native/README.md`).
 
 Runtime-only deltas against the previous pin `release-12ec751eb` (main `aa05f3d` rows):
 
-| pin `34d13701b` vs `12ec751eb` | aarch64 (quiet window, max load 2) | x86_64 (recorded under load 24-28) |
+| pin `34d13701b` vs `12ec751eb` | aarch64 (quiet window, max load 2) | x86_64 (quiet window, max load 8) |
 | --- | --- | --- |
-| wall | 15,856 ms (was 16,467, -3.7%) | 55,684 ms (was 39,040 quiet; loaded, not comparable) |
-| user + system | 15,713 ms (was 16,362, -4.0%) | 55,366 ms (was 38,459 quiet) |
-| phase CPU ticks | 1,482 (was 1,541, -3.8%) | 5,365 (was 3,788 quiet) |
-| execution allocation bytes | 7,604,555,022 (was 7,604,246,965, +0.004%) | 7,196,505,519 (was 7,196,614,255, -0.0015%) |
-| allocation count | 35,376,644 (was 35,364,585, +0.03%) | 33,969,586 (was 33,974,892, -0.016%) |
+| wall | 15,856 ms (was 16,467, -3.7%) | 38,823 ms (was 39,040, -0.6%) |
+| user + system | 15,713 ms (was 16,362, -4.0%) | 36,388 ms (was 38,459, -5.4%) |
+| phase CPU ticks | 1,482 (was 1,541, -3.8%) | 3,503 (was 3,788, -7.5%) |
+| execution allocation bytes | 7,604,555,022 (was 7,604,246,965, +0.004%) | 7,196,338,287 (was 7,196,614,255, -0.004%) |
+| allocation count | 35,376,644 (was 35,364,585, +0.03%) | 33,962,618 (was 33,974,892, -0.04%) |
 | execution peak | 251,037,782 B | 226,638,222 B |
-| max RSS | 423.3 MB (was 455.8 MB) | 423.0 MB (was 426.6 MB) |
+| max RSS | 423.3 MB (was 455.8 MB) | 422.0 MB (was 426.6 MB) |
 | output SHA-256 | `f6adabb3…` unchanged | `e710c9c1…` unchanged |
 
 The aarch64 run was taken in a quiet window (in-VM max load 2, host load1 ~4): phases select
 2,471 ms, merge 4,333 ms, relocate 4,286 ms, emit 523 ms, gc 981 ms, layout 755 ms, resolve
-753 ms, dynamic 379 ms (total 14,854 ms). The x86_64 rows were recorded while threadripper was
-shared (load 24-28, phases select 24.3 s, merge 11.9 s, relocate 8.3 s); the deterministic
-rows are the measurement, the wall and tick rows are context only, and the x86_64 baseline
-should be re-recorded in a quiet window when threadripper clears.
+753 ms, dynamic 379 ms (total 14,854 ms). The x86_64 rows were first recorded while threadripper
+was shared (load 24-28, wall 55.7 s, ticks 5,365 — load-inflated and since replaced) and then
+re-recorded in a quiet window (load 5-8, three rounds, medians): phases select 15.2 s, merge
+7.9 s, relocate 6.0 s, gc 1.8 s, layout 1.2 s, resolve 1.3 s, dynamic 0.7 s (total 36.8 s),
+3,503 CPU ticks, 0.04% fewer allocations at the same peak; the `conformance/perf.tsv` x86_64
+rows are this quiet-window run.
 
 ## Native code-quality ratchet
 
