@@ -170,6 +170,8 @@ and output identity are exact):
 | `780e3c1c1` + #1760 compound list stores | 916 (62.8%) | 67.16% | — (`native-program` build fails, below) | — | — |
 | `7444b2c97` + #1761 Str-map stores, #1762 argument binding | 973 (66.7%) | 68.10% | 50.8-55.1 / 50.2-54.5 s (load 23-30) | 20.3-24.0 / 19.9-23.7 s | 448 → 300 MB |
 | `c24530c4f` + #1763 `Bytes.utf8`, `decode_lossy`, narrowed null matches | 998 (68.4%) | 68.90%* | 61.2-62.1 / 60.6-61.3 s (load 34-40) | 24.9-25.1 / 24.6-24.6 s | 451 → 298 MB |
+| `9ea4cafc2` + #1765 docs only (same set) | 998 (68.4%) | 68.90%* | 62.4-70.9 / 61.9-70.1 s (load 28-64) | 21.3-18.9 / 18.1-18.7 s | 450 → 307 MB |
+| `7194e40aa` + #1766 str methods, map keys, bytes compare | 1024 (70.2%) | 69.86%* | 48.5-50.3 / 47.7-49.9 s (load 21-23) | 17.7-19.1 / 17.4-18.9 s | 450 → 305 MB |
 
 Output SHA `e710c9c1…` identical in every native run; exit 0. At 495 functions the native
 build is about 16% faster in wall and 21% lower in user CPU on the loaded host, and its peak
@@ -363,6 +365,20 @@ uncovered `read_group`), `arrange.address_of` 0.63 s (calls uncovered `edges` �
 pipeline-not-enumerate), `select_with_roots` 0.49 s and `arrange.gather` 0.36 s
 (pipeline-not-enumerate), `gc.collect` 0.43 s (an owned `List(Record(...))`), `symbols.definition`
 0.37 s (calls uncovered `demangle.shown`), `merge.collect` 0.37 s (a store through a path).
+
+
+At `7194e40aa` (#1766: `Str` `upper`/`trim`/`trim_end`/`translate`/`fields`/`parse_int_decimal`/
+`repeat`, `Bytes` `repeat`/`compare`, `Map.keys`) the package compiles 1,024 of 1,459
+functions (70.18%) and the profile-weighted exclusive time is **69.86%** (33.81 s of 48.39 s
+against the regenerated baseline profile). Bench (2 alternating rounds, same interpreter,
+threadripper load 21-23): interpreter wall 48,451 / 50,327 ms, user 47,670 / 49,878 ms, RSS
+450.0 / 450.8 MB; native wall 17,710 / 19,109 ms, user 17,437 / 18,884 ms, RSS 306.2 / 304.7
+MB — wall median −62% (2.6x), user −62%, RSS −32%; output SHA `e710c9c1…` identical, exit 0.
+Boundary: `calls=1852534 ns=971550947` and `ns=1035616853`, 525-559 ns per crossing including
+the native body, 0.97-1.04 s (~2% of interpreter wall). The refused top-25 hotspots are
+unchanged from 998 (`apply.relocated` 4.41 s, `merge.rewrite` 1.01, `object.parse` 1.01,
+`arrange.address_of` 0.63, `select_with_roots` 0.49, `gc.collect` 0.43, `symbols.definition`
+0.37, `merge.collect` 0.37, `arrange.gather` 0.36).
 
 Remaining blockers among the top-25 at 609: a
 pipeline whose stages are not enumerate 6.18 s (`apply.relocated` 4.83, `select_with_roots`
