@@ -40,6 +40,51 @@ at 1 ms granularity) — no measured codegen movement yet at ed6672896, so the r
 reports `native_vs_baseline` per kernel against this quiet baseline and the bound is 1.6x plus
 2 ms to absorb host-load differences; read the interpreter column as the load signal.
 
+## First codegen lane measured: XSH #1792 (`perf/codegen-quality`, merged as `93c3c8301`)
+
+PR #1792 inlined hot typed-op runtime helpers (R/V accessors, checked arithmetic, word ops,
+poll chain, enter/leave_call, dense-list `len`/`at`), made checkpoint/fault spans lazy, borrowed
+the while-loop call span lazily and inlined fixed-width `bytes.read_le`/`be`. `sh dev/quality.sh`
+against the branch head `659dc0a8c` on threadripper x86_64 (3 alternating rounds, load
+16.9-23.9 — not quiet: the interpreter column ran 5-36% above the quiet baseline, so the table
+gives raw and interpreter-normalised deltas; the worker's arm64 relative numbers were search
+1.93x, merge 1.96x, elfread 1.19x, adler 1.10x, wordmix/listsum 1.05x):
+
+| kernel | baseline native (ed6672896) | PR #1792 native | raw delta | interpreter delta | normalised |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `search` | 102 ms | 65 ms | -36.2% | +5.5% | ~1.66x |
+| `adler` | 39 ms | 34 ms | -12.7% | +17% | ~1.35x |
+| `wordmix` | 4 ms | 4 ms | 0% | +15% | ~1.13x (1 ms granularity) |
+| `listsum` | 4 ms | 3 ms | -24.9% | +21% | ~1.6x (1 ms floor) |
+| `elfread` | 41 ms | 45 ms | +9.8% | +26% | ~1.15x |
+| `merge` | 78 ms | 59 ms | -24.3% | +36% | ~1.79x |
+
+All checksums agreed across engines, rounds and the baseline; `ratchet: x86_64 no regression`
+(the ratchet printed `search native user CPU shrank from 102 to 65 ms` and `merge ... 78 to
+59 ms`). Native/Rust after the PR: search 16x (was 26x), merge 12x (was 20x), elfread 45x.
+The fixed-count totals include the interpreted `main` setup (~9 ms small kernels, ~30 ms
+bytes kernels on arm64), which is why the larger-count slopes below show the compute gains
+more clearly. `evaluation/native/quality/slopes.xsh` runs alternating base-native,
+candidate-native and Rust at a larger count; building the baseline (`ed6672896`) and candidate
+(`659dc0a8c`) kernel binaries and running it at load 41-47 (3 rounds, medians of user_ms,
+checksums identical across the three engines):
+
+| kernel | count | base native | PR #1792 native | Rust | speedup | candidate / Rust |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 5,000,000 | 1,064 ms | 591 ms | 56 ms | 1.80x | 10.6x |
+| `adler` | 300 | 290 ms | 134 ms | < 1 ms | 2.16x | >= 50x |
+| `wordmix` | 50,000,000 | 435 ms | 160 ms | 94 ms | 2.72x | 1.7x |
+| `listsum` | 100,000 | 507 ms | 236 ms | 13 ms | 2.15x | 18.2x |
+| `elfread` | 5,000,000 | 258 ms | 129 ms | 10 ms | 2.00x | 12.9x |
+| `merge` | 50,000 | 1,051 ms | 559 ms | 44 ms | 1.88x | 12.7x |
+
+Before the lane the same slopes were search ~19x, merge ~24x, elfread ~26x, listsum ~39x and
+wordmix ~4.6x from Rust; after it they are 1.7x (wordmix) to 18x (listsum). The whole-program
+xld gate at the PR head also passed (1,220 functions, `native-program` compiles, fixture output
+SHA identical). The ratchet baseline in `conformance/quality.tsv` stays the quiet `ed6672896`
+record until the next pin release carries the codegen lane. Raw slope rows: `slopes/<kernel>.tsv`;
+the fixed-count PR #1792 run rows are kept in the PR evidence.
+
 ## Setup
 
 - xld `168df35` (unchanged source), XSH master `2797fea74` (translator same as `54171c8ed`),

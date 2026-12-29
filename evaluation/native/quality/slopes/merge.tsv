@@ -1,0 +1,12 @@
+# native-quality-slopes	merge	count=50000	rounds=3	start_load=44.88
+# columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
+slope	merge	50000	base-native	round=1	load=46.57	exit=0	wall_ms=1162	user_ms=1069	system_ms=3	max_rss_bytes=27062272	value=52326400000
+slope	merge	50000	candidate-native	round=1	load=46.57	exit=0	wall_ms=590	user_ms=558	system_ms=7	max_rss_bytes=24289280	value=52326400000
+slope	merge	50000	rust	round=1	load=46.57	exit=0	wall_ms=52	user_ms=44	system_ms=0	max_rss_bytes=24289280	value=52326400000
+slope	merge	50000	rust	round=2	load=46.57	exit=0	wall_ms=50	user_ms=44	system_ms=0	max_rss_bytes=24289280	value=52326400000
+slope	merge	50000	candidate-native	round=2	load=46.57	exit=0	wall_ms=590	user_ms=560	system_ms=6	max_rss_bytes=24289280	value=52326400000
+slope	merge	50000	base-native	round=2	load=46.57	exit=0	wall_ms=1089	user_ms=1046	system_ms=3	max_rss_bytes=27389952	value=52326400000
+slope	merge	50000	base-native	round=3	load=46.57	exit=0	wall_ms=1069	user_ms=1051	system_ms=2	max_rss_bytes=27238400	value=52326400000
+slope	merge	50000	candidate-native	round=3	load=46.57	exit=0	wall_ms=571	user_ms=559	system_ms=5	max_rss_bytes=24289280	value=52326400000
+slope	merge	50000	rust	round=3	load=46.57	exit=0	wall_ms=45	user_ms=43	system_ms=0	max_rss_bytes=24289280	value=52326400000
+# end_load	46.57
