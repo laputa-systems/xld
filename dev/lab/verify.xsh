@@ -25,6 +25,7 @@ pure segment_problems(data: Bytes) -> List[Str] {
     let segment = u(data, at, 4)
     let load = Load(flags: u(data, at + 4, 4), offset: u(data, at + 8, 8), address: u(data, at + 16, 8), file_size: u(data, at + 32, 8), memory_size: u(data, at + 40, 8), align: u(data, at + 48, 8))
     if load.offset < 0 or load.file_size < 0 or load.file_size > data.len() or load.offset > data.len() - load.file_size { problems += [f"segment {index} lies outside the file"] }
+    if load.memory_size < load.file_size { problems += [f"segment {index}: memory size is below file size"] }
     if segment == 1685382481 { stack = load.flags }
     if segment == 1 { loads += [load] }
   }
@@ -35,7 +36,6 @@ pure segment_problems(data: Bytes) -> List[Str] {
   for index, load in loads {
     if load.align < 1 or load.align.word_and(load.align - 1) != 0 { problems += [f"load {index} has alignment {load.align}"]; continue }
     if (load.address - load.offset) % load.align != 0 { problems += [f"load {index}: address and file offset differ modulo the alignment"] }
-    if load.memory_size < load.file_size { problems += [f"load {index}: memory size is below file size"] }
     if load.flags.word_and(PF_W) != 0 and load.flags.word_and(PF_X) != 0 { problems += [f"load {index} is writable and executable"] }
     let first_page = load.address / 4096
     if first_page * 4096 < end { problems += [f"load {index} overlaps the previous load or shares a page with it"] }
