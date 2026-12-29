@@ -389,6 +389,48 @@ Original plan:
    link of the XSH product goes from ~173 s (ICF 147–156 s) to ICF in the low single seconds,
    leaving the other phases (all < 4 s) as the cost.
 
+### Memory efficiency lane (landed at `394cd78`; owner steering 2026-12-29 evening)
+
+Owner steering: the ~1.2 GB RSS of the complete XSH link (vs mold 7–11 MB) is the priority
+before linker parallelism; rank allocations by function, inspect scaling, fix top retention
+sites generically.
+
+**Result:** baseline VmRSS by phase at `895fadb` (x86_64 musl, direct exec): enter 74 MB,
+load +109 (183), **select +320 (504)** — `select_with_roots` plus a whole-object copy in
+`version_names.normalize` — gc +98 (611), icf +143 (754), resolve +104 (874), dynamic +50
+(923), layout +23 (947), relocate +58 (1,004), pack +17 (1,021), **emit +158 (1,179)**, HWM
+1,177,664 KB. Attribution (temporary `XLD_MEMDUMP` build, removed): 3,886 selected objects,
+211,627 sections, 245,118 symbols, 71,515 relocation tables (668,687 relocations); at peak
+~70 MB runtime + 108 MB input file bytes held by sources/views + ~180 MB parsed object graph
+(59 Section records, 30 names, 50 symbol columns, 33 relocation records) + ~53 MB
+site/import/export maps kept to the end (object sites 14, resolved sites 14, import_index 17
+built even with no libraries, exported 8) + 33 MB relocated bytes + 12 MB packed runs +
+158 MB emit transient (Entry 17, strings 20, tables 9, 42 MB image duplication) + 108 MB
+stamp copy; the rest is allocator-resident freed pages.
+
+Fixes (`6320292`, `1c835a4`, `394cd78`): parse owns each non-table section's bytes once
+(`bytes.with_bytes`, not a view over the whole input) and empties table-section bytes after
+reading them; `load` captures bytes only for `--repro`; `versioning.apply` skips the export
+map for plain static; link clears selection, GC/ICF resolution maps, unprinted
+removed/groups lists, merge intermediates and post-relocate relocations; `serialize` fills
+a zeroed image in place and `stamp_placement` patches the build id in place; discarded
+sections share one record.
+
+**Measured (threadripper, direct exec hybrid, 2 rounds):** peak RSS musl **1,186,904 /
+1,168,732 → 1,024,068 / 1,022,816 KB (−13.1 %, 11.14 → 9.68 B/input B)**; crabc **1,133,100 /
+1,088,920 → 976,096 / 975,612 KB (−12.2 %)**; fixture 291,888 → 282,888 KB (−2.7 %);
+synthetics 27.25 / 54.50 / 108.99 / 211.45 MB: 279→243, 409→378, 661→648, 1,773→1,658 MB
+(sublinear in input bytes: ~6–9 B per input byte for object-copy workloads). Wall unchanged
+(musl 20.11/16.41 vs 19.47/17.43 s; crabc 14.46/13.55 vs 13.55/12.84). Outputs byte-identical
+(`3818e016…`, `790dcb81…`, fixture `e710c9c1…`); `make check` 965, purity clean; x86_64
+matrix 433/433, 36/36, 36/36, 54/54, ratchet no loss; fixture perf ratchet no regression
+(exec alloc bytes −5.3 %, count −6.9 %, peak −5.2 %). Receipt: `evaluation/buildlib/README.md`
+"Memory: peak RSS of the complete XSH runtime link". Remaining headroom: resolution objects
+and layout kept through emit, relocation tables (33 MB) kept through serialize (clearing
+earlier raised RSS via allocator residency), selection maps, per-symbol emit Entry lists;
+XSH-side notes for the runtime lane (block-scoped slots, zero-length slice views, allocator
+purge). Next: continue the fleet campaign (xgit ARM64, xsht/stuff, workload 2).
+
 ### Known gaps to carry into later units
 
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.

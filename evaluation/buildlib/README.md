@@ -310,3 +310,90 @@ sections 30 → 28 (no `.got.plt`, `.relro_padding`), `.symtab` 125,330 → 124,
 0x43148/0x43798), sections 37 → 31 (no `.hash`, `.gnu.hash`, `.dynsym`, `.dynstr`,
 `.got.plt`, `.relro_padding`), `.symtab` 126,623 → 126,297, `.dynamic` `sh_link=0` (readelf
 warns `Link field (0) should index a string section`; harmless, same follow-up as x86_64).
+
+### Memory: peak RSS of the complete XSH runtime link (`394cd78`)
+
+Owner steering of 2026-12-29 evening: memory efficiency and scaling precede further speed or
+parallelism work. Baseline at `895fadb` (x86_64, direct exec of the hybrid native-program,
+main `10ad892` binaries), VmRSS after each `XLD_TIMING` phase mark (KB):
+
+| phase | musl | delta | crabc | delta |
+|---|---|---|---|---|
+| enter (XSH runtime + argv + xld module) | 73,968 | 74 MB | 73,368 | 73 MB |
+| load (3,446 objects, 105.7 MB) | 183,204 | +109 | 185,480 | +109 |
+| **select** (`select_with_roots`, `version_names.normalize`) | 504,120 | **+320** | 511,436 | **+318** |
+| prepass (comdat, provides, strip) | 513,640 | +10 | 519,972 | +9 |
+| gc | 611,444 | +98 | 620,104 | +88 |
+| icf | 754,232 | +143 | 711,504 | +91 |
+| merge | 769,000 | +15 | 728,396 | +17 |
+| resolve | 873,788 | +104 | 882,344 | +150 |
+| dynamic | 923,324 | +50 | 872,260 | −10 |
+| layout | 946,556 | +23 | 897,328 | +24 |
+| relocate | 1,004,640 | +58 | 926,424 | +29 |
+| pack | 1,021,232 | +17 | 943,380 | +17 |
+| **emit** (image build/serialize) | 1,179,180 | **+158** | 1,098,232 | **+155** |
+| stamp (build id) | 1,173,616 | (HWM 1,177,664) | 1,098,296 | (HWM 1,095,476) |
+| publish (after write) | 883,564 | freed | 804,648 | freed |
+
+Attribution at peak (temporary `XLD_MEMDUMP` instrument build, removed):
+3,886 selected objects (3,446 explicit + 440 archive members), 211,627 sections (live 207,741
+after select, 156,617 after gc, 153,799 after icf, 148,403 after merge), 245,118 symbols,
+71,515 relocation tables / 668,687 relocations (41,325 / 533,183 after merge), 25.28M section
+name chars, 24.66M symbol name chars; 3,448 `sources`/`capture` entries; layout 64,707 pieces
+(37.47 MB), relocate 64,467 pieces (32.91 MB), pack 98,347 runs (33.18 MB), image 41.88 MB,
+object sites 78,345, resolved sites 78,368, versioning exported 78,345, import_index
+`first_references` 30,129. XSH native sizes: `LoweredValue` 32 B, `RecordVec` 40+40×fields
+(Section 400 B, RelocationColumns 400 B, Site 120 B, Symbol 440 B, Run 120 B, Piece 160 B,
+emit Entry 320 B), SharedList element 32 B, Map node ~80 B, Str 16 B + bytes.
+Peak composition (emit/stamp, 1,188 MB): runtime+xld module ~70; input file bytes held by
+sources/views 108; parsed object graph retained ~180 (Section records ~59, section names ~30,
+symbol columns/names ~50, relocation records/columns ~33, lists); resolution/site maps: object
+sites 14 + resolved sites 14 (both kept to the end) + import_index 17 (built even with zero
+libraries) + exported map 8; layout ~15; relocated bytes 33; packed runs 12; emit transient
++158 (Entry 17, strtab names/parts/offsets ~20, tables/trailer 9, 42 MB image duplication in
+the parts concat and trailer copy); stamp +108 (42 MB digest copy while the old image was
+alive, relocation tables still alive); the rest is allocator-resident freed pages.
+
+Fixes (`6320292`, `1c835a4`, `394cd78` on main): parse gives each non-table section its own
+bytes (`bytes.with_bytes(...)` one copy instead of a view over the whole input file) and
+leaves table-section bytes empty, so input files are released after selection; `load` captures
+input bytes only for `--repro`; `versioning.apply` takes a plain-export path for static and
+static PIE; link clears selection, GC/ICF resolution maps, removed/groups lists when not
+printed, intermediate merge parts and post-relocate relocations; `serialize` fills a zeroed
+image in place and `stamp_placement` writes the build id in place instead of copying the
+image; discarded sections share one `discarded_section()` record.
+
+Results (threadripper, direct exec hybrid, 2 rounds each):
+
+| workload | input bytes | peak RSS before | peak RSS after | delta |
+|---|---|---|---|---|
+| musl (3,446 objects) | 108,262,044 | 1,186,904 / 1,168,732 KB | 1,024,068 / 1,022,816 KB | −154,376 KB (−13.1 %) |
+| crabc (3,388 objects) | 110,746,326 | 1,133,100 / 1,088,920 KB | 976,096 / 975,612 KB | −135,156 KB (−12.2 %) |
+| fixture (1,217 objects) | 47,831,320 | 291,888 / 292,232 KB | 282,888 / 285,688 KB | −7,772 KB (−2.7 %) |
+| synthetic 27.25 MB | 27,248,720 | 279,136 KB | 242,512 KB | −13.1 % |
+| synthetic 54.50 MB | 54,497,440 | 408,584 KB | 378,368 KB | −7.4 % |
+| synthetic 108.99 MB | 108,994,880 | 661,116 KB | 648,384 KB | −2.0 % |
+| synthetic 211.45 MB | 211,451,296 | 1,772,572 KB | 1,658,460 KB | −6.4 % |
+
+RSS per input byte: musl 11.14 → 9.68, crabc 10.27 → 9.02, fixture 6.25 → 6.09 (the
+synthetics duplicate object subsets with `--allow-multiple-definition`, single rounds at
+`6320292`). Phase RSS after the change (musl): emit 1,026,440 KB, stamp 937,556 KB, HWM
+1,024,068 KB; every phase from icf onward is 60–250 MB lower; the early phases are ~50 MB
+higher because the 42 MB owned section bytes overlap the still-live input files before the
+sources are released. Wall time unchanged (musl 20.11/16.41 s before vs 19.47/17.43 s after;
+crabc 14.46/13.55 vs 13.55/12.84; load1 4–9).
+
+Guards: outputs byte-identical on every run (musl `3818e016…`, crabc `790dcb81…`, fixture
+`e710c9c1…`); `make check` 965 passed, purity clean; x86_64 matrix 433/433 dynamic,
+36/36 + 36/36 ladder, 54/54 static, ratchet no loss; fixture perf ratchet no regression
+(execution allocation bytes 7.17 → 6.79 GB, −5.3 %; count 33.84 → 31.52 M, −6.9 %; peak
+225.0 → 213.3 MB).
+
+Remaining headroom (not done): `resolution.objects` and `layout` stay live through emit;
+emit still builds `Entry` lists per symbol; relocation tables (33 MB) stay live through
+serialize because clearing them earlier raised RSS (allocator residency); selection maps
+are the largest early peak; a compact owned section-data representation would be a contract
+change. XSH-side notes for the runtime lane: interpreter block-scoped slots live until
+function return, `bytes.zero`/`bytes.concat` double-peak (Vec then Arc), zero-length
+`bytes.slice` returns a view pinning the backing Arc, and the allocator retains freed pages
+(mimalloc purge).
