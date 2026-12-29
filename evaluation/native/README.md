@@ -727,7 +727,10 @@ crossings 0.77/0.78 s (was 2.49/2.46 s). Output SHA `e710c9c1…` identical ever
 1,270 of 1,459 functions; load 10.8-13.3: interpreter 42.2/37.8 s wall (41.8/37.6 s user) vs
 native 8.43/8.24 s wall (8.30/8.13 s user, RSS 301 MB), boundary 888,615 crossings 1.10-1.12 s
 inclusive, `interpreted_calls=0`, byte-identical output. (The pin target `release-554579b72` will
-carry #1800 + #1804 + #1805 + #1806 + #1803.)
+carry #1800 + #1804 + #1805 + #1806 + #1803.) At `cb52a26cf` (#1808 docs on #1804/#1805): 1,270
+functions; load 8.1-9.2: interpreter 35.3/35.8 s wall (35.0/35.6 s user) vs native 6.67/6.85 s
+wall (6.56/6.73 s user, RSS 300 MB), boundary 888,615 crossings 0.88 s, `interpreted_calls=0`,
+byte-identical output.
 Whole-program gate at `351069fe4`: default compiles and hybrid compiles (1,352 fns, boundaries
 line) and the fixture output SHA equals the interpreter's in both modes.
 
