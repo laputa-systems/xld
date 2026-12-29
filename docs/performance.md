@@ -877,9 +877,9 @@ Runtime-only delta, x86_64 (quiet window, load 4.7-6.1) vs the previous pin `93c
 The x86_64 interpreter-side runtime changes between the two pins (the #1793 `call_interpreted`
 runtime, #1796's runtime additions) brought wall and CPU ticks down 12-19% with allocations and
 output identical; phases select 13.5 s (was 16.6), merge 6.8 s (was 7.5), relocate 5.15 s (was
-5.4), resolve 1.19 s (was 1.27), gc 1.52 s (was 1.89), layout 1.04 s (was 1.2). The aarch64
-perf rows at this pin are recorded after the sentry quiet window (see `conformance/perf.tsv`
-for the recorded rows).
+5.4), resolve 1.19 s (was 1.27), gc 1.52 s (was 1.89), layout 1.04 s (was 1.2). The aarch64 perf rows at this pin were not recorded: the mac host was
+in exclusive windows through the interval and the next pin `release-351069fe4` superseded it (its
+aarch64 rows are in the next section).
 
 ## Pin `release-351069fe4` (#1798 + #1806 codegen rounds 2-3, #1800, #1803)
 
