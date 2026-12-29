@@ -130,18 +130,30 @@ Checksums identical across engines, rounds and baseline; `ratchet: x86_64 no reg
 (`search` 76 -> 15 ms, `elfread` 47 -> 34 ms, `merge` 60 -> 15 ms). The worker's arm64
 verification-profile medians (setup-subtracted, base `5f61f6097`): search 1.54x, listsum 2.18x,
 merge 1.93x, adler 1.49x, elfread 1.45x, wordmix 1.01x; branch/Rust 1.73x search, 2.59x
-listsum, 2.76x merge, 2.98x elfread, 1.02x wordmix. On the whole hybrid link at this master the
-fixture ratio over the interpreter is unchanged (7.27x vs 7.28x user CPU: native 6.85/6.74 s
-against interpreter 49.77/46.67 s at load 19.5-25.9; boundary `calls=10254 ns=6.45/6.14 s
-interpreted_calls=2531 interpreted_ns=0.38/0.15 s`, output SHA identical) — the 6.1-6.4 s
-inclusive inside interpreter->native calls, not the six kernels, is what a hybrid self-profile
-must attribute. Larger-count slopes A/B for #1798 are recorded below once the base
-(`5f61f6097`) kernel binary and the candidate (`1f621b3a0`) are compared.
+listsum, 2.76x merge, 2.98x elfread, 1.02x wordmix. On the whole hybrid link at the
+hybrid link at this master the fixture ratio over the interpreter is unchanged (7.27x vs 7.28x
+user CPU: native 6.85/6.74 s against interpreter 49.77/46.67 s at load 19.5-25.9; boundary
+`calls=10254 ns=6.45/6.14 s interpreted_calls=2531 interpreted_ns=0.38/0.15 s`, output SHA
+identical) — the 6.1-6.4 s inclusive inside interpreter->native calls, not the six kernels, is
+what a hybrid self-profile must attribute.
 
-```
-# the round-2 A/B (base kernels-5f61 vs candidate kernels-1f62 vs Rust), same counts as #1792:
-sh evaluation/native/quality/slopes.xsh -- <kernel> <count> 3 out.tsv <base-binary> <candidate-binary> <rust-binary>
-```
+Larger-count slopes A/B for #1798 (`slopes.xsh`, base kernels built at `5f61f6097`, candidate
+at `1f621b3a0`, Rust parity, 3 alternating rounds, medians of user_ms, checksums identical
+across the three engines; threadripper load 20.4-22.1; rows in `slopes-1f62/`):
+
+| kernel | count | base native (5f61f6097) | #1798 native (1f621b3a0) | Rust | speedup | candidate / Rust |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 5,000,000 | 343 ms | **66 ms** | 24 ms | **5.20x** | **2.8x** |
+| `merge` | 50,000 | 243 ms | **63 ms** | 27 ms | **3.86x** | **2.3x** |
+| `listsum` | 100,000 | 97 ms | **34 ms** | 9 ms | **2.85x** | 3.8x |
+| `adler` | 300 | 58 ms | 43 ms | < 1 ms | 1.35x | >= 50x |
+| `elfread` | 5,000,000 | 58 ms | 47 ms | 4 ms | 1.23x | 11.8x |
+| `wordmix` | 50,000,000 | 77 ms | 72 ms | 68 ms | 1.07x | 1.1x |
+
+The candidate/Rust gap after #1798 is 1.1x (wordmix), 2.3x (merge), 2.8x (search), 3.8x
+(listsum), 11.8x (elfread) — against 1.7x, 12.7x, 10.6x, 18.2x, 12.9x after #1792 on the earlier
+base. The load-robust picture agrees with the ratchet: search, merge and listsum are now within
+2-4x of Rust; byte scanning (`adler`, `elfread`) is the largest remaining gap.
 
 ## Setup
 ## Setup

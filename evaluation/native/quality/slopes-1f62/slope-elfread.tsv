@@ -1,0 +1,12 @@
+# native-quality-slopes	elfread	count=5000000	rounds=3	start_load=20.45
+# columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
+slope	elfread	5000000	base-native	round=1	load=20.45	exit=0	wall_ms=60	user_ms=58	system_ms=1	max_rss_bytes=30187520	value=160619469952
+slope	elfread	5000000	candidate-native	round=1	load=20.45	exit=0	wall_ms=45	user_ms=43	system_ms=1	max_rss_bytes=25571328	value=160619469952
+slope	elfread	5000000	rust	round=1	load=20.45	exit=0	wall_ms=4	user_ms=4	system_ms=0	max_rss_bytes=22827008	value=160619469952
+slope	elfread	5000000	rust	round=2	load=20.45	exit=0	wall_ms=4	user_ms=4	system_ms=0	max_rss_bytes=22827008	value=160619469952
+slope	elfread	5000000	candidate-native	round=2	load=20.45	exit=0	wall_ms=47	user_ms=47	system_ms=0	max_rss_bytes=25792512	value=160619469952
+slope	elfread	5000000	base-native	round=2	load=20.45	exit=0	wall_ms=58	user_ms=57	system_ms=1	max_rss_bytes=29990912	value=160619469952
+slope	elfread	5000000	base-native	round=3	load=20.45	exit=0	wall_ms=60	user_ms=58	system_ms=1	max_rss_bytes=29270016	value=160619469952
+slope	elfread	5000000	candidate-native	round=3	load=20.45	exit=0	wall_ms=48	user_ms=47	system_ms=1	max_rss_bytes=25530368	value=160619469952
+slope	elfread	5000000	rust	round=3	load=20.45	exit=0	wall_ms=4	user_ms=4	system_ms=0	max_rss_bytes=22827008	value=160619469952
+# end_load	20.45
