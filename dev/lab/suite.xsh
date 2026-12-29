@@ -1,5 +1,5 @@
 # In the lab: runs link cases with one linker and writes one result row per case.
-# Usage: xsh suite.xsh -- xld|donor|reject|hollow OUT_FILE [--only TEXT] [--list FILE] [--jobs N] [--log-argv]
+# Usage: xsh suite.xsh -- xld|hybrid|donor|reject|hollow OUT_FILE [--only TEXT] [--list FILE] [--jobs N] [--log-argv]
 # A case is a tests/ladder rung, run for both machines, or a donor ELF test, run for this machine only.
 
 type Case = {id: Str, machine: Str, script: Path, ladder: Bool}
