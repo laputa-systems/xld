@@ -502,7 +502,23 @@ ratchet and slopes at `evaluation/native/quality/README.md`; the whole-linker fi
 dominated by the interpreted `apply.relocated` path and by host load; at `e1017cb0f`, #1793/#1794/
 #1795 with the default translation unchanged: 1,220 functions, load 13.7-17.1: interpreter
 38.9/38.0 s vs native 9.05/8.63 s, boundary 0.90-0.92 s for 1,168,901 calls with
-`interpreted_calls=0`) the package compiles 1,220 of 1,459
+`interpreted_calls=0`; at `dab860e79`, #1796 translator leaves on the default translation:
+**1,270 of 1,459 functions (87.04%), profile-weighted 86.07%** (41.65 s of 48.39 s, +3.07 pp),
+load 51-66 on a busy threadripper: interpreter 63.6/71.0 s wall (56.0/57.6 s user) vs native
+26.3/21.4 s wall (17.0/16.8 s user), RSS 448 -> 287-292 MB, byte-identical output, boundary
+888,615 crossings totaling 7.63 / 6.18 s inclusive under that load; the 50 newly compiled
+functions are `cli/arguments.parse`/`add_input`/`apply`/`hash_style_named`/`icf_named`,
+`dynamic/hash.sysv`, `dynamic/plt.{arm64_entry,entries,entry,got_entry,got_plt,header}`,
+`dynamic/versions.plan`, `emit/endbr.rewrite`, `emit/image.serialize`,
+`emit/late.{got_plt_table,plt_table}`, `emit/relocatable.check_tls`,
+`emit/symbols.{build,build_emitted}`, `io/inputs.{change,kind_of}`,
+`layout/merge.{collect,merge}`, `layout/placement.{check_overlaps,validate_sections}`,
+`layout/segments.check`, `layout/thunks.{check_input,plan}` and others; the only top-25
+interpreted functions left are `apply.relocated` (blocked through `got_relaxation` by the
+demangler's recursion, 85 ms / 12 functions) and `symbols.definition` (via `demangle.shown`),
+i.e. the hybrid targets; the next default unlocks are recursion (85 ms, 12 functions),
+`ExprPathReadBytes`, `ExprSelfCall`, `Tag`-in-`List(Tag)` membership, `ExprCapture`, a `Path`
+parameter, `ExprPathReadText`, `ExprModuleCall`) the package compiles 1,220 of 1,459
 functions (83.61%, +52) and profile-weighted exclusive time jumps to **83.00%** (40.17 s of
 48.39 s, +5.87 pp). The new set covers almost everything that was refused for owned lists:
 `contracts/object.xsh.concat_symbols`, `layout/merge.xsh.rewrite` (1.01 s), `layout/arrange.xsh.gather`,
@@ -643,6 +659,33 @@ unchanged):**
 - Whole-program gate on the default translation: 1,220 functions, unchanged set, `native-program`
   compiles and the fixture output SHA is identical (`40da35c`); the hybrid package builds the
   same way.
+
+**Measured at XSH `dab860e79` (#1793 + #1795 + #1796):** the default package now compiles 1,270
+functions (above), and `package --hybrid src/main.xsh` compiles **1,352 of 1,459 functions
+(92.66%, +82 over default)**, profile-weighted **98.99%**, with **`boundaries: 33 sites in 24
+functions`** (down from 56 sites in 39 functions). The +82 are the demangler (`demangle.shown`,
+`display`, `demangle_cpp`, `demangle_rust`, `cpp.xsh.demangle_cpp`, `rust.xsh.demangle_rust`,
+`demangle_v0`, the `cpp` recursion functions with boundaries), `emit/image.xsh.image`/`relocate`/
+`section_bytes`/`chunk_contents`/`piece_contents`, `emit/late.xsh.contents`/`dynsym_table`/
+`dynsym_over_limit`, `emit/digest.xsh.*`, `debug/compact.xsh.compact`/`chunk_data`,
+`debug/index.xsh.prepare_index`, `dynamic/hash.xsh.gnu`, stdlib `template.*` and
+`reloc/apply.xsh.relocated`; the remaining interpreted functions are mostly the demangler
+recursion leaves (`cpp.xsh.types_until`, `function_type`, `array_type`, `member_pointer`),
+`io/host_paths.host`/`shown` (`Path` parameters), `io/response_files.xsh.read_text`/
+`expand_one`, `debug/index.xsh.cardinality` (`Float`).
+Fixture (2 alternating rounds, threadripper load 17.9-19.1): interpreter wall 39.63 / 41.51 s
+(user 39.17 / 39.19 s, RSS 447 / 420 MB); **hybrid native wall 7.26 / 5.58 s (user 5.38 /
+5.42 s, RSS 293.1 / 295.9 MB)** — 7.2x faster than the interpreter in user CPU, exit 0, output
+SHA `e710c9c1…` identical. Against the non-hybrid build at this master (user 17.0 / 16.8 s,
+measured at load 51-66) hybrid is ~3.1x in user CPU; against the non-hybrid build at
+`5f61f6097`'s predecessor (9.61 / 9.48 s user at load 11.8-14.4) it is ~1.8x.
+Boundary counters (`XSH_NATIVE_BOUNDARY_STATS=1`):
+`xsh-native-boundary calls=10254 ns=6049324436 interpreted_calls=2531 interpreted_ns=954742709`
+(round 2: `ns=5051610887 interpreted_ns=99372293`). Interpreter→native crossings fell from
+888,615 (default build at this master) to **10,254**, and the native→interpreted boundary from
+52,961 calls (5f61f6097) to **2,531 calls** (99-955 ms on the loaded host, most of it the
+remaining demangler recursion work) — the +50 default functions absorbed most of what hybrid
+had to bridge.
 
 ## Whole-program build gate (`evaluation/native/wholeprogram.sh`)
 
