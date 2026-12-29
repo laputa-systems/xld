@@ -397,3 +397,269 @@ change. XSH-side notes for the runtime lane: interpreter block-scoped slots live
 function return, `bytes.zero`/`bytes.concat` double-peak (Vec then Arc), zero-length
 `bytes.slice` returns a view pinning the backing Arc, and the allocator retains freed pages
 (mimalloc purge).
+
+### Workload 2: Crabc-linked static PIE binaries (x86_64 and aarch64)
+
+Products: Crabc's pinned `compat/lua` static-PIE pair (`lua`, `luac`), the static half of its
+`lua-static-source-build` gate; a small Rust std consumer (`rustcrabc`: sorted `Vec`, a spawned
+thread returning `6*7`, `println!`) through xld's Rust Crabc closure; and (x86_64) the `xsht`
+CLI from the xsh workspace compiled against the same Crabc sysroot. Lua 5.4.8 (`4f18ddae…`) is
+built with the gate's roster and flags (`compat/lua/run.py` at release `d783a643`): 20 core + 12
+lib sources, the three linked static preload fixtures (`crabc_probe.c`, `crabc_fail.c`,
+`static_preload.c`) and the patched `linit.c` registration, plus the main (`lua.c` / `luac.c`)
+object = 37 objects compiled through Crabc's sealed static driver `crabc-cc` (`-static-pie`, gcc
+15.2.0; `-std=gnu99 -O2 -fno-builtin -fno-stack-protector -DLUA_USE_POSIX -DLUA_COMPAT_5_3`, the
+driver adding `-nostdinc -isystem <sysroot>/usr/include [-isystem <sysroot>/usr/include/crabc-linux-uapi]
+-fstack-protector-strong -fPIE -c`). `rustcrabc` uses rustc 1.102.0-nightly (5b7b37aef
+2026-11-08), `cargo build --profile verification -Z build-std=std
+-Z build-std-features=optimize_for_size --target <triple>` with the Crabc recipe rustflags
+(`-Zlocation-detail=none -Zunstable-options -Cpanic=immediate-abort -C target-cpu=…
+-Cforce-unwind-tables=no -C target-feature=+crt-static -C link-arg=--defsym=__isoc23_sscanf=sscanf
+-C link-arg=--defsym=__isoc23_strtol=strtol -C link-arg=--build-id=sha1 -C link-arg=--icf=safe
+--cfg=rustix_use_libc -C link-self-contained=no`; x86_64 `-C target-cpu=x86-64-v3`, aarch64
+`-C target-cpu=generic -C target-feature=+aes,+sha2 -C link-arg=-static-pie`) through xld's
+`dev/crabc-linker.sh` adapter with its `mold` call replaced by a logging capture wrapper.
+`xsht` (xsh main `0a7fcdc96`, verification profile, build-std, `xsht/native-tests` +
+`xsht/allocator-bun`) is the same recipe applied to the xsh workspace's `xsht` binary.
+
+Provider: the pinned Crabc release static sysroot
+`release-d783a6435c41f0878d7556039c93f2fdb12867ba` (archives `2e611be9…` x86_64 and `aef7b689…`
+aarch64); its five runtime inputs hash-identically to xsh's `provider-inputs.txt`, plus the
+unwind archive:
+
+| provider input | x86_64 SHA-256 | aarch64 SHA-256 |
+|---|---|---|
+| `sysroot/usr/lib/rcrt1.o` | `c8732e143fd4066b…` | `349cc8645cd8627c…` |
+| `sysroot/usr/lib/crti.o` | `9bda34fda969c0b4…` | `b0049b4911f5f9ac…` |
+| `sysroot/usr/lib/libc.a` | `f30ce1d43b1eece2…` | `db28fc23ab5c095e…` |
+| `sysroot/usr/lib/libcrabc-builtins.a` | `214bc43231e77a83…` | `aaa735b2bcafeb06…` |
+| `sysroot/usr/lib/crtn.o` | `9dea13a20c3124ac…` | `bb623e31762f8400…` |
+| `unwind/libcrabc-unwind.a` | `48c22269a07b2044…` | `ab097cacf5c8a1f6…` |
+
+Crabc's sealed static C driver does not link `libcrabc-unwind.a` (its static-PIE plan is exactly
+`rcrt1.o crti.o <objects> libc.a libcrabc-builtins.a crtn.o`); the two Rust products close over
+`libcrabc-unwind.a` as well.
+
+Argv capture: for Lua the real driver link ran once with `/usr/bin/mold` replaced by a logging
+wrapper (the driver hardcodes that path; the host has mold 2.39.1 there, so capture ran in a
+container with the wrapper logging argv and execing mold 3.1.0). The captured 55-line argv equals
+`crabc-cc --print-link-plan -static-pie`:
+
+```
+-static -pie --no-dynamic-linker --no-undefined --eh-frame-hdr --gc-sections
+-z relro -z now -e _start
+<sysroot>/usr/lib/rcrt1.o <sysroot>/usr/lib/crti.o <36 objects in roster order>
+<sysroot>/usr/lib/libc.a <sysroot>/usr/lib/libcrabc-builtins.a
+<sysroot>/usr/lib/crtn.o -o <out>
+```
+
+No adaptation, no refusal, empty stderr for both linkers. Inputs `lua`: 41 files = 36 application
+objects (536,328 B) + 3 CRT objects (8,312 B) + 2 archives (4,772,146 B) = 5,316,786 B; `luac`:
+549,688 B application objects, 5,330,146 B total. `rustcrabc` adapter argv after dropping the
+adapter's diagnostic `--trace` (identically for both linkers): 35 files = 18 captured objects + 3
+CRT (48,888 B) + 11 rlibs (2,251,196 B) + 3 archives (4,900,150 B) = 7,200,234 B; the standard
+x86_64/aarch64 Rust parent argv passes `-lunwind` and `-lc` through the adapter, which appends
+`unwind/libcrabc-unwind.a`, `libc.a` and `libcrabc-builtins.a`. Oracle: mold 3.1.0 `54645248…`
+(workload 1's oracle); candidate: xld main `7e1b03d` hybrid native-program built through the lane
+pipeline (`native-lex-master` package `--hybrid`: 1,354 of 1,463 functions, 33 sites in 24
+functions; XSH `05cec99bc`; 110,995,312 B, SHA `b72997cd627bd5fe…`), plus the interpreted XSH
+(`/opt/xsh/xsh` in `xld-lab:a8529767156a9a89`, XSH `0.0.1 (866a71b5…)`, `/xld` = main `7e1b03d`)
+for one round.
+
+**Mold fork note.** mold 3.1.0 forks a worker by default (`--fork`, from `mold --help`): wait4
+and `/usr/bin/time -v` then report only the ~5–6 MB parent (0.00 s user, 0.01 s sys) and miss the
+worker's CPU and RSS. All mold rows here add `--no-fork` (a process-model flag only: identical
+inputs, order and output bytes; wall is the same). Earlier receipts' 4–11 MiB mold RSS figures
+are the default fork parent. The accurate mold figures still sit well below xld's RSS, but by
+4–6x rather than 100x.
+
+#### x86_64
+
+Lua (`lua` and `luac`; 2 alternating rounds, python `os.fork` + direct `os.execve` with
+`os.wait4` rusage, host load1 9.14–9.37; interpreted rows from one `/usr/bin/time -v` round at
+load1 5.5):
+
+| product | linker | exit | bytes | SHA-256 |
+|---|---|---|---|---|
+| `lua` | mold 3.1.0 | 0 | 738,984 | `c9bb11b724d4e51d311c7835be44d8a012a67fd9173d5dc21c2619a4cf1b9902` |
+| `lua` | xld hybrid | 0 | 734,560 | `81079bc57caf369c4a042eca6cf790cd7d57d46941ae77d6ac736bc7c4ab7c3a` |
+| `lua` | xld interpreted (1 round) | 0 | 734,560 | `81079bc5…` identical |
+| `luac` | mold 3.1.0 | 0 | 554,112 | `928aa5a95c648ff3637391321ac519e4c91633d9de7d918265bd180025a5194b` |
+| `luac` | xld hybrid | 0 | 551,752 | `fbf9f60fbb381c157e59f4d004272df9988a3ccb0467d521a5ae7ce00677de98` |
+| `luac` | xld interpreted (1 round) | 0 | 551,752 | `fbf9f60f…` identical |
+
+| product | linker | round | wall s | user s | sys s | max RSS KB |
+|---|---|---|---|---|---|---|
+| `lua` | mold 3.1.0 `--no-fork` | 1 / 2 | 0.12 / 0.11 | 0.09 / 0.09 | 1.14 / 1.12 | 24,024 / 24,008 |
+| `lua` | xld hybrid | 1 / 2 | 0.57 / 0.58 | 0.51 / 0.53 | 0.04 / 0.03 | 145,548 / 146,796 |
+| `lua` | xld interpreted | 1 | 4.55 | 4.36 | 0.14 | 553,168 |
+| `luac` | mold 3.1.0 `--no-fork` | 1 / 2 | 0.09 / 0.10 | 0.10 / 0.08 | 0.88 / 1.26 | 24,012 / 22,004 |
+| `luac` | xld hybrid | 1 / 2 | 0.53 / 0.55 | 0.49 / 0.49 | 0.03 / 0.04 | 146,112 / 144,916 |
+| `luac` | xld interpreted | 1 | 4.07 | 3.89 | 0.14 | 551,448 |
+
+xld is 4,424 B smaller on `lua` (-0.60 %) and 2,360 B smaller on `luac` (-0.43 %). Hybrid vs
+mold: ~5x wall, ~5.5x user CPU and ~6x RSS (mold's larger sys CPU is its multi-threaded worker;
+its wall is shorter because it uses all cores, xld is single-threaded); hybrid vs interpreted:
+~8x wall and ~8x user CPU, 3.8x lower RSS. Hybrid phase CPU (`XLD_TIMING`, 10 ms ticks; `lua`
+r1): `enter` 19 (startup before the link), load 1, select 2, prepass 0, gc 2, icf 0, merge 2,
+resolve 1, dynamic 2, resolve2 0, layout 5, relocate 2, pack 0, emit 0, stamp 1, publish 0 = 37
+ticks (0.37 s; `/usr/bin/time` 0.38 s at load 2.6). The link is startup-dominated at 37 objects.
+Peak RSS is not input-proportional: the same hybrid binaries settle to 74–76 MB VmRSS at `enter`
+(HWM 143 MB) on workload 1's 3,480-arg argv where the allocator purges, but retain the 144 MB
+startup high-water on this 55-arg link (`enter` VmRSS 144,204 KB, HWM 147,296 KB). Scaling is not
+admitted for `lua` (37 application objects / 0.5 MB); the roadmap's synthetic sweeps remain.
+
+Rust consumer (`rustcrabc`; 2 alternating rounds, wait4 harness, load1 9.37; interpreted one
+round inside `xld-lab` at load1 10.77):
+
+| linker | exit | bytes | SHA-256 | wall s (r1/r2) | user s | sys s | max RSS KB |
+|---|---|---|---|---|---|---|---|
+| mold 3.1.0 `--no-fork` | 0 | 368,176 | `253c417c01003c3c24d930fa8b074c00560bb4b937885b437eb684fcdf0bd230` | 0.09 / 0.09 | 0.14 / 0.10 | 0.70 / 1.06 | 25,640 / 25,628 |
+| xld hybrid | 0 | 357,024 | `acaaa1cf9b33952c771d20991d4295b71360820f70be142e00fa4661326c942c` | 0.67 / 0.64 | 0.61 / 0.60 | 0.04 / 0.04 | 146,120 / 147,148 |
+| xld interpreted | 0 | 357,024 | `acaaa1cf…` identical | 6.23 | 5.38 | 0.24 | 552,392 |
+
+xld is 11,152 B smaller (-3.03 %); hybrid vs interpreted 9.8x wall, 9.5x user CPU; hybrid vs
+mold ~7x wall, ~5x user CPU, ~5.7x RSS. Hybrid phase CPU (`r1`, 58 ticks = 0.58 s): `enter` 25,
+load 0, select 6, prepass 1, gc 4, icf 7, merge 3, resolve 3, dynamic 2, layout 4, relocate 1,
+emit 1, stamp 1, publish 0.
+
+`xsht` linked against the pinned Crabc sysroot (x86_64; same source snapshot, profile and
+features as the stock-musl build below, with the Crabc recipe rustflags plus the
+`dev/crabc-linker.sh` adapter whose `mold` call logs argv and whose diagnostic `--trace` is
+dropped identically for both linkers): 251-line argv; 221 direct inputs = 19 objects (47,424 B:
+16 captured rustc CGU/symbol objects + `rcrt1.o`/`crti.o`/`crtn.o`) + 199 rlibs (130,823,772 B) +
+3 archives (4,900,150 B: `libcrabc-unwind.a`, `libc.a`, `libcrabc-builtins.a`) = 135,771,346 B.
+mold 3.1.0 produces 48,742,016 B `4aa0e7fd8373124e5e42255a0dc63943002724b408b4469b8c28d0f0b4a95238`
+(the cargo build product); xld hybrid produces 47,584,088 B
+`d9b4ac0865e0f29ba19cd362b5cf841d83867ee432a2508859c1f21b2bff98a1` (-1,157,928 B, -2.37 %), and
+it runs `xsht 0.0.1`. Timing (2 alternating rounds, wait4 harness, load1 23.35–27.51): mold
+`--no-fork` 0.62/0.62 s wall, 0.79/0.77 s user, 7.75/8.73 s sys, 243,244/244,752 KB RSS
+(23.35/27.51); xld hybrid 22.02/21.04 s wall, 21.46/19.89 s user, 0.50/0.48 s sys,
+1,019,100/1,018,472 KB RSS (23.35→27.78 / 27.78→27.51). verify.xsh exit 0 on both; compare.xsh exits
+1 with the same seven lines as `rustcrabc` (undefined strong `__tls_get_addr` in reference and
+candidate — the linker relaxed the TLS sequence, no relocation or disassembly reference remains —
+plus omitted `.hash`, `.gnu.hash`, `.dynsym`, `.dynstr`, `.relro_padding`); readelf deltas: program
+headers 11 → 10, sections 39 → 33, entry `0x3adbb0` → `0x3af9b0`, `.text` 0x1fef498 → 0x1fef398
+(-256 B), `.rela.dyn` 0xac488 unchanged (29,403 relative relocations), `.got` 0xc658 → 0xc650,
+`.symtab` 65,687 → 59,218, `.strtab` 9,351,452 → 8,342,308 B, `.dynamic` 0x1a0 → 0x130 with
+`DT_FLAGS` losing `STATIC_TLS` and `sh_link=0` (the known readelf warning), `.rodata` 0x29a860,
+`.data` 0x8e30 and `.bss` 0x424c00 unchanged. `xsht --version` and `--help` are identical.
+
+Compatibility (x86_64): `verify.xsh` exit 0 on all eight outputs. `compare.xsh` on `lua`/`luac`
+exits 1 with only the expected static-PIE deltas (candidate omits mold's empty `.hash`,
+`.gnu.hash`, `.dynsym`, `.dynstr` and `.relro_padding`); relocation tables identical (1,037
+`R_X86_64_RELATIVE` for `lua`, 662 for `luac`, all relative). On `rustcrabc` `compare.xsh` exits 1
+with the same five section deltas plus `reference: undefined strong symbol __tls_get_addr` and
+`candidate: undefined strong symbol __tls_get_addr`: both linkers relaxed the TLS local-dynamic
+sequence (0 relocations reference it, absent from the disassembly, the thread smoke prints
+`answer=42`), leaving only the symbol-table entry from the std/rustix input object. readelf
+deltas (mold → xld): `lua` program headers 10 → 9 (4 → 3 PT_LOAD: xld keeps the RELRO page and
+the `.data` page in one RW LOAD; TLS 0x18/0x30 and GNU_RELRO present in both, GNU_RELRO
+0x4148/0x42d0 → 0x40b8/0x4350); sections 40 → 34 (omitted empty tables, `.got.plt`,
+`.relro_padding`); entry `0x25430` → `0x253b0`; `.text` 0x6592a, `.rodata` 0x8220, `.data`
+0x1730, `.bss` 0xe6c0, `.rela.dyn` 0x6138 unchanged; `.dynamic` 19 → 12 entries (mold's
+PLTGOT/SYMTAB/SYMENT/STRTAB/STRSZ/HASH/GNU_HASH entries disappear with the omitted tables; xld's
+`DT_FLAGS` is `BIND_NOW`, matching lld, while mold adds `STATIC_TLS`; both `FLAGS_1 NOW PIE`);
+`.symtab` 2,292 → 2,198 entries (0xd6e0 → 0xce10 B), `.strtab` 64,483 → 62,368 B, `.shstrtab`
+0x191 → 0x159; `.rodata.cst8` +8, `.rodata.str1.1` +19, `.rodata.str1.8` +8, `.got` -8. `luac`:
+entry `0x18df0` → `0x18db0`, `.symtab` 1,767 → 1,691, `.strtab` 49,522 → 47,509 B. `rustcrabc`:
+program headers 11 → 10 (TLS 0x58/0x80 identical; GNU_RELRO 0x2e48/0x30f0 → 0x2db8/0x3130),
+sections 35 → 29, entry `0xcfb0` → `0xcf70`, `.text` 0x2df8a, `.rodata` 0xbe0, `.data` 0x16b0,
+`.bss` 0xe640, `.rela.dyn` 0x3120 (524 relocations) unchanged, `.symtab` 1,621 → 1,456,
+`.strtab` 71,500 → 64,114 B, `.got` 0x490 → 0x488. xld emits one readelf warning per output,
+the known static-PIE `.dynamic` `sh_link=0` (`Link field (0) should index a string section`;
+harmless, same follow-up as workload 1). For reference, `ld.lld` on the identical `lua` argv
+exits 0 with 732,112 B, 32 sections and `DT_FLAGS BIND_NOW` only: xld's table omissions and
+missing `STATIC_TLS` match lld rather than mold.
+
+Behavior: identical stdout/stderr/exit on mold and xld builds for `lua -v` (`Lua 5.4.8 Copyright
+(C) 1994-2025 Lua.org, PUC-Rio`), `-e 'print(1+2); io.write("ok\n")'` (`3`/`ok`), `luac -v`,
+`luac` bytecode generation (files byte-identical, 5,496 B), and the full static-lane
+`exercise.lua` workload from source and bytecode (`LUA_FIXTURE_OK alloc=32651 buffer=10 file=11
+require=cached child=ok utf8=2`, stderr `LUA_FIXTURE_STDERR`, exit 0; covers the linked
+`crabc_probe`/`crabc_fail` preload modules, allocation/buffer/openat round trips, controlled
+init-failure path, string/table/utf8/math, stdio buffered rename, env/time/date and `io.popen`).
+`rustcrabc` prints `rustcrabc argv=1 sort=[1, 2, 3] answer=42` on both. No refusals or
+diagnostics on either route.
+
+### Workload 3 follow-up: xsht and stuff CLIs (x86_64 Linux, musl)
+
+`xsht` (xsh source `0a7fcdc96`, `verification` profile `opt-level 2, lto false, codegen-units
+64`, `-Z build-std=std -Z build-std-features=optimize_for_size`, default `xsht` features
+(`allocator-bun`, `native-tests`) with the distribution rustflags
+`-Zlocation-detail=none -Zunstable-options -Cpanic=immediate-abort -C target-cpu=x86-64-v3
+-Cforce-unwind-tables=no -C target-feature=+crt-static` plus the `--defsym`, `--build-id=sha1`,
+`--icf=safe` link args, rustc 1.102.0-nightly (5b7b37aef 2026-11-08)): built in
+`xsh-test:3d56101fa395572f` with the xsh bundle's clang `--ld-path` logging mold shim, 267-line
+argv; 215 direct file inputs = 16 `.o` (39,016 B, captured rustc CGU/temp objects) + 199 `.rlib`
+(130,656,240 B) = 130,695,256 B, plus search-resolved `-lunwind` (`/opt/llvm/lib/libunwind.a`,
+132,782 B, SHA `3ab7ab25…`) and `-lc` (`/opt/llvm/lib/musl/libc.a`, 2,403,614 B, SHA
+`d43d8385…`), and five rustc CRT objects (`rcrt1.o`, `crti.o`, `crtbeginS.o`, `crtendS.o`,
+`crtn.o`) copied to host scratch at identical bytes. The `-L/root/.rustup/...` search path only
+resolves in the image, so the link rounds ran inside `xsh-test:3d56101fa395572f` (root) with
+`/home/josh/w2` mounted at the same path.
+
+`stuff` (repo `a52517ef`, `release` profile, `cargo build --locked --release --target
+x86_64-unknown-linux-musl -p stuff --bin stuff`, same image/shim): 152-line argv; 95 direct file
+inputs = 10 `.o` (177,376 B) + 85 `.rlib` (41,152,784 B) = 41,330,160 B, plus 19 explicit
+toolchain std rlibs under `/root/.rustup` (resolved in the image), the same search-resolved
+`-lunwind`/`-lc` (SHA above), and the same five copied rustc CRT objects.
+
+| product | linker | exit | bytes | SHA-256 |
+|---|---|---|---|---|
+| `xsht` | mold 3.1.0 | 0 | 48,164,960 | `e45b36a7aad10f89cdfcb25c585191e890ccaa4678348c6cbcf637ca2d717adc` |
+| `xsht` | xld hybrid main `7e1b03d` | 0 | 47,020,160 | `eea3c2ac7f6c1c6570ebce045a919f5f388d91e54ad1b7dacea8e7c42e1655b1` |
+| `stuff` | mold 3.1.0 | 0 | 14,225,232 | `d3ce7308fe5bfeaa7147d82836596390abe32af977948237480e283e54fbaf3a` |
+| `stuff` | xld hybrid main `7e1b03d` | 0 | 13,660,920 | `c59dcc2c694c625fe6c7e85a15418b97759dc6a7dcfe63da621222876cf5a5ff` |
+
+xld is 1,144,800 B smaller on `xsht` (-2.38 %) and 564,312 B smaller on `stuff` (-3.97 %).
+Timing (2 alternating rounds, wait4 harness inside `xsh-test`, mold `--no-fork`):
+
+| product | linker | round | wall s | user s | sys s | max RSS KB | load1 |
+|---|---|---|---|---|---|---|---|
+| `xsht` | mold 3.1.0 `--no-fork` | 1 / 2 | 0.46 / 0.24 | 0.85 / 0.72 | 4.89 / 3.04 | 236,592 / 238,920 | 30.17 / 25.72 |
+| `xsht` | xld hybrid | 1 / 2 | 24.64 / 23.29 | 24.07 / 22.64 | 0.54 / 0.45 | 1,068,448 / 1,068,984 | 30.17→25.65 / 25.65→25.72 |
+| `xsht` | xld interpreted | 1 | 251.97 | 249.21 | 1.02 | 1,024,604 | 15.16→30.08 |
+| `stuff` | mold 3.1.0 `--no-fork` | 1 / 2 | 0.55 / 0.34 | 0.24 / 0.22 | 2.99 / 5.22 | 107,524 / 105,868 | 13.80 / 13.69 |
+| `stuff` | xld hybrid | 1 / 2 | 6.15 / 5.37 | 5.13 / 5.14 | 0.16 / 0.17 | 455,336 / 459,528 | 13.80→13.93 / 13.93→13.69 |
+
+An earlier `xsht` hybrid pass at load1 6.8–8.7 measured 19.59 / 20.58 s wall, 19.13 / 20.13 s
+user, 0.42 / 0.43 s sys and 1,070,876 / 1,071,212 KB RSS (the paired mold row in that pass
+predates `--no-fork` and is not used).
+
+`xsht` xld phases (`XLD_TIMING`, 10 ms ticks, r1, 195 ticks = 19.50 s CPU): `enter` 24, load 3,
+**select 119** (1.19 s), prepass 35, **gc 197** (1.97 s), **icf 417** (4.17 s), merge 53, resolve
+118, **dynamic 397** (3.97 s), resolve2 5, **layout 345** (3.45 s), relocate 166, pack 3, emit
+37, stamp 14, publish 17; RSS 230 MB after load, 551–582 MB after select, 725 MB after icf,
+875 MB after dynamic, peak 1,071 MB after emit. This 130.7 MB input (199 rlibs) is 1.24x workload
+1's 105.7 MB object bytes and takes 19.6–20.6 s and 1.07 GB RSS vs workload 1's 13.2–14.5 s and
+1.02 GB — roughly linear time, slightly higher RSS (the phases that dominate shifted from
+ICF alone to ICF/dynamic/layout/gc). `stuff` xld phases (r1, 525 ticks = 5.25 s CPU): `enter` 27,
+load 3, select 38, prepass 12, gc 60, icf 0, merge 38, resolve 33, dynamic 98, resolve2 2,
+layout 135, relocate 57, pack 1, emit 11, stamp 5, publish 5; peak RSS 457 MB after emit
+(457/455 MB in both rounds).
+
+xld hybrid vs interpreted on `xsht`: 12.5x wall, 12.7x user CPU, similar RSS (1.07 GB vs
+1.02 GB).
+
+Compatibility: `verify.xsh` exit 0 on all four outputs. `compare.xsh` exits 1 on both products
+with only `section missing or different in candidate: .relro_padding:8:3` (no other section or
+segment delta; `.gnu.hash`, `.dynsym`, `.dynstr`, `.got.plt` present in both). readelf deltas
+(mold → xld): `xsht` program headers 11 → 10 (4 → 3 PT_LOAD; TLS 0x38a8/0x3a60 unchanged;
+GNU_RELRO 0x66720/0x66748 → 0x66708/0x66a48), sections 36 → 35, entry `0x3719c0` → `0x373780`,
+`.text` 33,312,497 → 33,312,305 B (-192), `.rela.dyn` 688,152 → 688,080 B (28,673 → 28,670
+`R_X86_64_RELATIVE`), `.got` 48,936 → 48,928, `.symtab` 64,206 → 57,973, `.strtab` 9,251,287 →
+8,247,957 B, `.dynamic` 0x170 → 0x160 and `.dynamic` `sh_link` valid (5), `.rodata.cst16`
++2,160, `.rodata.cst32` +2,304, `.rodata.cst4` +560, `.rodata.cst8` +208, `.rodata.str1.1`
++2,447 (merged-table layout order); `stuff`: program headers 10 → 9 (TLS 0x48/0x90 unchanged;
+GNU_RELRO 0208f8/021108 → 021fe0/023d1c), sections 33 → 32, entry `0x20c4f0` → `0x2132b0`, `.text`
+0x8a8a08, `.rodata` 0xa2a0c, `.data` 0xc98, `.bss` 0x1cd4 unchanged, `.rela.dyn` 210,312 →
+210,192 B (8,763 → 8,758 relative), `.got` 22,000 → 21,992, `.symtab` 23,892 → 21,139, `.strtab`
+2,289,859 → 1,760,954 B, `.dynamic` 0x150 → 0x140 (`sh_link` valid 4), `.rodata.cst16` +1,408,
+`.rodata.cst32` +1,248, `.rodata.cst4` +200, `.rodata.cst8` +472, `.rodata.str1.1` +24,891.
+Neither emits a readelf warning. Behavior: identical stdout/stderr/exit for `xsht --version`
+(`xsht 0.0.1`), `xsht --help` (10,685 B), and `--startup`, `check`, `ast`, `highlight` on a
+trivial `print (1 + 2)` script (identical stdout/exit; the `check` stderr timing line can round
+differently); `stuff --version` (`stuff 0.1.0 (revision not recorded)`) and
+`stuff --help` (8,718 B) identical. No refusals or diagnostics; no xld defects found in
+workloads 2 or 3.
