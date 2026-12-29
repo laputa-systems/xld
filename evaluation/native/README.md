@@ -759,6 +759,13 @@ What the leaves say, generically for XSH (no linker-specific change):
    the allocation hot spots (vector clones and Arc drops).
 
 Caveat: 52 stops, so +-1 stop is ~2%; a repeat with more stops per phase will refine the split.
+A tighter repeat (3 runs at 0.05 s, 232 stops with a worker-thread stack; same file) gives:
+`version/assign.xsh.assign` **100 stops (43.1%)**, `reloc/apply.xsh.relocated` **60 (25.9%)** —
+the two are **69%** of samples — then `symbols.resolve` 7, `inflate.decode` 5, the interpreter's
+`FullVerifier` 4, `merge.collect` 4, and 3 each for `inputs.load_all`, `select_with_roots`,
+`gc.collect`, `merge.rewrite`, `merge_visibility`, `arrange.address_of`; leaf frames:
+`Vec<LoweredValue>::clone` 67, `memcpy` 61, `drop_glue<LoweredValue>` 24, `LoweredValue::clone`
+22 (`memcmp` 6, `verify_schemes` 4). The two copy/clone sites are 77% of leaf frames.
 
 ### Hybrid-execution conformance qualification
 
