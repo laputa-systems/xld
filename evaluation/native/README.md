@@ -499,7 +499,12 @@ with the default translation unchanged: 1,220 functions and 83.00% weighted, loa
 interpreter 41.6/40.1 s vs native 9.81/9.63 s, RSS 421-423 -> 299-300 MB, boundary 0.99 s for
 1,168,901 calls (~844 ns/crossing) — the codegen lane's gains are measured by the quality
 ratchet and slopes at `evaluation/native/quality/README.md`; the whole-linker fixture is
-dominated by the interpreted `apply.relocated` path and by host load; at `32007571ea`, #1799 docs on
+dominated by the interpreted `apply.relocated` path and by host load; at `6b6be49bfe`, #1803 (cfg-gates the
+native loop checkpoints for warning-deny release builds; carries #1798 codegen round 2), default
+translation on a quiet threadripper (load 7.7-8.3): 1,270 functions, interpreter 32.5/32.5 s wall
+(32.0/32.2 s user, RSS 450 MB) vs native 8.15/8.05 s wall (8.05/7.94 s user, RSS 303 MB) — 4.0x
+wall over the interpreter, boundary 888,615 crossings 2.49/2.46 s, byte-identical output; at
+`32007571ea`, #1799 docs on
 the #1798 codegen lane, default translation, on a quiet threadripper (load 4.4-6.2): 1,270
 functions, interpreter 30.8/31.1 s wall (30.6/30.8 s user, RSS 450-453 MB) vs native 8.11/8.20 s
 wall (8.01/8.05 s user, RSS 299-301 MB) — 3.8x wall over the interpreter, boundary 888,615
