@@ -297,13 +297,18 @@ musl, 3,388 / 105.8 MB Crabc, 2026-12-29): xld links both products — 41,880,72
 42,919,864 B (musl) and 42,411,624 B vs 43,468,792 B (Crabc) — `verify.xsh` and smoke identical to
 mold; the exact links found two more defects (fixed `4f9759c` merged-section entry chosen by
 the addend offset like the donor; `44168a9` relaxed TLS sequence call reported before the
-undefined check). Timing: mold 10.96 s / 9.62 s wall, xld hybrid 176.98 s / 173.13 s,
-interpreted 511.4 s; RSS 1.16 GiB vs 7–10 MiB. **ICF is 86–89 % of xld's hybrid CPU**
-(147–156 s of 165–176 s; interpreted 392 s of 505 s) and every other phase except the 9–11 s
-pre-link preparation is under 4 s. aarch64 (native arm64 containers on sentry): mold
-matches the oracle (37,065,192 B musl, 37,973,088 B Crabc); xld links both (36,531,184 B
+undefined check). Timing as measured through the lane's `run_argv.sh` argv loop (which adds
+~8.2 s on x86_64 and ~9.6 s on aarch64 — see the harness correction in the ICF section
+below): mold 10.96 s / 9.62 s wall, xld hybrid 176.98 s / 173.13 s, interpreted 511.4 s;
+RSS 1.16 GiB vs 7–10 MiB. Direct exec (no argv loop): mold 0.19–0.49 s x86_64 and 1.06–1.89 s
+aarch64; xld hybrid at main `10ad892` 13.2–14.5 s musl / 14.1–15.1 s crabc x86_64 and
+11.3–15.3 s / 11.3–11.6 s aarch64, with only 0.21–0.36 s of pre-`enter` CPU. **ICF was
+86–89 % of xld's pre-fix hybrid CPU** (147–156 s of 165–176 s; interpreted 392 s of 505 s)
+and every other timed phase was under 4 s. aarch64 (native arm64 containers on sentry):
+mold matches the oracle (37,065,192 B musl, 37,973,088 B Crabc); xld links both (36,531,184 B
 `1c71cd28…`, 37,511,920 B `403acc81…`), verify and smoke identical, interpreted 313 s / 218 s
-wall, hybrid 77.5 s / 77.3 s, ICF 51–53 % interpreted and 70–73 % hybrid.
+wall, hybrid 77.5 s / 77.3 s through the loop (direct 11.3–15.3 s / 11.3–11.6 s), ICF was
+51–53 % of interpreted and 70–73 % of pre-fix hybrid CPU.
 
 ### ICF optimization lane (landed at `aa722c9`; from the complete-product profile)
 
@@ -311,7 +316,8 @@ wall, hybrid 77.5 s / 77.3 s, ICF 51–53 % interpreted and 70–73 % hybrid.
 musl bundle put **94.4% of the 148.8 s `icf` time in `compute_taken`** (140.45 s: `mark`
 copied the `taken` map on every one of 407,179 marks; 508,728 relocations over 66,736
 candidates), not in key building (3.19 s) or refinement (0.95 s) — the original guess was
-wrong by ~30x. After the change: musl hybrid **22.49 / 24.79 / 24.25 s wall, ICF 3.44 / 3.86
+wrong by ~30x. After the change (measured through `run_argv.sh`; direct-exec numbers in the
+correction below): musl hybrid **22.49 / 24.79 / 24.25 s wall, ICF 3.44 / 3.86
 / 3.76 s** (was 176.98 s wall, ICF 159.3 s / 148.8 s attribution), crabc **22.29 / 22.05 s,
 ICF 3.72 / 3.86 s** (was 165.76 s, ICF ~147 s) — ICF ~43x, whole link ~7.3-7.9x faster,
 outputs byte-identical (musl `3818e016…`, crabc `790dcb81…`, xgit `fe6387df…`), RSS
@@ -319,16 +325,45 @@ comparable. `make check` 961 passed; both native matrices clean (x86_64 433/433 
 36/36 · 54/54; aarch64 395/395 · 36/36 · 36/36 · 46/46). New phase table (musl round 1):
 ICF 3.44 s, dynamic 3.05, gc 1.72, relocate 1.36, resolve 1.19, select 0.63, merge 0.48,
 layout 0.42, emit 0.32, load 0.34, prepass 0.31 — timed total 13.67 s of the 22.5 s wall
-(the rest is the XSH preparation/startup before `enter`, ~8.8 s). Changes: dense per-section
-`taken` list mutated in place and target resolution only on taken records; candidate content
-pre-filter (flags + length + `md5` with full byte comparison on hits; only duplicate-content
-groups build edge keys); class-local refinement with 64-bit sequence hashes checked against
-the real color sequence; sparse per-section FDE drops and untouched objects skipped in the
-rebuild; flat section-slot candidate indexing and per-object target caches. New tests cover
-multi-round neighbor splitting, same-content/different-flags, and unique-content singletons
-between duplicates. Follow-up for the next profile: the ~8.8 s pre-link preparation (XSH
-startup/prepare before `enter`) is now the largest single cost of the hybrid link; `dynamic`
-(3.05 s) and `gc` (1.72 s) are the largest timed phases.
+(the remaining 8.2 s is the harness argv loop, not XSH; see the correction below). Changes:
+dense per-section `taken` list mutated in place and target resolution only on taken records;
+candidate content pre-filter (flags + length + `md5` with full byte comparison on hits; only
+duplicate-content groups build edge keys); class-local refinement with 64-bit sequence hashes
+checked against the real color sequence; sparse per-section FDE drops and untouched objects
+skipped in the rebuild; flat section-slot candidate indexing and per-object target caches.
+New tests cover multi-round neighbor splitting, same-content/different-flags, and
+unique-content singletons between duplicates.
+
+**Harness correction (2026-12-29 evening).** The lane's wall times and `XLD_TIMING` `enter`
+ticks were measured through `run_argv.sh`, whose `set -- "$@" "$line"` loop is quadratic in
+argc: 8.16–8.38 s wall / 7.77 s user for 3,480 args x86_64 and 9.57 s wall / 9.32 s CPU for
+3,471 args in the arm64 container (measured with `/bin/true`). The shell `exec`s the linker,
+so the shell's CPU stays in the process: `/usr/bin/time` user time and `enter` ticks (from
+`/proc/self/stat`, persisted across `execve`) both include it. The "~8.8 s XSH
+preparation/startup before `enter`" was this loop; the XSH captain's micro tests had
+already shown compiled argument handling is not slow. Direct exec (`python os.execv` over
+the line list, same argv) at main `10ad892` (`aa722c9` + resolve tweak): xld hybrid x86_64
+musl **13.22 / 14.49 s wall, 12.88 / 14.16 s user, 0.28 / 0.34 s pre-`enter`, ICF 3.27 /
+3.58 s of 13.18 / 14.45 s phase total, 1.21 / 1.18 GB RSS**; crabc **14.08 / 15.08 s wall,
+13.68 / 14.63 s user, 0.29 / 0.36 s pre-`enter`, ICF 3.99 / 4.08 s of 14.02 / 15.03 s**;
+aarch64 musl **15.29 / 11.33 s wall, 12.25 / 10.34 s user, pre-`enter` 0.33 / 0.25 s, ICF
+2.48 / 2.27 s of 12.90 / 10.56 s phase total** (was ICF 52.06 s at `c29a4b6`); crabc
+**11.57 / 11.34 s wall, 10.14 / 10.39 s user, ICF 2.21 / 2.27 s of 10.48 / 10.65 s** (was
+54.75 s). Direct mold: 0.19–0.33 s x86_64 musl, 0.23–0.49 s crabc, 1.06–1.89 s aarch64
+musl, 1.27–1.29 s crabc (7.7–11 MB RSS), outputs matching the oracles. All outputs
+byte-identical to the earlier runs (`3818e016…`, `790dcb81…`, `1c71cd28…`, `403acc81…`).
+Corrected effect of the ICF work: x86_64 musl ICF 159.3 s (attributed) -> 3.3–3.6 s (~45x)
+and xld total ~169 s -> 13.2–14.5 s (~12x); crabc ~173 s -> 14.1–15.1 s; aarch64 musl ICF
+52.06 s -> 2.27–2.48 s (~22x) and hybrid xld work ~62 s -> 10.6–12.9 s; crabc ICF 54.75 s ->
+2.21–2.27 s and hybrid ~63 s -> 10.5–10.7 s. vs mold the complete link is now ~50x wall
+(x86_64 musl) and ~8–11x aarch64.
+
+Current profile (direct exec, main `10ad892`): x86_64 musl timed phases — ICF 3.27–3.58 s,
+`dynamic` 2.97–3.25, `gc` 1.56–1.80, `relocate` 1.31–1.36, `resolve` 1.21–1.33, `select` ~0.6,
+`merge` 0.45, `layout` 0.42, `load` 0.31, `emit` 0.29, `prepass` 0.29, `publish` 0.17; crabc
+ICF 3.99–4.08, `gc` 2.16–2.46, `resolve` 1.70–1.95, `dynamic` 1.63–1.66, `relocate` 1.12–1.15;
+aarch64 musl `layout` 2.37–2.95, ICF 2.27–2.48, `gc` 1.69–1.81, `resolve` 1.13–1.32,
+`relocate` 0.72–0.87. There is no remaining pre-link preparation cost (0.21–0.36 s).
 
 Original plan:
 

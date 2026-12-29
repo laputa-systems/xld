@@ -155,7 +155,8 @@ sections 36 → 35 (no `.relro_padding`), `.symtab` 1,437,216 B / 59,884 → 1,2
 layout order/alignment of the merged tables. `compare.xsh` is ET_EXEC-only and does not
 judge static PIE (follow-up).
 
-Timing (3 alternating rounds, threadripper, load1 6-45):
+Timing (3 alternating rounds, threadripper, load1 6-45, through `run_argv.sh` — see the
+harness note below; the direct-exec numbers are the corrected comparison):
 
 | linker | wall median | user median | max RSS median |
 |---|---|---|---|
@@ -163,13 +164,26 @@ Timing (3 alternating rounds, threadripper, load1 6-45):
 | xld hybrid | 176.98 s (176.98 / 235.25 / 175.72) | 175.35 s | 1.16 GiB |
 | xld interpreted (1 round) | 511.40 s | 503.79 s | 1.12 GiB |
 
-Hybrid vs mold: 16.1x wall, 17.8x user CPU, 178x max RSS; interpreted vs hybrid: 2.89x wall.
-All rounds exit 0, outputs identical per linker. **ICF is 86-89% of xld's CPU** (156.0 s of
-176.2 s in round 1; interpreted ICF 392.4 s of 505.1 s = 77.7%); every other phase except the
-pre-link preparation (11 s) is under 4 s (select 0.78, gc 2.24, resolve 1.56, dynamic 3.56,
-relocate 1.57, layout 0.45, merge 0.52). In the runtime fixture the same engine spends 1-2
-ms in ICF (0-2 ticks of 10 ms); the complete product's 3,446 objects and many identical
-functions turn ICF into the dominant cost.
+Harness note: these rounds passed argv through `run_argv.sh`, whose `while read; do set --
+"$@" "$line"; done; exec "$@"` loop is quadratic in argc — 8.16-8.38 s wall / 7.77 s user
+for 3,480 arguments on x86_64 (9.57 s wall / 9.32 s CPU for 3,471 in the arm64 container).
+The shell `exec`s the linker, so its CPU stays in the process: `/usr/bin/time`'s user time
+and `XLD_TIMING`'s `enter` line (`/proc/self/stat` utime+stime persist across execve) both
+include it. The "pre-link preparation" shown in the phase tables is that loop, not XSH;
+mold's figures are that loop plus a sub-second link. Direct exec of the same argv
+(`os.execv` over the line list) gives: mold 0.19/0.33 s wall (7,652/7,876 KB RSS), xld
+hybrid main `aa722c9`+`10ad892` 13.22/14.49 s wall, 12.88/14.16 s user, 0.28/0.34 s
+pre-`enter` CPU, 1,210,396/1,177,664 KB RSS; outputs identical (`73150854…`, `3818e016…`).
+Corrected hybrid/mold ratio: ~50x wall, ~150x RSS. The xgit result above already measured
+mold directly at 0.43 s.
+
+All rounds exit 0, outputs identical per linker. **ICF was 86-89% of xld's CPU** (156.0 s
+of 176.2 s in round 1; interpreted ICF 392.4 s of 505.1 s = 77.7%); every other phase was
+under 4 s (select 0.78, gc 2.24, resolve 1.56, dynamic 3.56, relocate 1.57, layout 0.45,
+merge 0.52). After the ICF fix (`aa722c9`) the direct-exec musl hybrid spends ICF
+3.27-3.58 s of a 13.18-14.45 s phase total (see the roadmap). In the runtime fixture the
+same engine spends 1-2 ms in ICF (0-2 ticks of 10 ms); the complete product's 3,446 objects
+and many identical functions turn ICF into the dominant cost.
 
 #### x86_64 crabc — a fourth defect, fixed (`44168a9`)
 
@@ -208,16 +222,19 @@ is 0 (readelf warns `Link field (0) should index a string section`; harmless to 
 follow-up for static-PIE structural parity); `.symtab` 54,778 vs 60,924 entries; `.strtab`
 7.46 vs 8.40 MB.
 
-Timing (2 alternating rounds, load1 7.4-12.7):
+Timing (2 alternating rounds through `run_argv.sh`, load1 7.4-12.7; includes the 8.2 s
+argv loop, see the harness note above):
 
 | linker | wall s | user s | system s | max RSS KB |
 |---|---|---|---|---|
 | mold 3.1.0 | 8.59 / 10.64 (median 9.62) | 7.65 / 8.09 | 0.34 / 0.41 | 10,240 / 5,944 |
 | xld hybrid (`44168a9`) | 165.76 / 180.49 (median 173.13) | 163.95 / 164.52 | 0.80 / 1.07 | 1,120,380 / 1,118,832 |
 
-Hybrid vs mold: 18.0x wall, 20.9x user CPU, ~139x max RSS; outputs identical every round.
-ICF is 89.5% / 88.3% of the hybrid CPU (147.4 s / 146.1 s of 164.7 / 165.5 s; the 8.5-9.5 s
-pre-link preparation is the rest); output of the fixed binary is the same on every run.
+Direct exec (no argv loop): mold 0.23/0.49 s wall (10,784/10,744 KB RSS); xld hybrid
+(`aa722c9`+`10ad892`) 14.08/15.08 s wall, 13.68/14.63 s user, 1,095,476/1,094,816 KB RSS,
+pre-`enter` 0.29/0.36 s, ICF 3.99/4.08 s of 14.02/15.03 s phase total; outputs identical
+(`5d60fa2d…`, `790dcb81…`). ICF was 89.5% / 88.3% of the pre-fix hybrid CPU (147.4 s /
+146.1 s of 164.7 / 165.5 s); output of the fixed binary is the same on every run.
 (No interpreted round for crabc: each round would be ~8-9 min.)
 
 #### Old snapshot context
@@ -246,19 +263,29 @@ detail: `.work/tmp/fleet-link/w1-aarch64/summary.md` (scratch `$W`).
 | crabc | xld interpreted | 37,511,920 | `403acc81…3218cee0` | 217.90 (1 round) | 214.11 | 1.58 | 1,129,876 |
 | crabc | xld hybrid | 37,511,920 | `403acc81…` identical | 77.27 | 73.61 | 1.54 | 1,143,244 |
 
-xld outputs are smaller (musl -534,008 B = -1.44%; crabc -461,168 B = -1.215%). Ratio
-against the mold oracle: interpreted musl 14.5x wall / 26.6x user / 94.6x RSS, crabc 13.8x /
-27.3x / 104.5x; hybrid 4.0x faster than interpreted on musl, 2.8x on crabc. Sentry host load
-was high during the musl rounds (load1 49-74 for mold's rounds, recorded per round); the
-interpreted xld numbers are single rounds.
+xld outputs are smaller (musl -534,008 B = -1.44%; crabc -461,168 B = -1.215%). Every
+number in the table above was measured through `run_argv.sh` and includes its argv loop
+(~9.6 s for 3,471 args; see the harness note in the x86_64 section). Direct exec (python
+`os.execv`, `--cpus 1`, load1 ~10): mold 1.06/1.89 s wall musl (10,840/10,836 KB RSS,
+`1a38089c…`), 1.29/1.27 s crabc (11,004/10,812 KB, `6e94d1cd…`); xld hybrid at main
+`aa722c9`+`10ad892` (binary 105,140,704 B, 1,352 of 1,460 functions) musl 15.29/11.33 s
+wall, 12.25/10.34 s user, 0.68/0.24 s sys, 1,127,460/1,107,048 KB RSS, pre-`enter`
+0.33/0.25 s, ICF 2.48/2.27 s of 12.90/10.56 s phase total (`1c71cd28…` identical); crabc
+11.57/11.34 s wall, 10.14/10.39 s user, 0.36/0.29 s sys, 1,136,900/1,141,032 KB RSS,
+pre-`enter` 0.21/0.24 s, ICF 2.21/2.27 s of 10.48/10.65 s total (`403acc81…` identical).
+With the loop removed the hybrid is ~20-27x faster than interpreted on musl and ~18x on
+crabc. Sentry host load was high during the musl rounds (load1 49-74 for mold's rounds,
+recorded per round); the interpreted xld numbers are single rounds.
 
 Phase CPU (XLD_TIMING, ticks/100): musl interpreted 294.33 s total with **ICF 149.11 s
 (50.7%)**, relocate 41.81, emit 21.89, layout 17.64, preparation 14.81, select 13.92, gc
 12.03; musl hybrid 74.24 s total with **ICF 52.06 s (70.1%)**; crabc interpreted 215.65 s
 with **ICF 114.95 s (53.3%)**, relocate 25.94, select 13.17, layout 12.46, preparation
 12.19; crabc hybrid 75.13 s with **ICF 54.75 s (72.9%)**. The hybrid timing here was taken
-at xld `c29a4b6`, before the ICF optimization (`aa722c9`, x86_64 musl: ICF 156.6 s -> 3.44 s,
-link 177 s -> 22.5 s), which applies to both architectures.
+at xld `c29a4b6`, before the ICF optimization (`aa722c9`), which applies to both
+architectures: aarch64 musl ICF 52.06 s -> 2.27-2.48 s and whole hybrid phase total 74.24 s
+(11.82 s of it the shell loop plus XSH start) -> 10.56-12.90 s; crabc ICF 54.75 s ->
+2.21-2.27 s and phase total 75.13 s -> 10.48-10.65 s (direct-exec numbers above).
 
 Compatibility: `verify.xsh` exit 0 on mold's and xld's outputs for both variants; smoke
 identical on all four checks (`xsh --version` → `xsh 0.0.1 (7b8199fdc…)`, `xshi` echo ok,
