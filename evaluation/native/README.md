@@ -836,15 +836,23 @@ unchanged `src/main.xsh`: 1,352 of 1,459 functions, 33 boundary sites in 24 func
   lto-llvm-fat, linker-script-provide-hidden, mold-wrapper, no-object-file) that the interpreter
   is excluded from identically.
 
-**ARM64:** pending — needs the aarch64 native-lex and hybrid native-program build (the mac host is
-in Transfusion's exclusive quiet window until 06:05Z); the same `dev/hybrid-score.sh` runs under
-`DOCKER_CONTEXT=ctrs` (arm64 `xld-lab`) and will be recorded here with the same rows.
+**ARM64 at XSH `351069fe4` (#1806, the pinned compiler revision):** the aarch64 native-lex
+(cross-built in the arm64 `xsh-test` image, cargo target `xld-arm64-target`) packaged the
+unchanged linker with `--hybrid`: **1,352 of 1,459 functions, `boundaries: 33 sites in 24
+functions`** (same set as x86_64); the aarch64 `native-program` (104,738,136 B) ran the admitted
+matrix on the arm64 lab image `xld-lab:164cb92e1a3da0b0` under `DOCKER_CONTEXT=ctrs`
+(`dev/hybrid-score.sh`, jobs 4):
+`evaluation/native/hybrid-conformance-aarch64.tsv` (628 rows) + `.txt`:
+- dynamic aarch64 native: **395 of 395**; ladder aarch64 native: **36 of 36**; ladder x86_64
+  emulated: **36 of 36**; static aarch64 native: **46 of 46**; `ratchet: no recorded pass was
+  lost, 0 gained` (exit 0).
+- the 10 failing and 67 skipped rows are the excluded donor cases (`--run`, hidden-archive,
+  lto-llvm-fat, mold-wrapper, no-object-file, and the aarch64-only bti-plt / long-thunk /
+  thunk-landing-pad oracle scripts) that the interpreter is excluded from identically.
 
-**Pin state:** the hybrid compiler revision `1f621b3a0` (#1798 on #1796 on #1793) is newer than
-the pinned toolchain (`release-93c3c8301`, which predates #1793/#1796/#1798); the pin pass for
-`release-dab860e79` (#1793 + #1796) and then the #1798 release carry these fixes into the pinned
-binaries. The qualification above used the pinned lab image (`xld-lab:6c7a4a6bddd3b2da`) and the
-worktree-built hybrid binary.
+**Pin state:** the coarser qualification at `1f621b3a0` used a worktree-built hybrid binary and
+`xld-lab:6c7a4a6bddd3b2da`/`20f569cce2034fb5`; the board here (x86_64 at `351069fe4` and ARM64 at
+`351069fe4`) is at the pinned compiler revision in the pinned lab image.
 
 ## Whole-program build gate (`evaluation/native/wholeprogram.sh`)
 
