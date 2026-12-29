@@ -292,6 +292,43 @@ at exact argv, the hybrid native xld took 5.51 s wall / 472 MiB against the inte
 xld's 79.85 s / 452 MiB (14.5x) and mold 0.43 s / 4.1 MiB (12.8x wall, 116x RSS); receipt in
 `evaluation/buildlib/README.md`.
 
+Second result (complete XSH runtime link, xsh product, x86_64, 3,446 objects / 105.7 MB
+musl, 3,388 / 105.8 MB Crabc, 2026-12-29): xld links both products — 41,880,720 B vs mold
+42,919,864 B (musl) and 42,411,624 B vs 43,468,792 B (Crabc) — `verify.xsh` and smoke identical to
+mold; the exact links found two more defects (fixed `4f9759c` merged-section entry chosen by
+the addend offset like the donor; `44168a9` relaxed TLS sequence call reported before the
+undefined check). Timing: mold 10.96 s / 9.62 s wall, xld hybrid 176.98 s / 173.13 s,
+interpreted 511.4 s; RSS 1.16 GiB vs 7–10 MiB. **ICF is 86–89 % of xld's hybrid CPU**
+(147–156 s of 165–176 s; interpreted 392 s of 505 s) and every other phase except the 9–11 s
+pre-link preparation is under 4 s.
+
+### ICF optimization lane (next; from the complete-product profile)
+
+The complete-product profile makes `src/resolve/icf.xsh` the single largest xld cost. Plan,
+after the aarch64 workload-1 pass:
+
+1. **Attribute inside `icf.fold`** on the workload-1 musl bundle (`~/fleet-link/w1/run.sh
+   measure musl`): `visibility_of`/`compute_taken`/`collect_fdes` vs `key_of` (the
+   `section.data.hex()` keys and per-relocation `f" o … k … {text}"` strings) vs `refine`
+   (rounds count, per-round `f"{colors[i]} …"` string keys, candidate count). Either via
+   temporary `XLD_TIMING`-style marks or the XSH native profiler (#1820) / the GDB sampler on
+   the hybrid xld. Acceptance: parts sum to the `icf` phase and name the dominant term.
+2. **Pre-filter by content before building edge keys**: the only sections that can fold are
+   those whose content (bytes + flags, by a byte hash with byte comparison on hash hits; the
+   repo has `src/codec/xxh64.xsh`) occurs more than once among candidates. `key_of` then
+   runs only on duplicate-content groups, and `key_of`'s fixed key uses the content hash, not
+   `section.data.hex()` (a 2x-size string per eligible section).
+3. **Partition refinement only inside classes**: after the initial key classing, singleton
+   classes cannot split; refine each multi-member class independently (neighbors' colors stay
+   global), which bounds the rounds by the class diameter instead of running every round over
+   all candidates. Replace the per-round string keys with a 64-bit hash of the
+   color/neighbor-color sequence checked against the actual sequence on collision.
+4. Guards: output byte-identical to the current link on the workload-1 bundles (xld musl
+   `3818e016…`, Crabc `790dcb81…`, xgit `fe6387df…`), `make check` (tests/resolve/icf_test.xsh),
+   both native matrices, and the fixture perf/quality ratchets unchanged. Target: the hybrid
+   link of the XSH product goes from ~173 s (ICF 147–156 s) to ICF in the low single seconds,
+   leaving the other phases (all < 4 s) as the cost.
+
 ### Known gaps to carry into later units
 
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
