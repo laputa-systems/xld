@@ -601,6 +601,46 @@ overhead and the fixture bench once it exists, and the six-kernel Rust-parity ra
 work (typed arithmetic, container access, polling) lands. No linker-specific compiler
 exceptions, PGO or safety-semantic relaxation.
 
+**Measured at XSH `5f61f6097` (#1793, `native-lex package --hybrid`, opt-in; default package
+unchanged):**
+
+- `package --hybrid src/main.xsh` compiles **1,307 of 1,459 functions (89.58%)** with
+  `boundaries: 56 sites in 39 functions`; profile-weighted exclusive time **96.33%** (46.61 s
+  of 48.39 s) against 83.00% (40.17 s) for the default package (1,220 functions; its
+  `compiled.rs` differs only by the empty `boundaries: &[]` field on each native entry).
+- Newly compiled (+87): `reloc/apply.xsh.relocated` and its whole chain — `got_relaxation`,
+  `linktime_site`, `resolve/symbols.xsh.definition`, and the demangler (`demangle.shown`,
+  `display`, `demangle_cpp`, `demangle_rust`, `cpp.xsh.demangle_cpp`, `rust.xsh.demangle_rust`,
+  `demangle_v0`) — plus `emit/late.xsh.*` (`dynsym_table`, `got_plt_table`, `plt_table`, `table`,
+  `contents`, `dynsym_over_limit`), `emit/image.xsh.*` (`relocate`, `section_bytes`,
+  `chunk_contents`, `piece_contents`), `emit/relocatable.xsh.combine`, `emit/relocs.xsh.encode_chunk`,
+  `emit/digest.xsh.note_bytes`/`stamp`, `layout/thunks.xsh.plan`, `placed_thunks.*`,
+  `thunk_layout.place`, `section_start.layout`, `layout/merge.xsh.merge`, `debug/compact.xsh.compact`/
+  `chunk_data`, `debug/index.xsh.prepare_index`, `dynamic/hash.xsh.gnu`, `linker/boundaries.xsh.part`/
+  `overridden`, `io/inputs.xsh.*`, `io/scripts.xsh.*`, `io/response_files.xsh.*`,
+  `io/files.xsh.staged_path`, `io/version_files.xsh.read`, `cli/arguments.xsh.parse`, stdlib
+  `template.*` helpers.
+- Remaining top-25 interpreted: only `layout/merge.xsh.collect` (0.37 s, a nested store). The
+  unlock list is now a checked or compound store (+0.63 s, 5 fns), a block without a value,
+  recursion (11 fns), record-target-not-key-value, a computed default, a call inside an operand.
+- Fixture (2 alternating rounds, threadripper load 13.4-16.2): interpreter wall 44.2 / 42.3 s
+  (user 43.8 / 41.9 s, RSS 419-423 MB); **hybrid native wall 5.23 / 5.22 s (user 4.79 / 4.83 s,
+  RSS 300.8 / 301.5 MB)** — **-76% wall against the interpreter (8.4x)**, exit 0, output SHA
+  `e710c9c1…` identical. The non-hybrid native fixture at `93c3c8301` (#1792 codegen lane,
+  load 11.8-14.4) was 9.81 / 9.63 s wall (9.61 / 9.48 s user): hybrid is another **1.87x**
+  faster.
+- Boundary counters (`XSH_NATIVE_BOUNDARY_STATS=1`):
+  `xsh-native-boundary calls=307395 ns=4510738289 interpreted_calls=52961 interpreted_ns=1631329236`
+  and `ns=4505529038 interpreted_ns=1573695339` in round 2. Interpreter→native crossings fell
+  from 1,168,901 in the default build to 307,395 — more of the link now runs inside native code.
+  The native→interpreted boundary is **52,961 calls taking 1.57-1.63 s (~30 µs per call)** —
+  these are the remaining interpreted functions (e.g. `merge.collect`, refused for a nested
+  store), doing real work inside; the 4.51 s inside interpreter→native calls (inclusive of
+  nested interpreted time) dominates the 5.2 s wall.
+- Whole-program gate on the default translation: 1,220 functions, unchanged set, `native-program`
+  compiles and the fixture output SHA is identical (`40da35c`); the hybrid package builds the
+  same way.
+
 ## Whole-program build gate (`evaluation/native/wholeprogram.sh`)
 
 Several XSH translator improvements raised nominal coverage but emitted Rust that failed borrow
