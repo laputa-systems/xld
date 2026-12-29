@@ -249,18 +249,31 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
       let entry_symbols = entries.symbols
       let entry_offsets = entries.offsets
       let entry_kinds = entries.kinds
-      var sorted = [entry_index for entry_index in range(count)]
-      if count > 1 { sorted = sorted |> sort-by { |entry_index| entry_offsets[entry_index] } }
+      # Only a rewritten general-dynamic or local-dynamic sequence absorbs the call after it (an Amd64 TLSGD or TLSLD
+      # pair), so a reference that call makes (to __tls_get_addr) is not one this link has to satisfy; the pair is
+      # read in offset order, as the donor scans. Sections without such a kind keep input order.
+      var amd64_tls_pair = false
+      if unit.machine is request.Amd64 {
+        for kind in entry_kinds {
+          if kind == AMD64_TLSGD or kind == AMD64_TLSLD { amd64_tls_pair = true }
+        }
+      }
+      var sorted: List[Int]? = null
+      if amd64_tls_pair {
+        var order_positions = [entry_index for entry_index in range(count)]
+        if count > 1 { order_positions = order_positions |> sort-by { |entry_index| entry_offsets[entry_index] } }
+        sorted = order_positions
+      }
       var position = 0
       while position < count {
-        let entry_index = sorted[position]
-        let entry_kind = entry_kinds[entry_index]
-        # A rewritten general-dynamic or local-dynamic sequence absorbs the call after it, so a reference its call makes
-        # (to __tls_get_addr) is not one this link has to satisfy.
-        let dynamic_pair = unit.machine is request.Amd64 and (entry_kind == AMD64_TLSGD or entry_kind == AMD64_TLSLD)
-        if dynamic_pair and tls.rewritten(unit.machine, wanted.output_kind, wanted.relax, section.data, entry_kind, entry_offsets[entry_index]) {
-          position += 2
-          continue
+        let entry_index = if sorted != null { (sorted ?? [])[position] } else { position }
+        if amd64_tls_pair {
+          let entry_kind = entry_kinds[entry_index]
+          let dynamic_pair = entry_kind == AMD64_TLSGD or entry_kind == AMD64_TLSLD
+          if dynamic_pair and tls.rewritten(unit.machine, wanted.output_kind, wanted.relax, section.data, entry_kind, entry_offsets[entry_index]) {
+            position += 2
+            continue
+          }
         }
         position += 1
         let index = entry_symbols[entry_index]
