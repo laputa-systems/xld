@@ -155,6 +155,27 @@ The candidate/Rust gap after #1798 is 1.1x (wordmix), 2.3x (merge), 2.8x (search
 base. The load-robust picture agrees with the ratchet: search, merge and listsum are now within
 2-4x of Rust; byte scanning (`adler`, `elfread`) is the largest remaining gap.
 
+## Baseline re-recorded at pin `release-dab860e79` (xld `8286884`, threadripper load 14.1-25.1)
+
+`dev/quality.sh --record` at XSH `dab860e79` (the pin: #1793 hybrid toolchain + #1796 translator
+leaves; default translation) with the `xld-lab:20f569cce2034fb5` image; kernels 9 of 10 compiled;
+3 alternating rounds, per-kernel load 14.1-25.1 (`results/<kernel>-x86_64.tsv`):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust | vs 93c3c8301 native |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 4,599 ms | 67 ms | 3 ms | 69x | 22x | -12% |
+| `adler` | 595 ms | 33 ms | < 1 ms | 18x | >= 50x | -15% |
+| `wordmix` | 1,365 ms | 4 ms | 1 ms | 341x | ~4x | -20% |
+| `listsum` | 87 ms | 3 ms | < 1 ms | 29x | >= 10x | -25% |
+| `elfread` | 2,549 ms | 33 ms | 1 ms | 77x | 33x | -30% |
+| `merge` | 5,958 ms | 47 ms | 4 ms | 127x | 12x | -22% |
+
+The interpreter column ran 6-28% below the 93c3c8301 record (host load 14-25 vs 7-9 then, but on
+this run the interpreter column is lower; the native values also fell 12-30%). The stored
+baseline is this run; the bound stays 1.6x plus 2 ms. #1798's much larger ratchet/slope gains
+(search 76->15 ms, merge 60->15 ms) are recorded in the section above and will be the baseline
+once a pin release carries #1798.
+
 ## Setup
 ## Setup
 
