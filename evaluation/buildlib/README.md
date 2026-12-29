@@ -34,4 +34,73 @@ Recorded per workload:
 Order follows the roadmap: (1) complete XSH runtime link, (2) Crabc-linked static PIE
 binaries, (3) representative fleet binaries — xgit first, then xsht and stuff.
 
+### Workload 3 first: xgit CLI (x86_64 Linux, musl)
+
+Measured 2026-12-29 on threadripper (shared; load1 30-60 during the timed rounds), xgit
+`bc931321` built offline in `xgit-linux-amd64:latest` (`cargo build -q -p xgit-cli`, target
+`x86_64-unknown-linux-musl`, debug profile) with a logging link wrapper that captured the
+final rustc link argv: 265 arguments, 228 direct inputs (190 `.o` + 38 `.rlib`,
+72,996,454 B) plus search-resolved `-lunwind` (`libunwind.a`, 132,782 B) and `-lc`
+(`libc.a`, 2,403,614 B); output 26,312,632 B, SHA-256 `6a4ec125…ad60eb`. Oracle: mold
+3.0.0 from the xgit image (donor mold 3.1.0 from the xld lab image as a cross-check: exact
+26,312,600 B `4107e950…`, adapted 26,312,488 B `5a373851…`). xld runner: the pinned XSH
+`release-7455894643` interpreter (`/opt/xsh/xsh src/main.xsh -- <argv>`); the binary
+names and scripts are in `$HOME/fleet-link/` on threadripper, with text copies under
+`.work/tmp/fleet-link/` on the Mac (disposable).
+
+| argv | linker | exit | bytes | SHA-256 |
+|---|---|---|---|---|
+| exact | mold 3.0.0 | 0 | 26,312,632 | `6a4ec125…` |
+| exact | xld (`6b4b2f0`, first run) | 1 | none | refusal: `.deplibs` of type 1879002116 that is not loaded |
+| exact | xld (`5cbb7b9`+) | 0 | 25,189,528 | `fe6387df…` (after `1b8699b` too) |
+| adapted (`--discard-section=.deplibs`) | mold 3.0.0 | 0 | 26,312,520 | `b2f5537b…` |
+| adapted | xld (`6b4b2f0`) | 0 | 25,188,424 | `3c65f3ea…` |
+
+Compatibility findings from the first run, and the fixes:
+
+1. **Refused the exact link on a non-ALLOC OS-specific section.**
+   `.../libunwind.a(libunwind.cpp.o): section .deplibs of type 1879002116 that is not
+   loaded`: `.deplibs` is `SHT_LLVM_DEPENDENT_LIBRARIES` (0x6FFF4C04), non-ALLOC, in the
+   OS-specific range without `SHF_OS_NONCONFORMING`. The donor admits OS-specific sections
+   without `SHF_OS_NONCONFORMING` and non-ALLOC user-range sections; xld's non-ALLOC
+   admission took only PROGBITS and NOTE. Fixed in `5cbb7b9` (`src/layout/arrange.xsh`
+   uses the donor's `known_section_type`; tests in `tests/layout/placement_test.xsh`).
+   After the fix xld takes the exact argv, emits `.deplibs` and exits 0.
+2. **Invalid GNU_RELRO segment on static PIE with TLS.** The first-run xld output had
+   `GNU_RELRO p_filesz 0x2b2f0 > p_memsz 0x6d8`, and TLS `p_memsz` 0x710 (donor 0x78):
+   the layout loop closed the RELRO region at `.tbss`, the no-space TLS chunk that stands
+   between `.tdata` and `.data.rel.ro`. Fixed in `1b8699b` (`.tbss` neither starts nor
+   closes the region; test `a_static_pie_with_tls_keeps_the_whole_relro_region` in
+   `tests/static-pie/static_pie_test.xsh`, which fails on the old layout). After the fix:
+   `GNU_RELRO p_filesz 0x2ac58`, `p_memsz 0x2b6d8`; TLS 0x40/0x78; `.data` starts on the
+   next page after the RELRO region. `dev/lab/verify.xsh` had not caught it; `d3f76b0`
+   now requires `p_memsz >= p_filesz` on every program header (rejects the old output as
+   `segment 8: memory size is below file size`, accepts the fixed one).
+3. **Remaining differences vs mold 3.0.0 (recorded, not defects).** xld emits 3 PT_LOAD vs
+   mold 4 (xld keeps the RELRO page and the following data page in one RW LOAD with
+   `.data` exactly at `relro.address + relro.memsz`; mold splits at the page); no
+   `.relro_padding` output section (mold models the padding as a section; GNU ld and lld do
+   not); segment order matches the 3.1.0 donor. The 1,124,096 B size delta is mold's
+   synthetic `$got` local OBJECT symbols (6,052 in `.got`) and their names: mold `.symtab`
+   20,032 entries / `.strtab` 2,606,347 B vs xld 13,975 / 1,613,799 B. `compare.xsh`
+   cannot compare static PIE outputs yet (both fail on ET_DYN, PT_DYNAMIC, `.rela.dyn`,
+   `_PROCEDURE_LINKAGE_TABLE_`); a static-PIE mode is a follow-up.
+4. **Behavior.** `verify.xsh` exit 0 on both; `--version` and the builtin plumbing smoke
+   (`hash-object -w`, `cat-file`, `mktree`, `commit-tree`, `ls-tree`, `check-ref-format`,
+   `stripspace`, `var`) exit 0 with byte-identical stdout.
+
+Timing (3 alternating rounds, same adapted argv; output bytes and SHA identical across the
+rounds for each linker):
+
+| linker | wall median | user median | system median | max RSS median |
+|---|---|---|---|---|
+| mold 3.0.0 | 0.71 s | 0.08 s | 0.01 s | 7.6 MiB |
+| xld (interpreted) | 120.15 s | 118.38 s | 0.70 s | 448.8 MiB |
+
+xld/mold: 169x wall, 1480x user CPU, 59x max RSS. Donor mold 3.1.0 adapted rounds: wall
+0.99/0.92/1.34 s, user 0.09/0.08/0.08 s, RSS 7.6-8.0 MiB. The xld runner was the
+default interpreted `xsh`; the hybrid native build of the same linker has not been timed
+on this workload yet (next measurement), and the fixture's 1,217-object link was 6.7 s
+non-hybrid native / 1.73 s hybrid at `351069fe4` against 30 s interpreted.
+
 Results are added below as each workload is measured.

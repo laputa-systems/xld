@@ -269,6 +269,13 @@ Pin state: XSH pin `release-7455894643`; the hybrid conformance board was qualif
 `351069fe4` (the intervening commits add `#1804`/`#1805` runtime operations and docs only, no
 translator or codegen change), so it is not re-run at the pin for this experiment.
 
+First result (xgit CLI, x86_64 musl, 228 inputs / 73 MB, 2026-12-29): the exact link found
+two defects — xld refused the non-ALLOC OS-specific `.deplibs` section (fixed `5cbb7b9`) and
+closed the RELRO region at `.tbss`, producing `GNU_RELRO p_filesz > p_memsz` (fixed
+`1b8699b`; `verify.xsh` now checks every segment's memory size, `d3f76b0`) — and the
+interpreted xld took 120 s wall / 449 MiB against mold 0.71 s / 7.6 MiB (169x / 59x);
+receipt in `evaluation/buildlib/README.md`.
+
 ### Known gaps to carry into later units
 
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
