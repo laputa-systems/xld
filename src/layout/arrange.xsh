@@ -89,7 +89,7 @@ pure admitted(unit: object.Object, section: object.Section, prepared: placement.
   if section.name == buildid.SECTION and unit.name != "<linker>" { return Ok(false) }
   if section.name == property.SECTION and unit.name != "<linker>" { return Ok(false) }
   if section.flags.word_and(abi.SHF_ALLOC) == 0 {
-    if (section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOTE) or section.flags.word_and(abi.SHF_TLS) != 0 { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind} that is not loaded")) }
+    if section.flags.word_and(abi.SHF_TLS) != 0 or !placement.known_section_type(section.kind, section.flags, unit.machine) { return Err(failure.unsupported(f"{unit.name}: section {section.name} of type {section.kind} that is not loaded")) }
     return Ok(true)
   }
   if section.kind != abi.SHT_PROGBITS and section.kind != abi.SHT_NOBITS and section.kind != abi.SHT_NOTE and !linker_table(unit, section) and initfini.output_name(section.name, section.kind) == null and section.name != ".eh_frame" {
