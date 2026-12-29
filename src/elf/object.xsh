@@ -404,7 +404,7 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
       size = plain.data.len()
     } else if !contents.is_empty() and !table_section(header.kind) {
       # A view would keep the whole input file alive through every pass.
-      contents = bytes.concat([contents])
+      contents = bytes.with_bytes(contents, 0, b"") ?? contents
     }
     sections += [object.Section(
       name: section_name,
