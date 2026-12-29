@@ -703,6 +703,37 @@ load). The six-kernel ratchet at this master improved sharply (search 76->15 ms,
 the 6.1-6.4 s inclusive inside interpreter->native calls — the target of the hybrid
 self-profile.
 
+### Hybrid-execution conformance qualification
+
+The 2026-12-29 owner steering asks for full interpreter-versus-hybrid conformance qualification on
+AMD64 and ARM64 on the existing admitted matrix. The lane is `dev/hybrid-score.sh` with
+`XLD_LINKER=hybrid` in `dev/lab/ld.sh`: it runs the same `dev/lab/suite.xsh` cases (including the
+ladder's `verify.xsh` image check and the two-link byte-identity compare) with the
+`native-lex package --hybrid` native-program in place of the interpreter, and ratchets against
+`conformance/passing.tsv` exactly as `dev/score.sh` does.
+
+**AMD64 (x86_64 host, threadripper), XSH `1f621b3a0` (#1798; hybrid binary 110.8 MB built from the
+unchanged `src/main.xsh`: 1,352 of 1,459 functions, 33 boundary sites in 24 functions):**
+`XLD_NATIVE_BIN=... XLD_JOBS=12 sh dev/hybrid-score.sh` — 684 rows
+(`evaluation/native/hybrid-conformance-x86_64.tsv`, log `.txt`):
+
+- dynamic x86_64 native: **433 of 433**; ladder x86_64 native: **36 of 36**; ladder aarch64
+  emulated: **36 of 36**; static x86_64 native: **54 of 54**; `ratchet: no recorded pass was lost,
+  0 gained` (exit 0).
+- The 8 failing rows and 77 skipped rows are the excluded donor cases (`--run`, hidden-archive,
+  lto-llvm-fat, linker-script-provide-hidden, mold-wrapper, no-object-file) that the interpreter
+  is excluded from identically.
+
+**ARM64:** pending — needs the aarch64 native-lex and hybrid native-program build (the mac host is
+in Transfusion's exclusive quiet window until 06:05Z); the same `dev/hybrid-score.sh` runs under
+`DOCKER_CONTEXT=ctrs` (arm64 `xld-lab`) and will be recorded here with the same rows.
+
+**Pin state:** the hybrid compiler revision `1f621b3a0` (#1798 on #1796 on #1793) is newer than
+the pinned toolchain (`release-93c3c8301`, which predates #1793/#1796/#1798); the pin pass for
+`release-dab860e79` (#1793 + #1796) and then the #1798 release carry these fixes into the pinned
+binaries. The qualification above used the pinned lab image (`xld-lab:6c7a4a6bddd3b2da`) and the
+worktree-built hybrid binary.
+
 ## Whole-program build gate (`evaluation/native/wholeprogram.sh`)
 
 Several XSH translator improvements raised nominal coverage but emitted Rust that failed borrow
