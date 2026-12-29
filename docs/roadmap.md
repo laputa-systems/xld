@@ -272,9 +272,10 @@ translator or codegen change), so it is not re-run at the pin for this experimen
 First result (xgit CLI, x86_64 musl, 228 inputs / 73 MB, 2026-12-29): the exact link found
 two defects — xld refused the non-ALLOC OS-specific `.deplibs` section (fixed `5cbb7b9`) and
 closed the RELRO region at `.tbss`, producing `GNU_RELRO p_filesz > p_memsz` (fixed
-`1b8699b`; `verify.xsh` now checks every segment's memory size, `d3f76b0`) — and the
-interpreted xld took 120 s wall / 449 MiB against mold 0.71 s / 7.6 MiB (169x / 59x);
-receipt in `evaluation/buildlib/README.md`.
+`1b8699b`; `verify.xsh` now checks every segment's memory size, `d3f76b0`); with both fixes
+at exact argv, the hybrid native xld took 5.51 s wall / 472 MiB against the interpreted
+xld's 79.85 s / 452 MiB (14.5x) and mold 0.43 s / 4.1 MiB (12.8x wall, 116x RSS); receipt in
+`evaluation/buildlib/README.md`.
 
 ### Known gaps to carry into later units
 

@@ -36,7 +36,8 @@ binaries, (3) representative fleet binaries — xgit first, then xsht and stuff.
 
 ### Workload 3 first: xgit CLI (x86_64 Linux, musl)
 
-Measured 2026-12-29 on threadripper (shared; load1 30-60 during the timed rounds), xgit
+Measured 2026-12-29 on threadripper (shared; load1 30-60 in the first timing pass, 10-16 in the
+exact-argv pass), xgit
 `bc931321` built offline in `xgit-linux-amd64:latest` (`cargo build -q -p xgit-cli`, target
 `x86_64-unknown-linux-musl`, debug profile) with a logging link wrapper that captured the
 final rustc link argv: 265 arguments, 228 direct inputs (190 `.o` + 38 `.rlib`,
@@ -80,7 +81,7 @@ Compatibility findings from the first run, and the fixes:
    mold 4 (xld keeps the RELRO page and the following data page in one RW LOAD with
    `.data` exactly at `relro.address + relro.memsz`; mold splits at the page); no
    `.relro_padding` output section (mold models the padding as a section; GNU ld and lld do
-   not); segment order matches the 3.1.0 donor. The 1,124,096 B size delta is mold's
+   not); segment order matches the 3.1.0 donor. The 1,123,104 B size delta (exact argv; 1,124,096 B adapted) is mold's
    synthetic `$got` local OBJECT symbols (6,052 in `.got`) and their names: mold `.symtab`
    20,032 entries / `.strtab` 2,606,347 B vs xld 13,975 / 1,613,799 B. `compare.xsh`
    cannot compare static PIE outputs yet (both fail on ET_DYN, PT_DYNAMIC, `.rela.dyn`,
@@ -89,18 +90,30 @@ Compatibility findings from the first run, and the fixes:
    (`hash-object -w`, `cat-file`, `mktree`, `commit-tree`, `ls-tree`, `check-ref-format`,
    `stripspace`, `var`) exit 0 with byte-identical stdout.
 
-Timing (3 alternating rounds, same adapted argv; output bytes and SHA identical across the
-rounds for each linker):
+Timing (3 alternating rounds per linker). Two passes:
+
+**Exact argv, xld at `bc61454` (`5cbb7b9` + `1b8699b`; output 25,189,528 B `fe6387df…` for
+both xld builds), host load1 10-16:**
 
 | linker | wall median | user median | system median | max RSS median |
 |---|---|---|---|---|
-| mold 3.0.0 | 0.71 s | 0.08 s | 0.01 s | 7.6 MiB |
-| xld (interpreted) | 120.15 s | 118.38 s | 0.70 s | 448.8 MiB |
+| mold 3.0.0 | 0.43 s (0.43 / 0.41 / 0.70) | 0.04 s | 0.01 s | 4.1 MiB (4,160 KiB) |
+| xld interpreted (pinned xsh `7455894643`) | 79.85 s (87.98 / 79.85 / 74.62) | 79.32 s | 0.36 s | 452.4 MiB (463,248 KiB) |
+| xld hybrid (native-program built from `bc61454`: 1,352 of 1,459 functions, 33 sites in 24 functions, 110,939,320 B; XSH `866a71b52` native-lex, `0a7fcdc96` docs-only checkout) | **5.51 s** (5.47 / 5.51 / 5.61) | **5.30 s** (5.12 / 5.30 / 5.40) | 0.19 s | 472.0 MiB (483,296 KiB) |
 
-xld/mold: 169x wall, 1480x user CPU, 59x max RSS. Donor mold 3.1.0 adapted rounds: wall
-0.99/0.92/1.34 s, user 0.09/0.08/0.08 s, RSS 7.6-8.0 MiB. The xld runner was the
-default interpreted `xsh`; the hybrid native build of the same linker has not been timed
-on this workload yet (next measurement), and the fixture's 1,217-object link was 6.7 s
-non-hybrid native / 1.73 s hybrid at `351069fe4` against 30 s interpreted.
+All three produce exit 0 and identical output bytes/SHA across rounds. Hybrid against
+interpreted: **14.5x wall, 15.0x user CPU**, RSS +4.3%. Hybrid against mold: 12.8x wall,
+132x user CPU, 116x max RSS. Outputs per linker are byte-identical; the 1,123,104 B size
+delta vs mold is item 3 above.
+
+**First pass (pre-fix src `6b4b2f0`, adapted argv, load1 30-60):** mold 0.71 s wall / 0.08 s
+user / 7.6 MiB RSS; xld interpreted 120.15 s / 118.38 s user / 448.8 MiB (169x / 59x).
+Those rows stand as the pre-fix record; the exact-argv pass above supersedes them.
+
+Donor mold 3.1.0 adapted rounds (first pass): wall 0.99/0.92/1.34 s, user 0.09/0.08/0.08 s,
+RSS 7.6-8.0 MiB.
+
+Scaling signal: 2x the fixture's input bytes (73.0 vs 35.1 MB) took ~2.7x the fixture's
+interpreted user CPU (79-118 s vs 30 s) and ~3x its hybrid user CPU (5.3 s vs 1.7 s).
 
 Results are added below as each workload is measured.
