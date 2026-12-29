@@ -345,7 +345,7 @@ export pure collect(resolution: plan.Resolution, wanted: request.Request, export
         if live[object_index][owner] { continue }
       }
       removed += [f"{paths.label(unit.name)}:({section.name})"]
-      sections[section_index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
+      sections[section_index] = object.discarded_section()
       relocations[section_index] = empty
     }
     kept += [{...unit, sections: sections, relocations: relocations}]

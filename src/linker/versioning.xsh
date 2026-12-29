@@ -137,6 +137,11 @@ export type ImportIndex = {
   first_references: Map[object.Symbol],
 }
 
+## Nothing decided: no exports, versions, locals or warnings.
+export pure nothing() -> Applied {
+  Applied(definitions: [], exported: {}, version: {}, hidden: {}, localized: {}, listed: {}, warnings: [])
+}
+
 ## Builds the lookup tables resolve_import_indexed uses.
 export pure import_index(libraries: List[inputs.DynamicInput], objects: List[object.Object]) -> ImportIndex {
   var candidates: Map[List[ImportCandidate]] = {}
@@ -331,6 +336,10 @@ pure refused_conflict(symbols: List[assign.Symbol], weak: List[Bool], placed: Li
 pure plain_exports(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], wanted: request.Request, shared: Bool) -> Applied? {
   var referenced: Map[Bool] = {}
   if !shared { referenced = referenced_names(libraries) }
+  let static_output = wanted.output_kind is request.Static or wanted.output_kind is request.StaticPie
+  if static_output and !wanted.export_dynamic and !wanted.dynamic_list_data and referenced.is_empty() {
+    return nothing()
+  }
   var exported: Map[Bool] = {}
   for object_index, unit in objects {
     let table = unit.symbols
@@ -376,9 +385,9 @@ pure plain_exports(objects: List[object.Object], sites: Map[plan.Site], librarie
 ## Decides versions and exports for the definitions of objects that won resolution. Anything the scripts decide is
 ## checked here: an invalid pattern or a `.symver` name whose version is undefined fails the link.
 export pure apply(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], wanted: request.Request, sources: Sources) -> Result[Applied, failure.LinkError] {
-  if sources.scripts.is_empty() and sources.lists.is_empty() and !wanted.default_symver and wanted.exclude_libs.is_empty() and (wanted.output_kind is request.Shared or wanted.output_kind is request.Pie or wanted.output_kind is request.Exec) {
+  if sources.scripts.is_empty() and sources.lists.is_empty() and !wanted.default_symver and wanted.exclude_libs.is_empty() and wanted.output_kind != request.Relocatable {
     let plain = plain_exports(objects, sites, libraries, wanted, wanted.output_kind is request.Shared)
-    if plain != null { return Ok(plain ?? Applied(definitions: [], exported: {}, version: {}, hidden: {}, localized: {}, listed: {}, warnings: [])) }
+    if plain != null { return Ok(plain ?? nothing()) }
   }
   let collected = collect(objects, sites, libraries, wanted.exclude_libs)
   let symbols = collected.symbols

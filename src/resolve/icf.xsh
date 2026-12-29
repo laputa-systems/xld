@@ -653,7 +653,7 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
         Ok(leader) => {
           folded_here[section_index] = leader
           any_folded = true
-          updated = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
+          updated = object.discarded_section()
         }
         Err(_) => {
           match leader_alignment.get(key) {

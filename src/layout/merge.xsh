@@ -496,7 +496,7 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
 
   var sections = unit.sections
   for index in merged {
-    sections[index] = {...sections[index], kind: abi.SHT_NULL, size: 0, data: b""}
+    sections[index] = object.discarded_section()
   }
   for index in range(sections.len()) {
     let section = sections[index]

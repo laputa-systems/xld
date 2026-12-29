@@ -1,4 +1,5 @@
 use src.contracts.failure
+use src.contracts.request
 use src.io.inputs
 
 proc found(directories: List[Str], name: Str, is_static: Bool) -> Str {
@@ -27,6 +28,20 @@ test libraries_are_searched_in_directory_order_and_a_shared_one_comes_first {
     assert found(paths, ":gone.o", true) == "error: library not found: :gone.o"
     fp"{one}/libx.a".write("")?
     assert found(paths, "x", false) == f"{one}/libx.a"
+  }
+}
+
+test captures_are_kept_only_for_a_repro_archive {
+  tempdir dir {
+    let path = f"{dir}/a.o"
+    fp"{path}".write(bytes.from_text("!<arch>\n"))?
+    let asked = request.Request(inputs: [request.File(path)], limits: request.Limits())
+    let loaded = inputs.load_all(asked)?
+    assert loaded.sources.len() == 1
+    assert loaded.captures.is_empty()
+    let repro = inputs.load_all({...asked, repro: true})?
+    assert repro.captures.len() == 1
+    assert repro.captures[0].data == b"!<arch>\n"
   }
 }
 

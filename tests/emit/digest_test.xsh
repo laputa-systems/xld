@@ -89,3 +89,20 @@ test a_missing_note_is_refused_not_ignored {
 test a_note_outside_the_image_is_refused {
   assert digest.stamp(request.Sha1, holder(request.Sha1), placed(request.Sha1), b"short", b"") is Err(_)
 }
+
+test a_stamp_placement_names_the_note_and_its_patch {
+  let image = image_for(request.Sha1)
+  let placement = digest.stamp_placement(request.Sha1, holder(request.Sha1), placed(request.Sha1), image, b"")?
+  assert placement.at == AT + buildid.HEADER_SIZE
+  assert placement.patch.len() == 20
+  assert image.slice(placement.at, length: placement.patch.len()) != placement.patch
+  let stamped = digest.stamp(request.Sha1, holder(request.Sha1), placed(request.Sha1), image, b"")?
+  assert stamped.slice(placement.at, length: placement.patch.len()) == placement.patch
+  assert digest.stamp_placement(request.NoId, holder(request.NoId), plan.Layout(chunks: [], segments: [], addresses: [], file_size: 0), b"abc", b"")?.at == -1
+  let given = request.Hex(b"\xde\xad")
+  assert digest.stamp_placement(given, holder(given), placed(given), image_for(given), b"")?.at == -1
+  let empty = plan.Layout(chunks: [], segments: [], addresses: [], file_size: 0)
+  assert digest.stamp_placement(request.Sha1, holder(request.Sha1), empty, b"abc", b"") is Err(_)
+  assert digest.stamp_placement(request.Sha1, holder(request.Sha1), placed(request.Sha1), b"short", b"") is Err(_)
+  assert digest.stamp_placement(request.Uuid, holder(request.Uuid), placed(request.Uuid), image_for(request.Uuid), b"abc") is Err(_)
+}

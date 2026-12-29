@@ -170,7 +170,7 @@ pure reference(unit_index: Int, unit: object.Object, index: Int) -> object.Symbo
 }
 
 pure discarded(section: object.Section) -> object.Section {
-  {...section, kind: abi.SHT_NULL, size: 0, data: b""}
+  object.discarded_section()
 }
 
 # A symbol that points into a discarded .eh_frame section names the output .eh_frame's start or end when the donor

@@ -13,7 +13,7 @@ pure strip_one(unit: object.Object) -> object.Object {
   var relocations = unit.relocations
   for index, section in unit.sections {
     if !is_debug(section) { continue }
-    sections[index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
+    sections[index] = object.discarded_section()
     relocations[index] = object.empty_relocations()
   }
   {...unit, sections: sections, relocations: relocations}

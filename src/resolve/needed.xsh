@@ -46,6 +46,7 @@ export pure claims(libraries: List[inputs.DynamicInput]) -> Map[selection.Librar
 ## object refers to a symbol it defines, or when a needed library refers to it without listing it in DT_NEEDED so that
 ## the loader would not load it anyway.
 export pure select_needed(objects: List[object.Object], sites: Map[plan.Site], libraries: List[inputs.DynamicInput], marked: Map[Bool]? = null, prebuilt: versioning.ImportIndex? = null) -> List[inputs.DynamicInput] {
+  if libraries.is_empty() { return [] }
   let import_index = prebuilt ?? versioning.import_index(libraries, objects)
   var reachable: List[Bool] = [!input.as_needed for input in libraries]
   for unit in objects {

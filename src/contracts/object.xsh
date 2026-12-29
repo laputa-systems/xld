@@ -1,5 +1,6 @@
 ##! A validated relocatable object. Every index and range in it has been checked by the reader.
 
+use src.contracts.abi
 use src.contracts.request
 
 ## Where a symbol is defined. InObject(object, section) is a section of another object, for contents a pass has moved.
@@ -11,6 +12,11 @@ export enum Place { Undefined, Absolute, Common, InSection(Int), InObject(Int, I
 ## One section header with its contents. NOBITS sections have empty data and a nonzero size.
 ## A pass discards a section by setting kind to SHT_NULL, size to 0 and data to b"", and emptying its relocations.
 export type Section = {name: Str, kind: Int, flags: Int, align: Int, entry_size: Int, size: Int, link: Int, info: Int, data: Bytes}
+
+## A section a pass discarded: SHT_NULL with no size or contents, shared so each discarded section costs one slot.
+export pure discarded_section() -> Section {
+  Section(name: "", kind: abi.SHT_NULL, flags: 0, align: 1, entry_size: 0, size: 0, link: 0, info: 0, data: b"")
+}
 
 ## One symbol. For Common, value is the required alignment. Hidden names of section symbols are empty.
 ## `suffix` holds a `.symver` `@@V` suffix, with `name` the base name; it is empty for every other symbol.

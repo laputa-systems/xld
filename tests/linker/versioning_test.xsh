@@ -64,6 +64,18 @@ test an_executable_exports_symbols_a_shared_library_mentions {
   assert done.localized.is_empty()
 }
 
+test a_static_output_exports_nothing_without_dynamic_options {
+  let unit = object_with(["foo", "bar"])
+  let empty = versioning.Sources(scripts: [], lists: [])
+  assert applied(unit, [], ask(request.Static), empty).exported.is_empty()
+  assert applied(unit, [], ask(request.StaticPie), empty).exported.is_empty()
+  let dynamic = applied(unit, [], {...ask(request.Static), export_dynamic: true}, empty)
+  assert dynamic.exported.get("foo") ?? false
+  assert dynamic.exported.get("bar") ?? false
+  let pie = applied(unit, [], ask(request.Pie), empty)
+  assert !(pie.exported.get("foo") ?? true)
+}
+
 test a_hidden_definition_is_never_exported {
   let unit = object_with(["foo"], visibility: 2)
   let done = applied(unit, [], ask(request.Shared), script("VER1 { global: *; };"))
