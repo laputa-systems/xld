@@ -430,7 +430,9 @@ pure place_layout(base_chunks: List[plan.Chunk], resolution: plan.Resolution, li
       template_cursor = address
     }
     let in_relro = in_relro_chunk(chunk, relro_enabled, bind_now)
-    if relro_start != null and relro_end == null and !in_relro {
+    # .tbss takes no address space and stands between .tdata and the rest of the writable data, so it neither starts nor closes the region.
+    let closes_relro = !in_relro and !is_tbss(chunk.kind, chunk.flags)
+    if relro_start != null and relro_end == null and closes_relro {
       let end = align_up(address, page)
       address = end
       template_cursor = address

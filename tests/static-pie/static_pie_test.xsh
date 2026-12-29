@@ -257,6 +257,38 @@ test a_static_pie_is_laid_out_from_zero_with_the_relro_region_first_and_page_ali
   }
 }
 
+test a_static_pie_with_tls_keeps_the_whole_relro_region {
+  let tls = abi.SHF_TLS
+  let sections = [
+    null_section(),
+    section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16),
+    section(".tdata", abi.SHT_PROGBITS, writable() + tls, 16),
+    section(".tbss", abi.SHT_NOBITS, writable() + tls, 16),
+    data(".data.rel.ro.local", 24),
+    data(".data", 16),
+    section(".bss", abi.SHT_NOBITS, writable(), 8),
+    section(".init_array", abi.SHT_INIT_ARRAY, writable(), 8),
+  ]
+  let app = object.Object(name: "tls.o",  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols([symbol("", abi.STB_LOCAL, object.Absolute, 0)]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[] for _ in sections]))
+  let resolution = plan.Resolution(objects: [app, linker_sections()], sites: {})
+  match arrange.arrange(resolution, request.Amd64, request.Limits(), request.StaticPie) {
+    Ok(layout) => {
+      let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+      let got = chunk_named(layout, ".got")
+      let dynamic = chunk_named(layout, ".dynamic")
+      let first = chunk_named(layout, ".tdata")
+      assert relro.address == first.address
+      assert relro.file_size <= relro.memory_size, f"{relro.file_size} > {relro.memory_size}"
+      assert dynamic.address >= relro.address
+      assert got.address + got.size <= relro.address + relro.memory_size
+      assert (relro.address + relro.memory_size) % PAGE == 0
+      let plain = chunk_named(layout, ".data")
+      assert plain.address == relro.address + relro.memory_size
+    }
+    Err(_) => assert false
+  }
+}
+
 test a_static_executable_keeps_its_base_and_has_no_relro {
   let resolution = plan.Resolution(objects: [app()], sites: {})
   match arrange.arrange(resolution, request.Amd64, request.Limits(), request.Static) {
