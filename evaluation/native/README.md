@@ -730,7 +730,13 @@ inclusive, `interpreted_calls=0`, byte-identical output. (The pin target `releas
 carry #1800 + #1804 + #1805 + #1806 + #1803.) At `cb52a26cf` (#1808 docs on #1804/#1805): 1,270
 functions; load 8.1-9.2: interpreter 35.3/35.8 s wall (35.0/35.6 s user) vs native 6.67/6.85 s
 wall (6.56/6.73 s user, RSS 300 MB), boundary 888,615 crossings 0.88 s, `interpreted_calls=0`,
-byte-identical output.
+byte-identical output. At `866a71b52` (#1810 warm prepared-cache work on 7455894643): 1,270
+functions, native-program builds; bench at load 28-42: interpreter 73.0/53.9 s wall (63.0/50.3 s
+user) vs native 10.9/10.1 s wall (10.6/9.9 s user, RSS 298 MB), boundary 888,615 crossings
+1.35-1.54 s, `interpreted_calls=0`, byte-identical output. At `0a7fcdc960` (#1812 docs on it):
+1,270 functions; load 14.4-15.5: interpreter 44.1/44.9 s wall (43.7/44.5 s user) vs native
+9.32/8.52 s wall (9.05/8.39 s user, RSS 290-294 MB), boundary 888,615 crossings 1.14-1.35 s,
+`interpreted_calls=0`, byte-identical output.
 Whole-program gate at `351069fe4`: default compiles and hybrid compiles (1,352 fns, boundaries
 line) and the fixture output SHA equals the interpreter's in both modes.
 
