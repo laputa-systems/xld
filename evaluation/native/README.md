@@ -712,6 +712,20 @@ load). The six-kernel ratchet at this master improved sharply (search 76->15 ms,
 the 6.1-6.4 s inclusive inside interpreter->native calls — the target of the hybrid
 self-profile.
 
+**At `351069fe4` (#1806 codegen round 3: `Shape::field_list_store` and `Runtime::bytes_with_handover`):**
+default translation 1,270 of 1,459 functions (same set), `native-program` compiles (109,446,768 B);
+hybrid `package --hybrid` 1,352 of 1,459, `boundaries: 33 sites in 24 functions` (110,681,200 B).
+Fixture (2 rounds, load 2.6-7.1): interpreter 33.94/35.75 s wall (33.64/35.40 s user, RSS 421-426
+MB) vs **hybrid native 1.73/1.78 s wall (1.60/1.65 s user, RSS 301 MB)** — **~20x wall / 21x user
+CPU over the interpreter** (7.27x at `1f621b3a0`) and 3.9x over the `1f621b3a0` hybrid (6.85 s
+user). Boundary `calls=10254 ns=1272267003 interpreted_calls=2531 interpreted_ns=91523063`
+(round 2: `ns=1311685092`, `interpreted_ns=96609157`) — the inclusive boundary time fell from
+6.45 s to 1.27 s. The default (non-hybrid) build at the same load: 5.89/5.94 s wall (5.80/5.85 s
+user, RSS 303 MB) against interpreter 30.1/29.6 s — 5.1x wall (3.8x at #1798), boundary 888,615
+crossings 0.77/0.78 s (was 2.49/2.46 s). Output SHA `e710c9c1…` identical everywhere.
+Whole-program gate at `351069fe4`: default compiles and hybrid compiles (1,352 fns, boundaries
+line) and the fixture output SHA equals the interpreter's in both modes.
+
 ### Hybrid self-profile (first): XSH `1f621b3a0`, x86_64
 
 The 2026-12-29 owner steering asks to profile the hybrid executable itself rather than the
@@ -772,6 +786,25 @@ the two are **69%** of samples — then `symbols.resolve` 7, `inflate.decode` 5,
 `Vec<LoweredValue>::clone` 67, `memcpy` 61, `drop_glue<LoweredValue>` 24, `LoweredValue::clone`
 22 (`memcmp` 6, `verify_schemes` 4). The two copy/clone sites are 77% of leaf frames.
 
+**After codegen round 3 (`351069fe4`, #1806): both targeted sites are gone.** Hybrid
+self-profile at `351069fe4` (load ~6-7; 3 runs at 0.05 s, 40+40+39 stops, 104 with a worker
+stack): wall 2.03 s, user 1.84 s, RSS 294.5 MB; boundary `calls=10270 ns=1474611533
+interpreted_calls=2531 interpreted_ns=128819785`. Stop shares: **`version/assign.xsh.assign` 0
+of 104 (43.1% before)**, **`reloc/apply.xsh.relocated` 5 (4.8%, 25.9% before)**; the
+distribution is now flat: `inputs.load_all` 6, `merge.collect` 6, `merge.rewrite` 6,
+`inflate.decode` 5, `symbols.resolve` 5, `apply.relocated` 5, `versioning.apply` 4,
+`gc.collect` 4, then 3 each `select_with_roots`, `read_relocation_columns`, `object.parse`,
+`merge_visibility`, `definition`, `build`, `lowered_value_fits` (3), `verify_schemes` (2),
+`Shape::record` (2). Leaf frames: `drop_glue<LoweredValue>` 14, `LoweredValue::clone` 14,
+`memcmp` 10, `memcpy` 5, `Vec<LoweredValue>::clone` 4 (was 67), `lowered_value_fits` 3,
+`madvise` 3, `native_lex::push` 3. Phase CPU ticks (10 ms): load 9, select 37, prepass 7,
+**gc 19** (was 150; contains the two `versioning.apply` calls), icf 1, merge 32, **resolve 22**
+(was 155), dynamic 6, resolve2 1, layout 6, **relocate 18** (was 195), pack 0, emit 3, stamp 0,
+publish 3 — 1.64 s total (was 6.43 s; 0.29 s init/exit). Every phase is now under 0.4 s.
+The remaining generic items are the flat 3-6-stop spread above: `drop_glue`/`LoweredValue::clone`
+(list/record value cloning in `merge.collect`/`rewrite`), `lowered_value_fits` shape checks,
+`madvise` allocator page populate, `memcmp`, `verify_schemes` during interpreted calls.
+
 ### Hybrid-execution conformance qualification
 
 The 2026-12-29 owner steering asks for full interpreter-versus-hybrid conformance qualification on
@@ -780,6 +813,11 @@ AMD64 and ARM64 on the existing admitted matrix. The lane is `dev/hybrid-score.s
 ladder's `verify.xsh` image check and the two-link byte-identity compare) with the
 `native-lex package --hybrid` native-program in place of the interpreter, and ratchets against
 `conformance/passing.tsv` exactly as `dev/score.sh` does.
+
+**AMD64 at XSH `351069fe4` (#1806):** the hybrid native-program rebuilt from `package --hybrid
+src/main.xsh` (1,352 of 1,459, 33 boundary sites) passes the same matrix: 433/433 dynamic
+x86_64, 36/36 ladder native, 36/36 ladder aarch64 emulated, 54/54 static, ratchet no pass lost
+(`dev/hybrid-score.sh` with a per-run output path, `0aacd79`).
 
 **AMD64 (x86_64 host, threadripper), XSH `1f621b3a0` (#1798; hybrid binary 110.8 MB built from the
 unchanged `src/main.xsh`: 1,352 of 1,459 functions, 33 boundary sites in 24 functions):**
@@ -826,9 +864,11 @@ native 7.9 s user, output SHA `e710c9c1…` identical, `native-gate: OK`. Hybrid
 --hybrid` 1,352 of 1,459 functions (33 boundary sites in 24 functions), `native-program`
 compiles, fixture hybrid native 6.85 / 6.74 s user against interpreter 49.77 / 46.67 s (load
 19.5-25.9), output SHA identical. At `1f621b3a0` (#1798) the default set is the same 1,270 and
-the hybrid set the same 1,352, native-program builds both ways; the gate is re-run on every new
-master via the lane's `chain.sh` and (for #1806's generated-code changes) must pass default +
-hybrid before a pin.
+the hybrid set the same 1,352, native-program builds both ways. **At `351069fe4` (#1806; the
+generated-code change's key guard): default gate OK (1,270 fns, 109,446,768 B) and hybrid gate OK
+(`GATE_HYBRID=1`: 1,352 fns, 33 sites in 24 functions, 110,681,200 B, fixture interpreter
+32.2 s user vs hybrid native 1.76 s user, SHA identical).** The gate is re-run on every new
+master via the lane's `chain.sh`.
 
 ## Native code quality: Rust parity kernels (`evaluation/native/quality/`)
 
