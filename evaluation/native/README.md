@@ -703,6 +703,59 @@ load). The six-kernel ratchet at this master improved sharply (search 76->15 ms,
 the 6.1-6.4 s inclusive inside interpreter->native calls — the target of the hybrid
 self-profile.
 
+### Hybrid self-profile (first): XSH `1f621b3a0`, x86_64
+
+The 2026-12-29 owner steering asks to profile the hybrid executable itself rather than the
+historical interpreter profile. Receipt: `evaluation/native/hybrid-profile-1f62.txt` (timing,
+boundary stats and the stop-sample summary). Method: `XLD_TIMING` gives per-phase wall/CPU ticks
+and RSS from the linker's own marks; `XSH_NATIVE_BOUNDARY_STATS=1` gives the crossing counts;
+function self-time comes from 52 gdb stop-samples (a gdb Python sampler interrupts its own child
+at ~0.12 s because `ptrace_scope=1` forbids attaching; `perf` is not in the lab image).
+
+Run: hybrid native-program at `1f621b3a0` (`package --hybrid src/main.xsh`: 1,352/1,459 functions,
+33 boundary sites in 24 functions), fixture 1,217 objects, load ~13-16: wall 6.96 s, user 6.71 s,
+max RSS 295 MB; interpreter->native `calls=10270 ns=6.16 s` inclusive, native->interpreted
+`interpreted_calls=2531 interpreted_ns=0.136 s`.
+
+Phase profile (CPU ticks, 10 ms; interpreter baseline at the pin in parentheses): `relocate`
+**1.95 s** (6.67), `resolve` **1.55 s** (1.27), `gc` **1.50 s** (1.87), `select` 0.48 (16.53),
+`merge` 0.46 (8.35), `load` 0.11 (0.10), `prepass` 0.10 (0.66), `dynamic` 0.09 (0.70), `layout`
+0.09 (1.17), `publish` 0.05 (0.04), `emit` 0.04 (0.45), total 6.81 s (37.90).
+
+Function profile (first compiled xld function per stop): `version/assign.xsh.assign` (via
+`linker/versioning.xsh.apply`, called twice per link) **20/52 stops**; `reloc/apply.xsh.relocated`
+(via `emit/image.xsh.relocate` -> `image.piece_contents`) **12/52**; then 1-2 stops each in
+`inflate.decode`, `inputs.load_all`, `elf.u32`, `symbols.resolve`, `gc.collect`, `merge.collect`,
+`xxh3.mix16`, `merge.rewrite`, `boundaries.overridden`, `place_layout`, `unresolved_weak`,
+`symbol_place_tag`, the interpreter's `FullVerifier` during interpreted calls, and
+`lowered_value_fits`/`lowered_value_matches_param` shape checks.
+
+What the leaves say, generically for XSH (no linker-specific change):
+
+1. **`Runtime::list_store` copies a whole shared list per element store.** Every `assign` sample
+   is `Runtime::list_store` -> `lowered_run::store_list_item` -> `replace_shared_list_item` ->
+   `make_mut_shared_list` -> `Arc<Vec<LoweredValue>>::make_mut` -> `clone_from_ref_in` ->
+   `Vec<LoweredValue>::clone` (12 stops) and `Arc::drop_slow` -> `drop_glue<LoweredValue>` (6 stops).
+   The `gc` + `resolve` segments (3.05 s = 45% of CPU, where the two `versioning.apply` calls live)
+   are the slowest remaining work and were *not* accelerated relative to the interpreter. If the
+   list's Arc is shared (refcount > 1) every `list[i] = x` clones the vector, so making the mutating
+   list uniquely owned on the compiled path (translator: avoid retaining a second Arc when the
+   record's list is passed/borrowed; or a dense/unboxed list store for records; or the runtime
+   dropping the other reference before `list_store`) is the highest-leverage generic fix.
+2. **`Runtime::bytes_with` memcpy per relocation patch.** All 12 `relocated` samples are
+   `xsh_693_relocated` -> `Runtime::bytes_with` -> `memcpy`: each relocation application copies
+   the field bytes. An in-place/mutable view (when the `Bytes` is uniquely owned) or a
+   `bytes_patch`/`bytes_set`-style fast path would cut `relocate` (1.95 s, the largest phase)
+   toward the compiled arithmetic.
+3. Smaller: argument shape checks (`lowered_value_fits` / `lowered_value_matches_param` /
+   `CheckedRecord::accepts_shared`, 2 stops), the interpreter's `FullVerifier` `verify_schemes`
+   during the 2,531 interpreted calls (2 stops), `symbols.resolve` BTreeMap insert via
+   `store_map_entry`/`MapKey::cmp` (1 stop), allocator page populate (1 stop). RSS peak 295 MB
+   (interpreter 423-449 MB, non-hybrid native 299-303 MB) and the two copy sites above are also
+   the allocation hot spots (vector clones and Arc drops).
+
+Caveat: 52 stops, so +-1 stop is ~2%; a repeat with more stops per phase will refine the split.
+
 ### Hybrid-execution conformance qualification
 
 The 2026-12-29 owner steering asks for full interpreter-versus-hybrid conformance qualification on
