@@ -149,8 +149,17 @@ recorded below. The pin `release-93c3c8301` (#1792 codegen lane, docs) followed 
 re-recorded on both architectures (aarch64 wall 15.51 s / 1,525 ticks, x86_64 36.73 s / 3,790
 ticks at host load 9-12 and 5-6 — wall/ticks within host-state noise of the previous pin's
 rows, allocations and output identical; `performance.md`), translator 1,220 of 1,459 functions
-(83.00% weighted); the quality baseline is re-recorded at this pin with the codegen lane. The
-conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
+(83.00% weighted); the quality baseline is re-recorded at this pin with the codegen lane. The pin
+`release-dab860e79` (#1793 generic hybrid boundaries behind `--hybrid`, #1796 translator leaves)
+followed at `5cebcc0` (locks `595527e`, image `xld-lab:20f569cce2034fb5`): both native matrices
+clean, x86_64 quiet-window perf 32.29 s / 3,074 ticks (was 36.73 s / 3,790; allocations and
+output identical), aarch64 recorded after the sentry window (`performance.md`); default
+translation 1,270 of 1,459 functions (86.07% weighted), `--hybrid` 1,352/1,459 (98.99%),
+and the hybrid-compiled linker passes the admitted matrix on x86_64
+(`evaluation/native/hybrid-conformance-x86_64.tsv`) with the first hybrid self-profile recorded
+(`evaluation/native/hybrid-profile-1f62.txt`: `version/assign.assign` 43.1% and
+`apply.relocated` 25.9% of stops, leaves `Vec<LoweredValue>::clone` / `memcpy` 77%, the round-3
+codegen target). The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
 is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
 in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
 compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh

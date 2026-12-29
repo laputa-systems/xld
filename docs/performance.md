@@ -845,6 +845,42 @@ the deterministic rows (allocations, peak, output identity) are unchanged and bo
 ratcheted clean against the previous baseline. The previous `ed6672896` rows were recorded at
 host load ~5, so read wall/ticks at this pin as +-5-10% context only.
 
+## Pin `release-dab860e79` (#1793 hybrid toolchain, #1796 translator leaves)
+
+`5cebcc0` pinned `release-dab860e792f35a7572ea62bf17bb08c4e81aa46e` (18 assets; #1793 generic
+native-to-interpreted boundaries behind the opt-in `--hybrid` flag, #1796 translator leaves:
++50 default functions to 1,270/1,459 at 86.07% profile-weighted, hybrid 1,352/1,459 at 98.99%;
+it does not carry #1798/#1803/#1800). sha256: aarch64-apple-darwin
+`9dfc1d41…`/`8e4f8dd4…`, aarch64-linux-musl `ec02b302…`/`02a460a8…`, x86_64-linux-musl
+`eb00eaca…`/`7d9ccff2…`. `595527e` refroze the lab locks for image
+`xld-lab:20f569cce2034fb5`: x86_64 from a full lab rebuild on threadripper; the arm64 image
+assembled from the previous lab image plus the release's verified aarch64-linux binaries;
+`dev/lab/tools.sh check` passes.
+
+Matrices at the pin are clean on both architectures: x86_64 dynamic 433/433, ladder 36/36 native
+and 36/36 emulated, static 54/54, no recorded pass lost (`8286884`); aarch64 dynamic 395/395,
+ladder 36/36 and 36/36 emulated, static 46/46, no recorded pass lost.
+
+Runtime-only delta, x86_64 (quiet window, load 4.7-6.1) vs the previous pin `93c3c8301`:
+
+| pin `dab860e79` vs `93c3c8301` (x86_64) | record | previous |
+| --- | ---: | ---: |
+| wall | 32,293 ms | 36,727 ms (-12.1%) |
+| user + system | 32,097 ms | 36,569 ms (-12.2%) |
+| phase CPU ticks | 3,074 | 3,790 (-18.9%) |
+| execution allocation bytes | 7,196,540,898 | 7,196,365,964 (+0.002%) |
+| allocation count | 33,971,066 | 33,963,775 (+0.02%) |
+| execution peak | 226,638,102 B | 226,638,422 B |
+| max RSS | 451.3 MB | 426.0 MB |
+| output SHA-256 | `e710c9c1…` unchanged | unchanged |
+
+The x86_64 interpreter-side runtime changes between the two pins (the #1793 `call_interpreted`
+runtime, #1796's runtime additions) brought wall and CPU ticks down 12-19% with allocations and
+output identical; phases select 13.5 s (was 16.6), merge 6.8 s (was 7.5), relocate 5.15 s (was
+5.4), resolve 1.19 s (was 1.27), gc 1.52 s (was 1.89), layout 1.04 s (was 1.2). The aarch64
+perf rows at this pin are recorded after the sentry quiet window (see `conformance/perf.tsv`
+for the recorded rows).
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
