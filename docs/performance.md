@@ -924,6 +924,27 @@ speedups from the codegen rounds are measured directly by the native translator 
 (`evaluation/native/README.md`): default native 5.89 s wall vs interpreter 30.1 s at `351069fe4`
 (5.1x), hybrid 1.73 s vs 33.9 s (~20x).
 
+## Pin `release-7455894643` (#1804 net.wait_any, #1805 guest-memory ownership)
+
+`1eb9447` pinned `release-7455894643bc47e87b0b9a108772652d0dbc5203` (18 assets): #1804
+`net.wait_any`, #1805 guest-memory ownership (XSH-731), on top of the previous pin's #1798/#1806
+codegen rounds and #1800/#1803 (`351069fe4`), plus the docs commits #1808/#1809. Lab image
+`xld-lab:ba1bb90d79832760`; the x86_64 rebuild and lock are recorded (`4f677ec`).
+
+x86_64 at the pin: matrix 433/433 dynamic, 36/36 ladder native, 36/36 emulated, 54/54 static, no
+recorded pass lost. Perf at load 5.3-9.5: **wall 32,221 ms / 3,125 ticks**
+(`select` 1,400, `merge` 664, `relocate` 535, `gc` 153, `resolve` 111, `layout` 104, `dynamic` 63),
+vs 30,081 / 3,050 at `351069fe4` (+7.1% wall, +2.5% ticks — spread a few percent across every
+phase with host load ~9 at the start of the run; the gate passed and allocations and output are
+unchanged: 7,196,511,491 B / 33,969,840 count (+0.0005% / +0.004% vs the previous pin), peak
+226,638,054 B, output SHA `e710c9c1…` identical). Quality baseline at the pin (load 17.9-30):
+search 5,518/18/6 ms, adler 705/35/<1, wordmix 1,475/4/1, listsum 92/2/<1, elfread 2,860/33/1,
+merge 6,597/14/5 — the interpreter column ran +13-28% above the `351069fe4` record because the
+host was busy, so the native values are noisy context only (search 11 -> 18 ms is load, not a
+regression: the same binary's ratio to Rust stayed 3x). `coverage.tsv` at the pin: 1,270 of 1,459
+(86.07% weighted). The default chain at `7455894643` is the `cb52a26cf`-class result (1,270
+functions).
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
