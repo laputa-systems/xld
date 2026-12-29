@@ -671,7 +671,7 @@ entries (73,536 → 78,576 B), `.strtab` 76,003 → 69,595 B, `.dynamic` 20 → 
 offset 0x50000 vs mold 0x426c0). Smoke prints `rustcrabc argv=1 sort=[1, 2, 3] answer=42` on
 both.
 
-### Workload 3 follow-up: xsht and stuff CLIs (x86_64 Linux, musl)
+### Workload 3 follow-ups: xsht and stuff CLIs (x86_64 Linux, musl), xgit CLI (aarch64 Linux, musl)
 
 `xsht` (xsh source `0a7fcdc96`, `verification` profile `opt-level 2, lto false, codegen-units
 64`, `-Z build-std=std -Z build-std-features=optimize_for_size`, default `xsht` features
@@ -752,3 +752,42 @@ trivial `print (1 + 2)` script (identical stdout/exit; the `check` stderr timing
 differently); `stuff --version` (`stuff 0.1.0 (revision not recorded)`) and
 `stuff --help` (8,718 B) identical. No refusals or diagnostics; no xld defects found in
 workloads 2 or 3.
+
+#### Workload 3 follow-up: xgit CLI (aarch64 Linux musl, native arm64 container)
+
+Built from `git archive` of xgit `bc931321` in the arm64 `xgit-linux-arm64:latest` image
+(rustc 1.102.0-nightly, `cargo build -q -p xgit-cli` debug profile, `CARGO_NET_OFFLINE=true`,
+`CARGO_HOME=/work/cargo`, source read-only) with the xsh bundle's logging mold shim mounted as
+the clang `--ld-path` target. The image's rustc/clang target produced a **static ET_EXEC**
+(`-static`, no `-pie`, no `.dynamic`/`.rela.dyn`), unlike the x86_64 xgit receipt's static PIE.
+The build's own product (linked by the image's mold 3.0.0) is 25,003,960 B, SHA
+`d8174affb116dc9b…`. Captured argv: 261 lines, 227 direct files = 190 `.o` (12,067,536 B, with
+the 185 captured temp objects mapped to their saved copies) + 37 `.rlib` (62,304,126 B) =
+74,371,662 B, plus search-resolved `-lunwind` (`/opt/llvm-musl/lib/libunwind.a`, 140,644 B) and
+`-lc` (`/opt/llvm-musl/lib/musl/libc.a`, 2,410,276 B), and 24 explicit toolchain CRT/rlib
+paths under `/root/.rustup`. Oracle mold 3.1.0 (`54645248…`, binary SHA `a74abdf1…`, run in the
+xgit image with `--no-fork`): exit 0, 25,003,696 B, SHA
+`c820d4256a6a9cd4717b0e89155e11c8a4231dafc879207e733b008aff85b8aa`; candidate xld hybrid
+(`394cd78` = `7e1b03d` src): exit 0, 24,924,048 B, SHA
+`aaed385b0a4f0a5cb2178959c9d8834ea6c5ba3bfd7afd1157239b69777d0024` (-79,648 B, -0.32 % vs
+mold 3.1.0; -79,912 B vs the mold 3.0.0 build product).
+
+Timing (2 alternating rounds, wait4 harness, load1 0.12–0.26): mold 3.1.0 `--no-fork` 0.17 /
+0.19 s wall, 0.27 / 0.24 s user, 0.24 / 0.33 s sys, 215,736 / 217,508 KB RSS; xld hybrid 4.70 /
+4.61 s wall, 4.40 / 4.34 s user, 0.19 / 0.16 s sys, 462,012 / 463,492 KB RSS (~25x wall, ~17x
+user CPU, 2.1x RSS; the x86_64 xgit receipt's 4.1 MB mold RSS was the default fork parent).
+
+`verify.xsh` exit 0 on both; `compare.xsh` exits 1 with exactly the two expected static-Exec
+deltas from workload 1's musl static Exec: `segment signatures differ` (candidate lacks
+PT_GNU_RELRO; reference `... 7:4 1685382480:4 1685382481:6 1685382482:4` vs candidate
+`... 7:4 1685382480:4 1685382481:6`) and `section missing or different in candidate:
+.relro_padding:8:3`. readelf deltas (mold → xld): program headers 9 → 7 (4 → 3 PT_LOAD, no
+PT_GNU_RELRO; TLS 0x40/0x78 unchanged), sections 36 → 34 (no `.relro_padding`, `.got.plt`),
+entry `0x2ce460` → `0x2d1300`, `.text` 0x293918 → 0x293914 (-4 B), `.rodata` 0x2101c and
+`.data` 0xbb0 / `.bss` 0x18c9 unchanged, merged tables `.rodata.cst16` +288, `.rodata.cst32`
++192, `.rodata.cst4` +32, `.rodata.cst8` +392, `.rodata.str1.1` +11,403, `.got` 376 → 600,
+`.symtab` 38,764 → 38,930 entries (930,336 → 934,320 B), `.strtab` 1,688,525 → 1,593,929 B;
+no readelf warnings. Smoke (the xgit builtin plumbing sequence: `--version`, `--list-cmds=builtins`,
+`hash-object -w`, `cat-file -t/-p`, `mktree`, `commit-tree`, `ls-tree`, `check-ref-format`,
+`stripspace`, `var` in a fresh repository) gives byte-identical stdout and exit 0 on both.
+No refusals or diagnostics.
