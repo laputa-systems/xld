@@ -822,16 +822,124 @@ The remaining generic items are the flat 3-6-stop spread above: `drop_glue`/`Low
 (list/record value cloning in `merge.collect`/`rewrite`), `lowered_value_fits` shape checks,
 `madvise` allocator page populate, `memcmp`, `verify_schemes` during interpreted calls.
 
-**Sampler provenance (owner direction, 2026-12-29):** runtime profiling is XSH's to own:
-`xsht profile` (XSH-738) will cover interpreted, native and hybrid execution with a unified
-report (per-function CPU time and call stacks, allocation volume and peak live memory,
-collection clone/COW events, native/interpreter boundary costs, XSH source attribution), with
-low-level collection in the XSH runtime and aggregation in XSH. Until it lands, the GDB/Python
-stop-sampler here (`evaluation/native/sample-hybrid.sh`, `sample.py`; phases and boundary
-counters come from `evaluation/native/profile-hybrid.sh`) is the independent validation oracle;
-when `xsht profile` is available, `profile-hybrid.sh` switches to it and the profile
-attribution is re-taken. GDB and perf stay independent validation oracles only, not required
-for routine hillclimbs.
+**Sampler provenance (owner direction, 2026-12-29):** runtime profiling is XSH's to own. XSH-738
+landed as XSH master `cfa54799f` (#1820): the runtime `xsht-native-profile/1` profiler samples
+interpreted, native and hybrid execution with `XSH_NATIVE_PROFILE` (SIGPROF stacks and
+per-function call/allocation/COW/boundary counters); `xsht profile` aggregation is #1821. The
+GDB/Python stop-sampler here (`evaluation/native/sample-hybrid.sh`, `sample.py`; phases and
+boundary counters come from `evaluation/native/profile-hybrid.sh`) stays the independent
+validation oracle; its per-function agreement with the runtime profiler is recorded below and in
+`evaluation/native/hybrid-profile-cfa5479.txt`. GDB and perf stay independent validation oracles
+only, not required for routine hillclimbs; `profile-hybrid.sh` still uses the GDB sampler.
+
+### Hybrid self-profile validation: runtime profiler vs GDB oracle (`cfa54799f`, #1820)
+
+Validated against XSH master `cfa54799f` on the unchanged xld linker at main `7e1b03d`
+(x86_64 threadripper, lab image `xld-lab:ba1bb90d79832760`, load 14-69 shared). The #1821 branch
+was not needed (it changes only `xsht` aggregation). `native-lex package --hybrid src/main.xsh`
+at `cfa54799f` compiles 1,354 of 1,463 functions with `boundaries: 33 sites in 24 functions`;
+the `native-program` (111,766,360 B, sha256 `d3fd505f…`) is the same binary for plain, profiled
+(`XSH_NATIVE_PROFILE=/out/prof.json`, `XSH_NATIVE_PROFILE_HZ=100`) and GDB runs. Two workloads:
+the `sample-hybrid.sh` x86_64 runtime fixture (1,217 objects, full static link; 6,393,936 B
+output sha256 `e710c9c1…` in every run) and workload 1, the complete XSH runtime link (3,446
+objects, `~/fleet-link/w1/musl/argv-flat-resolved.txt` with `-o` redirected to the output dir;
+41,880,720 B sha256 `3818e016…` identical plain/profiled/GDB and equal to fleet-link's hybrid
+output). GDB sampling: `sample.py` on the same binary and argv (`SAMPLE_INTERVAL` 0.05 s fixture,
+0.12 s workload 1); stops before the evaluation worker `Thread 2` exists are image preparation
+(`FullVerifier`/`verify_schemes`, before `native_profile::begin`) and are excluded; a stop's
+function is the first `xsh_<index>_` compiled frame on that thread, and the profiler share is
+`stacks[].count` grouped by `leaf: "xsh:<index>"` through `functions[]`.
+
+**Profiler JSON sanity.** Fixture: 210 samples at 100 Hz (0 dropped), 232 allocation functions:
+9.28M events / 4,888,572,069 B (4.553 GiB) / 206.9 MB peak live; COW 15,019 events (5.05M
+items, 165.4 MB); 78 boundary sites / 12,555 calls (top inclusive: `select_with_roots` 387 ms,
+`merge` 278 ms, `relocate` 197 ms, `gc.collect` 93 ms, `load_all` 77 ms). Workload 1: 2,184
+samples (0 dropped), 61.5M allocation events / 18.47 GB / 896.8 MB peak; COW 123,190 events
+(117.0M items, 3.77 GB); 142 boundary sites / 754,303 calls (`gc.collect` 1.70 s inclusive,
+`image.relocate` 1.33 s, `scan_objects` 552 ms over 3,886 calls, interpreted `add_file` 491 ms
+over 3,448 calls). Allocation totals vary by <0.01% across runs; COW and boundary site/call
+counts are exact across runs. The earlier XSH report on a different fixture (`xld -r`, aarch64
+1,309 objects: 78 samples, 484 sites, 8.78M events / 4.55 GB / 214 MB peak, COW 13,313, +6.1%
+overhead) matches these magnitudes (4.553 GiB is their 4.55 GB; workloads and revisions differ).
+
+Caveats found in the JSON: on this static-PIE musl binary every `stacks[].frames` entry is
+`unknown:<pc>` (the profiler's load-bias lookup did not apply the PIE slide) and 92% of chains
+have depth 1 (no frame pointers in the verification profile); per-function `leaf` attribution is
+independent of frame symbolization. A 1,000 Hz run with ASLR disabled (`personality`) and raw PCs
+symbolized with `nm -S` gave 1,776 samples, 0 dropped, identical output, and 1,208 compiled-leaf
+samples: 1,010 PCs in runtime helpers called from the leaf, 182 in the leaf function itself, 16
+(1.3%) in a callee prologue before its `profile_frame` (leaf = caller). `leaf=None` is the
+interpreted top-level entry (`main`, compiled=false) and its driver helpers: fixture 32.6% of
+samples vs 34.9% of gdb stops with no compiled frame; workload 1 44.0% vs 47.3%.
+
+**Oracle shares (ratio = profiler/gdb).** Fixture: 64 gdb runs, 2,580 run stops (292 preparation
+stops excluded; ~40 stops/run) against 3,075 samples from 15 clean profiler runs (stalled runs
+with dropped samples excluded). Workload 1: 5 gdb runs, 924 run stops against 8,716 samples from
+4 runs. Full table with every >=5-stop function in
+`evaluation/native/hybrid-profile-cfa5479.txt`.
+
+| function | fixture gdb % | profiler % | ratio | workload 1 gdb % | profiler % | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `layout/merge.xsh.collect` | 5.50% | 5.69% | 1.03 | — | — | — |
+| `reloc/apply.xsh.relocated` | 5.16% | 5.17% | 1.00 | 0.76% | 1.15% | 1.51 |
+| `codec/inflate.xsh.decode` | 3.95% | 4.26% | 1.08 | — | — | — |
+| `resolve/symbols.xsh.resolve` | 3.64% | 3.90% | 1.07 | 4.98% | 5.27% | 1.06 |
+| `layout/merge.xsh.rewrite` | 3.53% | 3.71% | 1.05 | 0.97% | 1.15% | 1.18 |
+| `codec/inflate.xsh.zlib` | 3.10% | 3.35% | 1.08 | — | — | — |
+| `elf/object.xsh.parse` | 2.64% | 2.99% | 1.14 | 0.97% | 0.98% | 1.00 |
+| `resolve/gc.xsh.collect` | 2.25% | 2.37% | 1.06 | 4.55% | 4.69% | 1.03 |
+| `resolve/symbols.xsh.merge_visibility` | 2.05% | 2.05% | 1.00 | 2.38% | 1.92% | 0.80 |
+| `linker/got.xsh.collect` | 0.81% | 0.78% | 0.96 | 4.87% | 4.59% | 0.94 |
+| `elf/object.xsh.read_relocation_columns` | 2.09% | 1.85% | 0.89 | — | — | — |
+| `resolve/symbols.xsh.duplicates` | 1.71% | 1.33% | 0.78 | 1.08% | 1.27% | 1.18 |
+| `codec/inflate.xsh.build` | 1.51% | 1.46% | 0.97 | — | — | — |
+| `resolve/symbols.xsh.definition` | 1.09% | 1.20% | 1.11 | — | — | — |
+| `linker/versioning.xsh.plain_exports` | — | — | — | 2.49% | 2.60% | 1.05 |
+| `version/names.xsh.symbol_key_at` | — | — | — | 1.73% | 1.38% | 0.80 |
+| `linker/dynamicout.xsh.scan_objects` | — | — | — | 1.41% | 2.01% | 1.43 |
+| `io/inputs.xsh.load_all` | 2.09% | 0.03% | 0.02 | 1.08% | 0.03% | 0.03 |
+| `io/inputs.xsh.add_file` (interpreted) | — | 3.25% | — | — | 1.80% | — |
+
+`—` = fewer than 5 gdb stops. **Verdict vs ±20%:** top functions agree. Fixture: every function
+with >=28 stops is within ±20% except `io/inputs.xsh.load_all` — which is the interpreted-callee
+attribution difference below — and `resolve/symbols.xsh.duplicates` at 0.78 (44 gdb vs 41
+profiler stops, z=1.6, sampling noise). Workload 1: all five functions with >=22 stops are within
+±20% (`merge_visibility` 0.80 at 22 stops, z=1.0). Mismatches beyond ±20% among the >=5-stop
+tables: fixture 32 of 61 functions, 22 with |z|<2; workload 1 9 of 27, 6 with |z|<2. At 5-15
+stops the ±20% band is 1-3 stops, smaller than binomial noise (relative SE 1/sqrt(n) = 45% at
+5, 26% at 15). Workload 1 functions beyond ±20% in the table above: `symbol_key_at` 0.80
+(16 stops, z=0.9), `scan_objects` 1.43 (13, z=-1.3), `relocated` 1.51 (7, z=-1.1), `load_all`
+(above); the remaining five are 7-5 stop functions (`apply.operand` 1.36/7, `amd64.signed`
+0.39/7 z=2.6, `got.address_of` 0.49/5, `got.key` 0.38/5 z=2.2, `type_mismatches` 0.61/5). Fixture
+functions with >=10 stops beyond ±20%: `duplicates` 0.78/44, `admitted` 0.69/23 (z=1.8),
+`ehframe.scan` 1.40/15 (z=-1.3), `add_input` 1.29/15, `tlscheck.validate` 0.36/14 (z=4.0, the one
+unexplained small-count outlier: 14 gdb stops vs 6 profiler samples here, 0 vs 14 on workload 1),
+`unresolved_weak` 0.72/14, `output_name` 0.71/13,
+`names.decode` 0.71/13, `read_symbol_columns` 0.53/11 (z=2.1), `place_indices` 0.42/10 (z=2.8),
+`address_of` 2.10/10 (z=-2.4) — small-count scatter except `tlscheck.validate`; see the evidence
+file for all 61 and 27 rows.
+
+**Systematic differences.** (1) Interpreted callees: `Runtime::call_interpreted` calls
+`enter_function(boundary.target)`, so time in interpreted `io/inputs.xsh.add_file`
+(compiled=false) is leaf=`add_file` (fixture 3.25%, workload 1 1.80%), while GDB's first compiled
+frame on those stacks is caller `io/inputs.xsh.load_all` (gdb 2.09% / 1.08%; profiler load_all
+0.03%). (2) `leaf=None` is the interpreted `main` driver (agreement above). (3) Prologue lag (1.3%
+of compiled-leaf samples in the 1,000 Hz check). (4) Call-site inlining / code layout differs per
+workload (e.g. `symbols.definition` prof 1.01% vs gdb 0.32% on workload 1, whereas fixture gdb
+1.09% vs prof 1.20%); GDB only sees non-inlined frames, the profiler counts the guard inside an
+inlined body.
+
+**Overhead (plain vs profiled, same binary, alternating 100 Hz pairs).** Fixture 8 pairs
+(load 12-26): wall median 2.28 s plain vs 2.44 s profiled (+7.0%; paired wall deltas median
++6.0%, user deltas median +1.9%), user median 2.165 s vs 2.145 s (-0.9%), max RSS 282.9 vs
+285.3 MB (+0.8%); excluding two host-stalled profiled runs (dropped 3 and 2, wall 4.90/2.93 s,
+2.6/0.6 s stalls) the six quiet pairs are 2.265 vs 2.285 s wall (+0.9%) and 2.140 vs 2.145 s
+user (+0.2%). Workload 1 4 pairs: wall median 21.51 s plain vs 23.39 s profiled (+8.7%), user
+20.69 vs 22.72 s (+9.8%), max RSS 1,024 vs 1,023 MB (-0.1%); paired user deltas +6.7%, +9.1%,
++13.5%, +24.0% (median +11.3%; pair 4 ran under load 35-69), wall deltas +4.1%, +8.6%, +14.0%,
++14.3%. All runs produced identical output hashes. 100 Hz profiling therefore costs ~1-7% wall on
+the 2 s fixture (within noise on quiet pairs) and ~+9-10% wall/user on the 20 s workload-1 link;
+consistent with XSH's +6.1% on their fixture.
 
 ### Hybrid-execution conformance qualification
 
