@@ -179,11 +179,21 @@ The shell `exec`s the linker, so its CPU stays in the process: `/usr/bin/time`'s
 and `XLD_TIMING`'s `enter` line (`/proc/self/stat` utime+stime persist across execve) both
 include it. The "pre-link preparation" shown in the phase tables is that loop, not XSH;
 mold's figures are that loop plus a sub-second link. Direct exec of the same argv
-(`os.execv` over the line list) gives: mold 0.19/0.33 s wall (7,652/7,876 KB RSS), xld
-hybrid main `aa722c9`+`10ad892` 13.22/14.49 s wall, 12.88/14.16 s user, 0.28/0.34 s
-pre-`enter` CPU, 1,210,396/1,177,664 KB RSS; outputs identical (`73150854…`, `3818e016…`).
-Corrected hybrid/mold ratio: ~50x wall, ~150x RSS. The xgit result above already measured
-mold directly at 0.43 s.
+(`os.execv` over the line list) gives: xld hybrid main `aa722c9`+`10ad892` 13.22/14.49 s
+wall, 12.88/14.16 s user, 0.28/0.34 s pre-`enter` CPU, 1,210,396/1,177,664 KB RSS; outputs
+identical (`73150854…`, `3818e016…`).
+
+**Mold fork-mode correction (2026-12-29 22:5x).** mold 3.1.0 forks a worker by default
+(`--fork`, `mold --help`) and `wait4`/`/usr/bin/time -v` then report only the ~6–10 MB
+parent (0.00 s user): every mold RSS/CPU figure in the workload-1 text above (7,652/7,876 KB,
+0.19/0.33 s wall with 0.00 s user, 1.06–1.89 s on aarch64) is the fork *parent*, not the link.
+With `--no-fork` (one process; byte-identical output) on the same direct-exec argv, x86_64:
+musl 1.38/0.61 s wall, 0.68/0.60 s user, 2.42/1.22 s sys (mold is multi-threaded), 219,840/
+219,652 KB RSS, `73150854…`; crabc 0.68/0.83 s wall, 0.81/0.62 s user, 2.32/1.66 s sys,
+225,592/222,904 KB RSS, `5d60fa2d…`. So the complete workload-1 link is **~10–20x wall and
+~4.7x RSS** for xld hybrid vs mold (13.2–14.5 s vs 0.6–1.4 s; 1.02 GB vs 0.22 GB), not ~50x /
+~150x. The mold rows of workload 2/3 and the xgit receipt below use `--no-fork` where noted;
+the aarch64 `--no-fork` numbers are pending the sentry quiet window.
 
 All rounds exit 0, outputs identical per linker. **ICF was 86-89% of xld's CPU** (156.0 s
 of 176.2 s in round 1; interpreted ICF 392.4 s of 505.1 s = 77.7%); every other phase was
@@ -274,8 +284,10 @@ detail: `.work/tmp/fleet-link/w1-aarch64/summary.md` (scratch `$W`).
 xld outputs are smaller (musl -534,008 B = -1.44%; crabc -461,168 B = -1.215%). Every
 number in the table above was measured through `run_argv.sh` and includes its argv loop
 (~9.6 s for 3,471 args; see the harness note in the x86_64 section). Direct exec (python
-`os.execv`, `--cpus 1`, load1 ~10): mold 1.06/1.89 s wall musl (10,840/10,836 KB RSS,
-`1a38089c…`), 1.29/1.27 s crabc (11,004/10,812 KB, `6e94d1cd…`); xld hybrid at main
+`os.execv`, `--cpus 1`, load1 ~10): mold 1.06/1.89 s wall musl (`1a38089c…`), 1.29/1.27 s
+crabc (`6e94d1cd…`) — these mold rows and the 10.8 MB RSS in the table are the fork parent
+(see the mold fork-mode correction in the x86_64 section); `--no-fork` aarch64 numbers are
+pending; xld hybrid at main
 `aa722c9`+`10ad892` (binary 105,140,704 B, 1,352 of 1,460 functions) musl 15.29/11.33 s
 wall, 12.25/10.34 s user, 0.68/0.24 s sys, 1,127,460/1,107,048 KB RSS, pre-`enter`
 0.33/0.25 s, ICF 2.48/2.27 s of 12.90/10.56 s phase total (`1c71cd28…` identical); crabc

@@ -186,7 +186,9 @@ found (`5cbb7b9` non-ALLOC OS-specific section admission, `1b8699b` RELRO closed
 offset like the donor, `44168a9` relaxed TLS sequence call reported before the undefined
 check). The complete XSH product now links with xld: 41,880,720 B vs mold 42,919,864 B
 (musl) and 42,411,624 B vs 43,468,792 B (Crabc), verify/smoke equal; xld hybrid 177 s /
-173 s against mold 11.0 s / 9.6 s, ICF 86-89% of CPU, RSS 1.16 GiB vs 7-10 MiB.
+173 s against mold 11.0 s / 9.6 s (through the argv-loop harness; direct exec and mold
+`--no-fork` below), ICF 86-89% of CPU, RSS 1.16 GiB vs mold's 0.22 GB `--no-fork` (7-10 MiB
+was the fork parent; corrected in 2026-12-29 evening).
 The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
 is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
 in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
@@ -300,9 +302,12 @@ the addend offset like the donor; `44168a9` relaxed TLS sequence call reported b
 undefined check). Timing as measured through the lane's `run_argv.sh` argv loop (which adds
 ~8.2 s on x86_64 and ~9.6 s on aarch64 — see the harness correction in the ICF section
 below): mold 10.96 s / 9.62 s wall, xld hybrid 176.98 s / 173.13 s, interpreted 511.4 s;
-RSS 1.16 GiB vs 7–10 MiB. Direct exec (no argv loop): mold 0.19–0.49 s x86_64 and 1.06–1.89 s
-aarch64; xld hybrid at main `10ad892` 13.2–14.5 s musl / 14.1–15.1 s crabc x86_64 and
-11.3–15.3 s / 11.3–11.6 s aarch64, with only 0.21–0.36 s of pre-`enter` CPU. **ICF was
+RSS 1.16 GiB vs 7–10 MiB (the mold default fork parent; `--no-fork` is 219–226 MB x86_64 and
+the aarch64 `--no-fork` pending). Direct exec (no argv loop): mold `--no-fork` x86_64
+0.61–1.38 s musl / 0.68–0.83 s crabc (0.68–0.81 s user, 1.2–2.4 s sys, 220–226 MB RSS), aarch64
+1.06–1.89 s musl / 1.27–1.29 s crabc (fork-parent CPU); xld hybrid at main `10ad892` 13.2–14.5 s
+musl / 14.1–15.1 s crabc x86_64 and 11.3–15.3 s / 11.3–11.6 s aarch64, with only 0.21–0.36 s of
+pre-`enter` CPU. **ICF was
 86–89 % of xld's pre-fix hybrid CPU** (147–156 s of 165–176 s; interpreted 392 s of 505 s)
 and every other timed phase was under 4 s. aarch64 (native arm64 containers on sentry):
 mold matches the oracle (37,065,192 B musl, 37,973,088 B Crabc); xld links both (36,531,184 B
@@ -349,14 +354,16 @@ musl **13.22 / 14.49 s wall, 12.88 / 14.16 s user, 0.28 / 0.34 s pre-`enter`, IC
 aarch64 musl **15.29 / 11.33 s wall, 12.25 / 10.34 s user, pre-`enter` 0.33 / 0.25 s, ICF
 2.48 / 2.27 s of 12.90 / 10.56 s phase total** (was ICF 52.06 s at `c29a4b6`); crabc
 **11.57 / 11.34 s wall, 10.14 / 10.39 s user, ICF 2.21 / 2.27 s of 10.48 / 10.65 s** (was
-54.75 s). Direct mold: 0.19–0.33 s x86_64 musl, 0.23–0.49 s crabc, 1.06–1.89 s aarch64
-musl, 1.27–1.29 s crabc (7.7–11 MB RSS), outputs matching the oracles. All outputs
-byte-identical to the earlier runs (`3818e016…`, `790dcb81…`, `1c71cd28…`, `403acc81…`).
-Corrected effect of the ICF work: x86_64 musl ICF 159.3 s (attributed) -> 3.3–3.6 s (~45x)
-and xld total ~169 s -> 13.2–14.5 s (~12x); crabc ~173 s -> 14.1–15.1 s; aarch64 musl ICF
-52.06 s -> 2.27–2.48 s (~22x) and hybrid xld work ~62 s -> 10.6–12.9 s; crabc ICF 54.75 s ->
-2.21–2.27 s and hybrid ~63 s -> 10.5–10.7 s. vs mold the complete link is now ~50x wall
-(x86_64 musl) and ~8–11x aarch64.
+54.75 s). Direct mold x86_64 (with `--no-fork`; the default mode forks a worker and hides
+its CPU/RSS): musl 1.38/0.61 s wall, 0.68/0.60 s user, 2.42/1.22 s sys, 219,840/219,652 KB
+RSS; crabc 0.68/0.83 s wall, 0.81/0.62 s user, 225,592/222,904 KB; aarch64 (fork-parent
+numbers, `--no-fork` pending): 1.06–1.89 s musl, 1.27–1.29 s crabc. Outputs match the
+oracles. All outputs byte-identical to the earlier runs (`3818e016…`, `790dcb81…`,
+`1c71cd28…`, `403acc81…`). Corrected effect of the ICF work: x86_64 musl ICF 159.3 s
+(attributed) -> 3.3–3.6 s (~45x) and xld total ~169 s -> 13.2–14.5 s (~12x); crabc ~173 s ->
+14.1–15.1 s; aarch64 musl ICF 52.06 s -> 2.27–2.48 s (~22x) and hybrid xld work ~62 s ->
+10.6–12.9 s; crabc ICF 54.75 s -> 2.21–2.27 s and hybrid ~63 s -> 10.5–10.7 s. vs mold the
+complete x86_64 musl link is now ~10–20x wall (0.6–1.4 s) and ~4.7x RSS (0.22 vs 1.02 GB).
 
 Current profile (direct exec, main `10ad892`): x86_64 musl timed phases — ICF 3.27–3.58 s,
 `dynamic` 2.97–3.25, `gc` 1.56–1.80, `relocate` 1.31–1.36, `resolve` 1.21–1.33, `select` ~0.6,
@@ -391,8 +398,9 @@ Original plan:
 
 ### Memory efficiency lane (landed at `394cd78`; owner steering 2026-12-29 evening)
 
-Owner steering: the ~1.2 GB RSS of the complete XSH link (vs mold 7–11 MB) is the priority
-before linker parallelism; rank allocations by function, inspect scaling, fix top retention
+Owner steering: the ~1.2 GB RSS of the complete XSH link (then thought to be vs mold's
+7–11 MB — that was mold's fork parent; mold `--no-fork` is ~220 MB, still ~4.7x smaller than
+xld) is the priority before linker parallelism; rank allocations by function, inspect scaling, fix top retention
 sites generically.
 
 **Result:** baseline VmRSS by phase at `895fadb` (x86_64 musl, direct exec): enter 74 MB,
