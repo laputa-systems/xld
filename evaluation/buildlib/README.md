@@ -29,6 +29,14 @@ Recorded per workload:
 - scaling where the workload admits it: object-count growth and the linker's worker budget,
   plus the synthetic large-archive and high-relocation sweeps.
 
+Argv delivery: the target gets the argv as a list by direct exec, never through a shell
+`while read; do set -- "$@" "$line"; done` loop — that loop is quadratic in argc (8.2 s on
+x86_64, 9.6 s on aarch64 for ~3,500 arguments) and, because the shell `exec`s the linker,
+its CPU remains in the process: `/usr/bin/time` user time and `XLD_TIMING`'s `enter` ticks
+(from `/proc/self/stat`, persisted across `execve`) both include it. A single list exec (for
+example `python3 -c 'import os,sys; os.execv(sys.argv[1], [sys.argv[1]]+open(sys.argv[2]).read().splitlines())' BINARY ARGVFILE`)
+adds no measurable cost; pre-`enter` CPU of the xld hybrid is 0.2-0.36 s.
+
 ## Workloads
 
 Order follows the roadmap: (1) complete XSH runtime link, (2) Crabc-linked static PIE
@@ -152,8 +160,8 @@ sections 36 → 35 (no `.relro_padding`), `.symtab` 1,437,216 B / 59,884 → 1,2
 53,994 entries, `.strtab` 8.32 → 7.40 MB; merged tables differ in size (`.rodata.cst16`
 +14,832, `.rodata.cst32` +3,296, `.rodata.cst4` +584, `.rodata.cst8` +400, `.rodata.str1.1`
 +4,601, `.text` -192): the donor picks merged entries the same way, the difference is
-layout order/alignment of the merged tables. `compare.xsh` is ET_EXEC-only and does not
-judge static PIE (follow-up).
+layout order/alignment of the merged tables. (At the time of this run `compare.xsh` was
+ET_EXEC-only; `008a95a` later taught it static PIE — see the aarch64 section.)
 
 Timing (3 alternating rounds, threadripper, load1 6-45, through `run_argv.sh` — see the
 harness note below; the direct-exec numbers are the corrected comparison):
@@ -289,10 +297,12 @@ architectures: aarch64 musl ICF 52.06 s -> 2.27-2.48 s and whole hybrid phase to
 
 Compatibility: `verify.xsh` exit 0 on mold's and xld's outputs for both variants; smoke
 identical on all four checks (`xsh --version` → `xsh 0.0.1 (7b8199fdc…)`, `xshi` echo ok,
-`print (1 + 2)` → 3, `xsh --no-config` refused exit 2 the same way). `compare.xsh` is
-ET_EXEC-only: for musl (ET_EXEC) it exits 1 with only the expected deltas (xld's static Exec
-has no PT_GNU_RELRO and no `.relro_padding`; segment signatures otherwise equal), and it
-rejects the static-PIE crabc outputs on both sides before comparing. readelf deltas
+`print (1 + 2)` → 3, `xsh --no-config` refused exit 2 the same way). With `008a95a`
+`compare.xsh` accepts static PIE and compares both kinds: musl (ET_EXEC) exits 1 with only
+the expected deltas (xld's static Exec has no PT_GNU_RELRO and no `.relro_padding`; segment
+signatures otherwise equal); crabc (static PIE) now compares and exits 1 with only xld's
+omitted empty tables (`.hash`, `.gnu.hash`, `.dynsym`, `.dynstr`) and `.relro_padding`.
+readelf deltas
 (mold → xld): musl entry `0x3ec810` → `0x3edf60`, program headers 10 → 8 (4 → 3 PT_LOAD),
 sections 30 → 28 (no `.got.plt`, `.relro_padding`), `.symtab` 125,330 → 124,497 entries,
 `.strtab` 7.88 → 7.36 MB, TLS identical, no readelf warnings; crabc entry `0x27f928` →
