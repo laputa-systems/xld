@@ -144,7 +144,13 @@ six-kernel Rust-parity quality ratchet (`conformance/quality.tsv`, `make quality
 baseline at XSH `ed6672896` and reports `native_vs_baseline` per kernel; the owner steering of
 2026-12-28 (generic native-to-interpreted calls for unsupported callees, with `apply.relocated`
 and its transitive demangler dependency as the motivating workload; code-quality emphasis) is
-recorded below. The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
+recorded below. The pin `release-93c3c8301` (#1792 codegen lane, docs) followed at `4dd4baa`
+(locks `57840c3`, image `xld-lab:6c7a4a6bddd3b2da`): both native matrices clean, perf
+re-recorded on both architectures (aarch64 wall 15.51 s / 1,525 ticks, x86_64 36.73 s / 3,790
+ticks at host load 9-12 and 5-6 — wall/ticks within host-state noise of the previous pin's
+rows, allocations and output identical; `performance.md`), translator 1,220 of 1,459 functions
+(83.00% weighted); the quality baseline is re-recorded at this pin with the codegen lane. The
+conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
 is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
 in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
 compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh

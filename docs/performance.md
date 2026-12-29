@@ -801,6 +801,50 @@ with a 15-minute average of 11 gave 40.4 s / 3,769 ticks; the re-run at load 3-6
 1.3 s, dynamic 0.7 s, total 33.6 s; mold 235 ms). Both re-runs also ratcheted clean against the
 previous baseline before being recorded.
 
+## Pin `release-93c3c8301` (#1792 codegen lane)
+
+`4dd4baa` pinned `release-93c3c8301446b4137618ece5aa8d296d49145a2a` (18 assets; Test and Lint
+green): #1792, the first codegen-quality lane (inline hot typed-op runtime helpers — R/V
+accessors, checked arithmetic, word ops, poll chain, enter/leave_call, dense-list `len`/`at`;
+checkpoint/fault spans built only on failure; lazily borrowed while-loop call span; inline
+fixed-width `bytes.read_le`/`be`), plus docs/TODO/CI commits (#1784, #1786, #1787). xsh/xsht
+sha256: aarch64-apple-darwin `9961e76f…`/`45647864…`, aarch64-linux-musl
+`3a500537…`/`b6eb108a…`, x86_64-linux-musl `20d03004…`/`9cecbc1d…`. `57840c3` refroze the lab
+locks for image `xld-lab:6c7a4a6bddd3b2da`: x86_64 from a full lab rebuild on threadripper; the
+arm64 image assembled from the previous lab image plus the release's verified aarch64-linux
+binaries (permissions and entrypoint restored as before); `/opt/xsh` digests match `tools.toml`
+and `dev/lab/tools.sh check` passes.
+
+Matrices at the pin are clean on both architectures: x86_64 dynamic 433/433, ladder 36/36
+native and 36/36 emulated, static 54/54, no recorded pass lost; aarch64 dynamic 395/395,
+ladder 36/36 and 36/36 emulated, static 46/46, no recorded pass lost. The translator at this
+pin compiles 1,220 of 1,459 functions (83.00% profile-weighted; the codegen lane changes
+generated code quality, not coverage — the six-kernel ratchet and slopes in
+`evaluation/native/quality/README.md` record search 102->65 ms, merge 78->59 ms at the ratchet
+counts and 1.80x-2.72x at larger counts).
+
+Runtime-only deltas against the previous pin `release-ed6672896` (main `98f34d0` rows):
+
+| pin `93c3c8301` vs `ed6672896` | aarch64 (host load 5-6; a second run at 3.6-6 gave 16.5 s) | x86_64 (load 9-12) |
+| --- | --- | --- |
+| wall | 15,507 ms (was 15,108, +2.6%) | 36,727 ms (was 36,614, +0.3%) |
+| user + system | 15,400 ms (was 15,000, +2.7%) | 36,569 ms (was 36,470, +0.3%) |
+| phase CPU ticks | 1,525 (was 1,436, +6.2%) | 3,790 (was 3,341, +13.4%) |
+| execution allocation bytes | 7,604,416,086 (was 7,604,173,686, +0.003%) | 7,196,365,964 (was 7,196,326,931, +0.0005%) |
+| allocation count | 35,370,855 (was 35,360,755, +0.029%) | 33,963,775 (was 33,962,150, +0.005%) |
+| execution peak | 251,037,982 B | 226,638,422 B |
+| max RSS | 425.8 MB (was 426.4 MB) | 426.0 MB (was 424.3 MB) |
+| output SHA-256 | `f6adabb3…` unchanged | `e710c9c1…` unchanged |
+
+The wall and CPU-tick rows are higher than the previous pin's record, uniformly across phases
+(select +2-6%, merge +5-8%, relocate +7-10%, emit +10-14%) and not in one phase: three aarch64
+runs at host load ~10-13, 5-6 and 3.6-6 gave 18.5 s / 1,591, 15.5 s / 1,525 and 16.5 s / 1,540
+ticks, so that band is host clock/state noise rather than a code change (the only interpreter
+side edits in #1792 are inline hints in `src/runtime/eval.rs`, `process.rs` and `source.rs`);
+the deterministic rows (allocations, peak, output identity) are unchanged and both runs
+ratcheted clean against the previous baseline. The previous `ed6672896` rows were recorded at
+host load ~5, so read wall/ticks at this pin as +-5-10% context only.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
