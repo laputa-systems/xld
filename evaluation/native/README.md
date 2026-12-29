@@ -813,6 +813,17 @@ The remaining generic items are the flat 3-6-stop spread above: `drop_glue`/`Low
 (list/record value cloning in `merge.collect`/`rewrite`), `lowered_value_fits` shape checks,
 `madvise` allocator page populate, `memcmp`, `verify_schemes` during interpreted calls.
 
+**Sampler provenance (owner direction, 2026-12-29):** runtime profiling is XSH's to own:
+`xsht profile` (XSH-738) will cover interpreted, native and hybrid execution with a unified
+report (per-function CPU time and call stacks, allocation volume and peak live memory,
+collection clone/COW events, native/interpreter boundary costs, XSH source attribution), with
+low-level collection in the XSH runtime and aggregation in XSH. Until it lands, the GDB/Python
+stop-sampler here (`evaluation/native/sample-hybrid.sh`, `sample.py`; phases and boundary
+counters come from `evaluation/native/profile-hybrid.sh`) is the independent validation oracle;
+when `xsht profile` is available, `profile-hybrid.sh` switches to it and the profile
+attribution is re-taken. GDB and perf stay independent validation oracles only, not required
+for routine hillclimbs.
+
 ### Hybrid-execution conformance qualification
 
 The 2026-12-29 owner steering asks for full interpreter-versus-hybrid conformance qualification on

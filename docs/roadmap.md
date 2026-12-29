@@ -233,6 +233,42 @@ to **native-execution-led optimization**:
 Status and receipts: `evaluation/native/README.md` (profile, qualification) and
 `evaluation/native/quality/README.md` (ratchet/slopes); pin state in `tools.toml`.
 
+### Buildlib integration experiment (non-production; owner steering 2026-12-29)
+
+The 2026-12-29 owner review accepted the native-execution results and directed the next
+frontier beyond the runtime fixture toward **real fleet link workloads**: a non-production
+Buildlib integration experiment linking real products with xld as the candidate and mold
+3.1.0 as the production linker and comparison oracle. Production substitution stays gated:
+xld is an explicit per-task linker on a disposable clone (compiler-driver adapter, no global
+symlink), never a default, and mold/lld rescue stays explicit and recorded.
+
+Workloads, in order:
+
+1. **Complete XSH runtime link** — the XSH runtime link set as the dist link line defines it
+   (native-static-libs/rlib archives and flags, with Crabc's sealed static product and the
+   stock-musl fallback), linked from ordinary ELF relocatable objects (the `dist` fat-LTO
+   bitcode is not admitted), then run and smoke-tested against the mold-linked product.
+2. **Crabc-linked binaries** — static PIE products against the pinned Crabc static libc
+   (`rcrt1.o`, `crti.o`, `libc.a`, `libcrabc-builtins.a`, unwind, `crtn.o`) on x86_64 and
+   aarch64, compared with the mold-built product.
+3. **Representative fleet binaries** — real fleet Rust binaries that normally go through a
+   compiler driver: xgit (first), xsht, stuff.
+
+Per workload both linkers get identical inputs and argv: mold builds the oracle product (in
+production the default), and xld builds the candidate through an admitted-argument driver
+adapter that refuses unknown arguments. Measured: link wall/user/system time and peak RSS;
+input size (objects, bytes, sections, symbols, relocations); scaling across object count and
+the linker's worker budget where the workload admits it, plus the synthetic large-archive and
+high-relocation sweeps; compatibility diffs: output bytes and SHA-256, `compare.xsh` ELF
+semantic comparison, refused argv and diagnostics, and runtime behavior (the binary's smoke
+invocation or test slice, outputs compared). The fixture ratchet in `conformance/perf.tsv`
+stays the gated regression signal; these receipts live in `evaluation/buildlib/README.md` and
+are not gates.
+
+Pin state: XSH pin `release-7455894643`; the hybrid conformance board was qualified at
+`351069fe4` (the intervening commits add `#1804`/`#1805` runtime operations and docs only, no
+translator or codegen change), so it is not re-run at the pin for this experiment.
+
 ### Known gaps to carry into later units
 
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
@@ -243,4 +279,4 @@ Status and receipts: `evaluation/native/README.md` (profile, qualification) and
 ### For the owner
 
 - Decided: `--repro`, `--chroot`, `--gdb-index` and `--icf` are in scope. They are ordinary linking features that need no other program. `-run` is out of scope: it starts another program with the linker substituted, which the agent contract forbids. xld refuses it by name, and `conformance/cases.tsv` excludes its four donor cases with that reason. Before that decision the static totals were 50 and 58.
-- crabc artifacts, `buildlib`, the canary, self-hosting, Mach-O and graduation stay blocked.
+- crabc artifacts, the canary, self-hosting, Mach-O, production substitution and graduation stay blocked; the non-production Buildlib integration experiment above (complete XSH runtime, Crabc-linked binaries, representative fleet binaries, mold as oracle) is authorized.
