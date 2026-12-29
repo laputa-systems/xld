@@ -502,7 +502,11 @@ ratchet and slopes at `evaluation/native/quality/README.md`; the whole-linker fi
 dominated by the interpreted `apply.relocated` path and by host load; at `e1017cb0f`, #1793/#1794/
 #1795 with the default translation unchanged: 1,220 functions, load 13.7-17.1: interpreter
 38.9/38.0 s vs native 9.05/8.63 s, boundary 0.90-0.92 s for 1,168,901 calls with
-`interpreted_calls=0`; at `dab860e79`, #1796 translator leaves on the default translation:
+`interpreted_calls=0`; at `743a1b8c5`, #1797 runtime-only (idle reclamation, bound signal
+tests) on the default translation: 1,270 functions (same set as `dab860e79`), load 30-39:
+interpreter 65.0/49.8 s wall (63.8/49.3 s user) vs native 18.6/16.5 s wall (15.4/16.0 s
+user), RSS 450/419 -> 288-298 MB, byte-identical output, boundary 888,615 crossings totaling
+5.36 / 5.23 s; at `dab860e79`, #1796 translator leaves on the default translation:
 **1,270 of 1,459 functions (87.04%), profile-weighted 86.07%** (41.65 s of 48.39 s, +3.07 pp),
 load 51-66 on a busy threadripper: interpreter 63.6/71.0 s wall (56.0/57.6 s user) vs native
 26.3/21.4 s wall (17.0/16.8 s user), RSS 448 -> 287-292 MB, byte-identical output, boundary
