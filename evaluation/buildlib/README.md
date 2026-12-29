@@ -173,15 +173,52 @@ functions turn ICF into the dominant cost.
 
 #### x86_64 crabc — a fourth defect, fixed (`44168a9`)
 
-The Crabc variant first refused: `xld: error: undefined symbol: __tls_get_addr` (437
-references from `R_X86_64_TLSLD` + `R_X86_64_PLT32 __tls_get_addr` local-dynamic TLS
-sequences in the xsh runtime objects; the Crabc `libc.a` does not define `__tls_get_addr`,
-stock musl's does). The donor relaxes every TLSLD sequence in a static link and records no
-reference to its paired call; xld's undefined check ran before the relocation-time rewrite
-and reported the call. Fixed in `44168a9`: `tls.rewritten` (the existing rewrite predicate,
-lifted out of `apply.xsh`) is used by `unresolved.references` to skip the call absorbed by a
-rewritten general-dynamic or local-dynamic sequence (Amd64); a shared output still reports
-it. New test `a_relaxed_local_dynamic_sequence_does_not_report_its_tls_get_addr_call`.
+Inputs: 3,388 objects, 105,846,176 B (Crabc closure built with `--cfg=rustix_use_libc`, no
+`link-self-contained`); provider `crabc-libs.tar` (`rcrt1.o`, `crti.o`, `crtn.o`, `libc.a`,
+`libcrabc-builtins.a`, `libcrabc-unwind.a`, `manifest.json`); argv 3,417 lines.
+
+The exact argv first refused (`4f9759c`):
+
+```
+xld: error: undefined symbol: __tls_get_addr
+>>> referenced by xsh.d362cfb9c2138deb-cgu.03
+>>>               obj00101_xsh-76a573fa3e4d8f8c.xsh.d362cfb9c2138deb-cgu.03.rcgu.o:(_RNvNtNtCsi9cySG3w4CR_3xsh7runtime4eval18append_shared_list)
+... >>> referenced 434 more times
+```
+
+437 references, all `R_X86_64_TLSLD` + `R_X86_64_PLT32 __tls_get_addr` local-dynamic TLS
+sequences (e.g. `SHARED_LIST_FACTS` in `xsh::runtime::eval`); Crabc's `libc.a` does not define
+`__tls_get_addr` (stock musl's does). The donor relaxes every TLSLD sequence in a static link
+and skips its paired call in the undefined scan before reporting; xld's undefined check ran
+before the relocation-time rewrite and reported the call. Fixed in `44168a9`: the rewrite
+predicate is exported as `tls.rewritten` and `unresolved.references` skips the call absorbed
+by a rewritten general-dynamic or local-dynamic sequence (Amd64); a shared output still
+reports it. New test `a_relaxed_local_dynamic_sequence_does_not_report_its_tls_get_addr_call`;
+`make check` 958 passed.
+
+With the fix the exact argv succeeds: **exit 0, 42,411,624 B, SHA
+`790dcb814661bfad…f151c6e`** (the same bytes the earlier `--warn-unresolved-symbols`
+diagnostic run produced, so only the undefined check had blocked it). Oracle mold 3.1.0:
+43,468,792 B `5d60fa2d…` (= `oracle.txt`); xld is 1,057,168 B smaller (-2.43%). `verify.xsh`
+exit 0 on both; smoke identical (`xsh 0.0.1 (7b8199fdc…)`, `xshi` echo ok / `print (1 + 2)`
+→ 3, `xsh --no-config` refused the same way). Structural deltas vs mold: 10 vs 11 program
+headers (3 vs 4 PT_LOAD), 33 vs 39 sections — xld omits the empty `.dynsym`, `.dynstr`,
+`.hash`, `.gnu.hash`, `.got.plt` and the donor's `.relro_padding`; xld's `.dynamic` `sh_link`
+is 0 (readelf warns `Link field (0) should index a string section`; harmless to the loader —
+follow-up for static-PIE structural parity); `.symtab` 54,778 vs 60,924 entries; `.strtab`
+7.46 vs 8.40 MB.
+
+Timing (2 alternating rounds, load1 7.4-12.7):
+
+| linker | wall s | user s | system s | max RSS KB |
+|---|---|---|---|---|
+| mold 3.1.0 | 8.59 / 10.64 (median 9.62) | 7.65 / 8.09 | 0.34 / 0.41 | 10,240 / 5,944 |
+| xld hybrid (`44168a9`) | 165.76 / 180.49 (median 173.13) | 163.95 / 164.52 | 0.80 / 1.07 | 1,120,380 / 1,118,832 |
+
+Hybrid vs mold: 18.0x wall, 20.9x user CPU, ~139x max RSS; outputs identical every round.
+ICF is 89.5% / 88.3% of the hybrid CPU (147.4 s / 146.1 s of 164.7 / 165.5 s; the 8.5-9.5 s
+pre-link preparation is the rest); output of the fixed binary is the same on every run.
+(No interpreted round for crabc: each round would be ~8-9 min.)
 
 #### Old snapshot context
 

@@ -180,9 +180,14 @@ x86_64 perf 32.57 s / 3,129 ticks at load 3-5 (allocations -0.36% bytes / -0.37%
 12 ms; not load-inflated), coverage header at `4f9759c`/`7b8199fdc`: 1,270 functions. The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
-four defects it found (`5cbb7b9` non-ALLOC OS-specific section admission, `1b8699b` RELRO
-closed at `.tbss`, `d3f76b0` segment memory-size check, `4f9759c` merged-section entry picked
-by the addend offset like the donor). The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
+complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they
+found (`5cbb7b9` non-ALLOC OS-specific section admission, `1b8699b` RELRO closed at `.tbss`,
+`d3f76b0` segment memory-size check, `4f9759c` merged-section entry picked by the addend
+offset like the donor, `44168a9` relaxed TLS sequence call reported before the undefined
+check). The complete XSH product now links with xld: 41,880,720 B vs mold 42,919,864 B
+(musl) and 42,411,624 B vs 43,468,792 B (Crabc), verify/smoke equal; xld hybrid 177 s /
+173 s against mold 11.0 s / 9.6 s, ICF 86-89% of CPU, RSS 1.16 GiB vs 7-10 MiB.
+The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
 is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
 in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
 compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh
