@@ -5,7 +5,6 @@
 ##! is discarded and its symbols move to the leader, which is the first in input order. FDEs of folded functions are
 ##! dropped from .eh_frame.
 
-use src.codec.xxh64
 use src.contracts.abi
 use src.contracts.failure
 use src.contracts.object
@@ -58,26 +57,12 @@ pure nothing_ref() -> Ref {
   Ref(object: -1, section: -1)
 }
 
-pure is_loaded(section: object.Section) -> Bool {
-  section.kind != abi.SHT_NULL and section.flags.word_and(abi.SHF_ALLOC) != 0
-}
-
 pure is_exec(section: object.Section) -> Bool {
   section.flags.word_and(abi.SHF_EXECINSTR) != 0
 }
 
 pure is_gcc_except_table(name: Str) -> Bool {
   name == GCC_EXCEPT_TABLE or name.starts_with(".gcc_except_table.")
-}
-
-pure is_eligible(unit: object.Object, index: Int) -> Bool {
-  let section = unit.sections[index]
-  if section.kind == abi.SHT_NULL or !is_loaded(section) or section.size == 0 { return false }
-  if section.kind == abi.SHT_NOBITS or section.name == EH_FRAME or boundaries.is_identifier(section.name) { return false }
-  if merge.is_mergeable(unit, index) { return false }
-  if is_exec(section) { return section.name != ".init" and section.name != ".fini" }
-  let readonly = section.flags.word_and(abi.SHF_WRITE) == 0
-  readonly or section.name.starts_with(".data.rel.ro") or is_gcc_except_table(section.name)
 }
 
 pure place_ref(object_index: Int, table: object.SymbolColumns, index: Int) -> Ref? {
@@ -167,23 +152,48 @@ pure target_of(objects: List[object.Object], resolution: plan.Resolution, visibl
   }
 }
 
-pure target_ref_of(objects: List[object.Object], resolution: plan.Resolution, object_index: Int, index: Int) -> Ref? {
+pure place_slot(objects: List[object.Object], offsets: List[Int], object_index: Int, table: object.SymbolColumns, index: Int) -> Int {
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION {
+    let section = table.sections[index]
+    if section >= 0 and section < objects[object_index].sections.len() { return offsets[object_index] + section }
+    return -1
+  }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[index]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[index] } else { -1 }
+    if owner >= 0 and owner < objects.len() and section >= 0 and section < objects[owner].sections.len() {
+      return offsets[owner] + section
+    }
+    return -1
+  }
+  -1
+}
+
+pure target_slot_of(objects: List[object.Object], resolution: plan.Resolution, offsets: List[Int], object_index: Int, index: Int) -> Int {
   let unit = objects[object_index]
   let table = unit.symbols
-  if index <= 0 or index >= object.symbol_count(table) { return null }
-  if index < unit.first_global { return place_ref(object_index, table, index) }
+  if index <= 0 or index >= object.symbol_count(table) { return -1 }
+  if index < unit.first_global { return place_slot(objects, offsets, object_index, table, index) }
   let name = symnames.symbol_key_at(table, index)
   match resolution.sites.get(name) {
-    Ok(site) => place_ref(site.object, objects[site.object].symbols, site.symbol)
-    Err(_) => null
+    Ok(site) => place_slot(objects, offsets, site.object, objects[site.object].symbols, site.symbol)
+    Err(_) => -1
   }
 }
 
-pure reference_of(objects: List[object.Object], target: Target, addend: Int, self_index: Int, index_of: Map[Int], uniques: List[Bool]) -> Reference {
+pure candidate_index(objects: List[object.Object], offsets: List[Int], candidate_of: List[Int], found: Ref) -> Int {
+  if found.object < 0 or found.object >= offsets.len() { return -1 }
+  if found.section < 0 or found.section >= objects[found.object].sections.len() { return -1 }
+  candidate_of[offsets[found.object] + found.section]
+}
+
+pure reference_of(objects: List[object.Object], target: Target, addend: Int, self_index: Int, offsets: List[Int], candidate_of: List[Int], uniques: List[Bool]) -> Reference {
   if let imported = target.imported {
     var edge = -1
     if let found = target.ref {
-      let candidate = index_of.get(ref_key(found)) ?? -1
+      let candidate = candidate_index(objects, offsets, candidate_of, found)
       if candidate >= 0 and (candidate == self_index or !uniques[candidate]) { edge = candidate }
     }
     return Reference(edge: edge, text: f"I {imported} v {target.value} a {addend}")
@@ -194,7 +204,7 @@ pure reference_of(objects: List[object.Object], target: Target, addend: Int, sel
       let offset = if target.section_symbol { fragment.offset } else { fragment.offset + addend }
       return Reference(edge: -1, text: f"F {fragment.key} o {offset}")
     }
-    let candidate = index_of.get(ref_key(found)) ?? -1
+    let candidate = candidate_index(objects, offsets, candidate_of, found)
     if candidate >= 0 and (candidate == self_index or !uniques[candidate]) {
       return Reference(edge: candidate, text: f"v {target.value} a {addend}")
     }
@@ -222,24 +232,18 @@ pure uleb_indices(data: Bytes) -> List[Int] {
   values
 }
 
-pure compute_taken(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, wanted: request.Request, offsets: List[Int], section_total: Int) -> List[Int] {
+pure compute_taken(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, wanted: request.Request, offsets: List[Int], section_total: Int, section_exec: List[Bool]) -> List[Int] {
   var taken = [0 for _ in range(section_total)]
   for name in [wanted.entry, wanted.init ?? "_init", wanted.fini ?? "_fini"] {
     if let Ok(site) = resolution.sites.get(name) {
-      if let found = place_ref(site.object, objects[site.object].symbols, site.symbol) {
-        if found.section >= 0 and found.section < objects[found.object].sections.len() {
-          taken[offsets[found.object] + found.section] = 1
-        }
-      }
+      let slot = place_slot(objects, offsets, site.object, objects[site.object].symbols, site.symbol)
+      if slot >= 0 { taken[slot] = 1 }
     }
   }
   for {key: name, value: _} in visible.exported {
     if let Ok(site) = resolution.sites.get(name) {
-      if let found = place_ref(site.object, objects[site.object].symbols, site.symbol) {
-        if found.section >= 0 and found.section < objects[found.object].sections.len() {
-          taken[offsets[found.object] + found.section] = 1
-        }
-      }
+      let slot = place_slot(objects, offsets, site.object, objects[site.object].symbols, site.symbol)
+      if slot >= 0 { taken[slot] = 1 }
     }
   }
   for object_index, unit in objects {
@@ -251,30 +255,36 @@ pure compute_taken(objects: List[object.Object], resolution: plan.Resolution, vi
       let symbol_count = object.symbol_count(unit.symbols)
       for index in uleb_indices(sig.data) {
         if index < 0 or index >= symbol_count { continue }
-        if let found = target_ref_of(objects, resolution, object_index, index) {
-          if found.section >= 0 and found.section < objects[found.object].sections.len() {
-            taken[offsets[found.object] + found.section] = 1
-          }
-        }
+        let slot = target_slot_of(objects, resolution, offsets, object_index, index)
+        if slot >= 0 { taken[slot] = 1 }
       }
       continue
     }
     let amd64 = unit.machine == request.Amd64
+    let symbol_count = object.symbol_count(unit.symbols)
+    var cache: List[Int] = [-2 for _ in range(symbol_count)]
     for section_index, section in unit.sections {
       if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 or section.name == EH_FRAME { continue }
-      let section_exec = section.flags.word_and(abi.SHF_EXECINSTR) != 0
-      if !section_exec { taken[offsets[object_index] + section_index] = 1 }
+      let own_slot = offsets[object_index] + section_index
+      if !section_exec[own_slot] { taken[own_slot] = 1 }
       let relocations = unit.relocations[section_index]
       let entry_symbols = relocations.symbols
       let entry_kinds = relocations.kinds
       for entry_index in range(object.relocation_count(relocations)) {
-        if let found = target_ref_of(objects, resolution, object_index, entry_symbols[entry_index]) {
-          if found.section < 0 or found.section >= objects[found.object].sections.len() { continue }
-          let dst = objects[found.object].sections[found.section]
-          let dst_exec = dst.flags.word_and(abi.SHF_EXECINSTR) != 0
+        let symbol_index = entry_symbols[entry_index]
+        var slot = -1
+        if symbol_index >= 0 and symbol_index < symbol_count {
+          slot = cache[symbol_index]
+          if slot == -2 {
+            slot = target_slot_of(objects, resolution, offsets, object_index, symbol_index)
+            cache[symbol_index] = slot
+          }
+        }
+        if slot >= 0 {
+          let dst_exec = section_exec[slot]
           let kind = entry_kinds[entry_index]
           let call = if amd64 { kind == R_X86_64_PLT32 or kind == R_X86_64_PLTOFF64 } else { kind == R_AARCH64_JUMP26 or kind == R_AARCH64_CALL26 }
-          if !dst_exec or !call { taken[offsets[found.object] + found.section] = 1 }
+          if !dst_exec or !call { taken[slot] = 1 }
         }
       }
     }
@@ -351,7 +361,7 @@ pure collect_fdes(objects: List[object.Object], resolution: plan.Resolution, vis
   Ok(by_ref)
 }
 
-pure key_of(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, fdes: Map[List[RawFde]], r: Ref, index: Int, index_of: Map[Int], uniques: List[Bool]) -> BuiltKey {
+pure key_of(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, fdes: Map[List[RawFde]], r: Ref, index: Int, offsets: List[Int], candidate_of: List[Int], uniques: List[Bool]) -> BuiltKey {
   let unit = objects[r.object]
   let records = fdes.get(ref_key(r)) ?? []
   var fixed = f"fdes {records.len()}"
@@ -360,7 +370,7 @@ pure key_of(objects: List[object.Object], resolution: plan.Resolution, visible: 
     fixed += f" fde {record.cie} {record.body} n={record.relocations.len()}"
     for entry in record.relocations {
       let target = target_of(objects, resolution, visible, record.object, entry.symbol)
-      let found = reference_of(objects, target, entry.addend, index, index_of, uniques)
+      let found = reference_of(objects, target, entry.addend, index, offsets, candidate_of, uniques)
       if found.edge >= 0 { edges += [found.edge] }
       fixed += f" o {entry.offset} k {entry.kind} {found.text}"
     }
@@ -374,7 +384,7 @@ pure key_of(objects: List[object.Object], resolution: plan.Resolution, visible: 
   let entry_addends = entries.addends
   for entry_index in range(entry_count) {
     let target = target_of(objects, resolution, visible, r.object, entry_symbols[entry_index])
-    let found = reference_of(objects, target, entry_addends[entry_index], index, index_of, uniques)
+    let found = reference_of(objects, target, entry_addends[entry_index], index, offsets, candidate_of, uniques)
     if found.edge >= 0 { edges += [found.edge] }
     fixed += f" o {entry_offsets[entry_index]} k {entry_kinds[entry_index]} {found.text}"
   }
@@ -474,21 +484,38 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
   let resolution = symbols.resolve(objects, allow_multiple: wanted.allow_multiple_definition or wanted.noinhibit_exec)?
   let visible = visibility_of(objects, resolution, wanted, applied)
   var candidates: List[Ref] = []
-  var index_of: Map[Int] = {}
   var offsets: List[Int] = []
+  var section_exec: List[Bool] = []
+  var candidate_of: List[Int] = []
   var section_total = 0
   for object_index, unit in objects {
     offsets += [section_total]
     section_total += unit.sections.len()
-    for section_index, _ in unit.sections {
-      if !is_eligible(unit, section_index) { continue }
-      let r = Ref(object: object_index, section: section_index)
-      index_of[ref_key(r)] = candidates.len()
-      candidates += [r]
+    for section_index, section in unit.sections {
+      let executable = section.flags.word_and(abi.SHF_EXECINSTR) != 0
+      section_exec += [executable]
+      var eligible = false
+      if section.kind != abi.SHT_NULL and section.flags.word_and(abi.SHF_ALLOC) != 0 and section.size > 0 and section.kind != abi.SHT_NOBITS and section.name != EH_FRAME {
+        let name = section.name
+        let first = name.byte_at(0) ?? 0
+        let looks_identifier = (first >= 65 and first <= 90) or (first >= 97 and first <= 122) or first == 95
+        if !(looks_identifier and boundaries.is_identifier(name)) {
+          if section.flags.word_and(abi.SHF_MERGE) == 0 or !merge.is_mergeable(unit, section_index) {
+            if executable {
+              eligible = name != ".init" and name != ".fini"
+            } else {
+              eligible = section.flags.word_and(abi.SHF_WRITE) == 0 or name.starts_with(".data.rel.ro") or name == GCC_EXCEPT_TABLE or name.starts_with(".gcc_except_table.")
+            }
+          }
+        }
+      }
+      if !eligible { candidate_of += [-1]; continue }
+      candidate_of += [candidates.len()]
+      candidates += [Ref(object: object_index, section: section_index)]
     }
   }
   if candidates.len() < 2 { return Ok(Folded(objects: objects, groups: [])) }
-  let taken = compute_taken(objects, resolution, visible, wanted, offsets, section_total)
+  let taken = compute_taken(objects, resolution, visible, wanted, offsets, section_total, section_exec)
   var uniques: List[Bool] = []
   for r in candidates {
     let section = objects[r.object].sections[r.section]
@@ -503,7 +530,7 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
   for index, r in candidates {
     let section = objects[r.object].sections[r.section]
     let data = section.data
-    let bucket_key = f"{section.flags} {data.len()} {xxh64.compute(data)}"
+    let bucket_key = f"{section.flags} {data.len()} {data.md5().hex()}"
     let bucket = content_buckets.get(bucket_key) ?? []
     var found = -1
     for group in bucket {
@@ -542,7 +569,7 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
     var table: Map[Int] = {}
     var subclasses: List[List[Int]] = []
     for index in group_members[group_index] {
-      let built = key_of(objects, resolution, visible, fdes, candidates[index], index, index_of, uniques)
+      let built = key_of(objects, resolution, visible, fdes, candidates[index], index, offsets, candidate_of, uniques)
       edges[index] = built.edges
       match table.get(built.fixed) {
         Ok(sid) => { subclasses[sid] += [index] }
@@ -686,6 +713,10 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
           }
         }
         if replaced { continue }
+        if !has_dropped {
+          rewritten_relocations += [entries]
+          continue
+        }
         match dropped_by_section.get(f"{object_index} {section_index}") {
           Ok(drops) => {
             var rewritten_symbols = entries.symbols
