@@ -910,8 +910,16 @@ Runtime-only delta, x86_64 (load 8-10) vs the previous pin `dab860e79`:
 | output SHA-256 | `e710c9c1…` unchanged | unchanged |
 
 Phases (round 1): select 13.3 s, merge 6.6 s, relocate 5.3 s, gc 1.55 s, resolve 1.23 s, layout
-1.03 s, dynamic 0.65 s, prepass 0.37 s, emit 0.36 s. The aarch64 baseline at this pin is recorded
-after the sentry quiet window (rows in `conformance/perf.tsv`). The instrumented full-link
+1.03 s, dynamic 0.65 s, prepass 0.37 s, emit 0.36 s.
+
+aarch64 at the pin (matrix 395/395, 36/36, 36/36, 46/46, no pass lost): wall 18,502 ms / 1,740
+ticks, execution allocation bytes 7,604,325,102 (was 7,604,416,086, -0.001%), count 35,367,064
+(was 35,370,855, -0.01%), peak 251,037,942 B unchanged, output SHA `f6adabb3…` unchanged,
+ratchet clean. **The aarch64 wall/ticks rows were taken while the shared mac host was busy
+(host load 11-33 during the run; round 3 of the same run took 27.9 s) and sit +19% / +14% above
+the dab860e79 record (15.5 s / 1,525 ticks at host load ~5) — read them as load-inflated context
+only; a quiet-window re-record is queued. The deterministic rows are load-insensitive.** The
+instrumented full-link
 speedups from the codegen rounds are measured directly by the native translator harness
 (`evaluation/native/README.md`): default native 5.89 s wall vs interpreter 30.1 s at `351069fe4`
 (5.1x), hybrid 1.73 s vs 33.9 s (~20x).
