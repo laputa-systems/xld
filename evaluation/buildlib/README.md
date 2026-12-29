@@ -226,3 +226,50 @@ On the earlier bundle snapshot (`0a7fcdc96`) the musl link first refused on the
 `.rodata.cst4` merge defect fixed in `4f9759c` (see the roadmap section); after that fix
 xld linked the musl product there (41,910,232 B, `959f82e9…`; mold flat 42,953,128 /
 `0d986d0c…`); medians mold 10.17 s, xld hybrid 177.56 s, interpreted 9m59 s.
+
+### Workload 1: aarch64 (xsh product, aarch64 Linux musl)
+
+Run on sentry with native linux/arm64 containers (`DOCKER_CONTEXT=ctrs`, one container at a
+time), 2026-12-29 after the 18:55Z lift: the `aarch64-unknown-linux-musl` bundles (XSH
+master `7b8199fdc7`), oracle mold 3.1.0 flat relink, xld main `c29a4b6` interpreted (pinned
+XSH interpreter in `xld-lab:a8529767156a9a89`) and the aarch64 hybrid native-program built
+from the same sources (native-lex at `7b8199fdc7`: 1,352 of 1,459 functions, 33 sites in 24
+functions, 104,960,184 B). All runs exit 0 on the exact flat argv with no adaptation. Full
+detail: `.work/tmp/fleet-link/w1-aarch64/summary.md` (scratch `$W`).
+
+| variant | linker | bytes | SHA-256 | wall s | user s | sys s | max RSS KB |
+|---|---|---|---|---|---|---|---|
+| musl | mold 3.1.0 (oracle) | 37,065,192 | `1a38089c…d541a4` (= `oracle.txt`) | 21.51 (median of 49.09 / 21.51 / 19.94) | 10.99 | 6.33 | 10,844 |
+| musl | xld interpreted | 36,531,184 | `1c71cd28…b5f61ae` | 312.78 (1 round) | 292.07 | 2.29 | 1,026,120 |
+| musl | xld hybrid | 36,531,184 | `1c71cd28…` identical | 77.49 | 71.46 | 2.81 | 1,104,676 |
+| crabc | mold 3.1.0 (oracle) | 37,973,088 | `6e94d1cd…a68459` (= `oracle.txt`) | 15.82 (1 round) | 7.85 | 4.77 | 10,812 |
+| crabc | xld interpreted | 37,511,920 | `403acc81…3218cee0` | 217.90 (1 round) | 214.11 | 1.58 | 1,129,876 |
+| crabc | xld hybrid | 37,511,920 | `403acc81…` identical | 77.27 | 73.61 | 1.54 | 1,143,244 |
+
+xld outputs are smaller (musl -534,008 B = -1.44%; crabc -461,168 B = -1.215%). Ratio
+against the mold oracle: interpreted musl 14.5x wall / 26.6x user / 94.6x RSS, crabc 13.8x /
+27.3x / 104.5x; hybrid 4.0x faster than interpreted on musl, 2.8x on crabc. Sentry host load
+was high during the musl rounds (load1 49-74 for mold's rounds, recorded per round); the
+interpreted xld numbers are single rounds.
+
+Phase CPU (XLD_TIMING, ticks/100): musl interpreted 294.33 s total with **ICF 149.11 s
+(50.7%)**, relocate 41.81, emit 21.89, layout 17.64, preparation 14.81, select 13.92, gc
+12.03; musl hybrid 74.24 s total with **ICF 52.06 s (70.1%)**; crabc interpreted 215.65 s
+with **ICF 114.95 s (53.3%)**, relocate 25.94, select 13.17, layout 12.46, preparation
+12.19; crabc hybrid 75.13 s with **ICF 54.75 s (72.9%)**. The hybrid timing here was taken
+at xld `c29a4b6`, before the ICF optimization (`aa722c9`, x86_64 musl: ICF 156.6 s -> 3.44 s,
+link 177 s -> 22.5 s), which applies to both architectures.
+
+Compatibility: `verify.xsh` exit 0 on mold's and xld's outputs for both variants; smoke
+identical on all four checks (`xsh --version` → `xsh 0.0.1 (7b8199fdc…)`, `xshi` echo ok,
+`print (1 + 2)` → 3, `xsh --no-config` refused exit 2 the same way). `compare.xsh` is
+ET_EXEC-only: for musl (ET_EXEC) it exits 1 with only the expected deltas (xld's static Exec
+has no PT_GNU_RELRO and no `.relro_padding`; segment signatures otherwise equal), and it
+rejects the static-PIE crabc outputs on both sides before comparing. readelf deltas
+(mold → xld): musl entry `0x3ec810` → `0x3edf60`, program headers 10 → 8 (4 → 3 PT_LOAD),
+sections 30 → 28 (no `.got.plt`, `.relro_padding`), `.symtab` 125,330 → 124,497 entries,
+`.strtab` 7.88 → 7.36 MB, TLS identical, no readelf warnings; crabc entry `0x27f928` →
+`0x281788`, headers 11 → 10 (both keep GNU_RELRO/TLS, GNU_RELRO 0x43250/0x51c98 vs
+0x43148/0x43798), sections 37 → 31 (no `.hash`, `.gnu.hash`, `.dynsym`, `.dynstr`,
+`.got.plt`, `.relro_padding`), `.symtab` 126,623 → 126,297, `.dynamic` `sh_link=0` (readelf
+warns `Link field (0) should index a string section`; harmless, same follow-up as x86_64).

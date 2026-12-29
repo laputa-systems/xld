@@ -300,12 +300,37 @@ the addend offset like the donor; `44168a9` relaxed TLS sequence call reported b
 undefined check). Timing: mold 10.96 s / 9.62 s wall, xld hybrid 176.98 s / 173.13 s,
 interpreted 511.4 s; RSS 1.16 GiB vs 7–10 MiB. **ICF is 86–89 % of xld's hybrid CPU**
 (147–156 s of 165–176 s; interpreted 392 s of 505 s) and every other phase except the 9–11 s
-pre-link preparation is under 4 s.
+pre-link preparation is under 4 s. aarch64 (native arm64 containers on sentry): mold
+matches the oracle (37,065,192 B musl, 37,973,088 B Crabc); xld links both (36,531,184 B
+`1c71cd28…`, 37,511,920 B `403acc81…`), verify and smoke identical, interpreted 313 s / 218 s
+wall, hybrid 77.5 s / 77.3 s, ICF 51–53 % interpreted and 70–73 % hybrid.
 
-### ICF optimization lane (next; from the complete-product profile)
+### ICF optimization lane (landed at `aa722c9`; from the complete-product profile)
 
-The complete-product profile makes `src/resolve/icf.xsh` the single largest xld cost. Plan,
-after the aarch64 workload-1 pass:
+**Result (2026-12-29, `464854e` + `aa722c9` on main):** attribution on the workload-1 x86_64
+musl bundle put **94.4% of the 148.8 s `icf` time in `compute_taken`** (140.45 s: `mark`
+copied the `taken` map on every one of 407,179 marks; 508,728 relocations over 66,736
+candidates), not in key building (3.19 s) or refinement (0.95 s) — the original guess was
+wrong by ~30x. After the change: musl hybrid **22.49 / 24.79 / 24.25 s wall, ICF 3.44 / 3.86
+/ 3.76 s** (was 176.98 s wall, ICF 159.3 s / 148.8 s attribution), crabc **22.29 / 22.05 s,
+ICF 3.72 / 3.86 s** (was 165.76 s, ICF ~147 s) — ICF ~43x, whole link ~7.3-7.9x faster,
+outputs byte-identical (musl `3818e016…`, crabc `790dcb81…`, xgit `fe6387df…`), RSS
+comparable. `make check` 961 passed; both native matrices clean (x86_64 433/433 · 36/36 ·
+36/36 · 54/54; aarch64 395/395 · 36/36 · 36/36 · 46/46). New phase table (musl round 1):
+ICF 3.44 s, dynamic 3.05, gc 1.72, relocate 1.36, resolve 1.19, select 0.63, merge 0.48,
+layout 0.42, emit 0.32, load 0.34, prepass 0.31 — timed total 13.67 s of the 22.5 s wall
+(the rest is the XSH preparation/startup before `enter`, ~8.8 s). Changes: dense per-section
+`taken` list mutated in place and target resolution only on taken records; candidate content
+pre-filter (flags + length + `md5` with full byte comparison on hits; only duplicate-content
+groups build edge keys); class-local refinement with 64-bit sequence hashes checked against
+the real color sequence; sparse per-section FDE drops and untouched objects skipped in the
+rebuild; flat section-slot candidate indexing and per-object target caches. New tests cover
+multi-round neighbor splitting, same-content/different-flags, and unique-content singletons
+between duplicates. Follow-up for the next profile: the ~8.8 s pre-link preparation (XSH
+startup/prepare before `enter`) is now the largest single cost of the hybrid link; `dynamic`
+(3.05 s) and `gc` (1.72 s) are the largest timed phases.
+
+Original plan:
 
 1. **Attribute inside `icf.fold`** on the workload-1 musl bundle (`~/fleet-link/w1/run.sh
    measure musl`): `visibility_of`/`compute_taken`/`collect_fdes` vs `key_of` (the
