@@ -284,3 +284,45 @@ test group_display_normalizes_object_paths {
   assert folded.groups[0].leader == "a.o:(.text.f)"
   assert folded.groups[0].members == ["a.o:(.text.g)"]
 }
+
+test refinement_splits_neighbors_over_multiple_rounds {
+  let caller = b"\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90"
+  let callee = b"\x90\x90\x90\x90\x90\x90"
+  let first = b"\xb8\x01\0\0\0\xc3"
+  let second = b"\xb8\x02\0\0\0\xc3"
+  let sections = [null_section(), code(".text.a1", caller), code(".text.a2", caller), code(".text.b1", callee), code(".text.b2", callee), code(".text.c1", first), code(".text.c2", second)]
+  let globals = [global("a1", object.InSection(1)), global("a2", object.InSection(2)), global("b1", object.InSection(3)), global("b2", object.InSection(4)), global("c1", object.InSection(5)), global("c2", object.InSection(6))]
+  let relocations = [[], [reloc(0, 9, CALL, -4), reloc(6, 10, CALL, -4)], [reloc(0, 9, CALL, -4), reloc(6, 10, CALL, -4)], [reloc(0, 11, CALL, -4)], [reloc(0, 12, CALL, -4)], [], []]
+  let object = unit("a.o", sections, globals, relocations)
+  let folded = icf.fold([object], asked(request.IcfAll))?
+  assert folded.groups.len() == 1
+  assert folded.groups[0].leader == "a.o:(.text.a1)"
+  assert folded.groups[0].members == ["a.o:(.text.a2)"]
+  assert kinds(folded, 0) == [0, 1, 0, 1, 1, 1, 1]
+}
+
+test same_content_with_different_flags_does_not_fold {
+  let body = b"\x01\x02\x03\x04"
+  let code_unit = unit("a.o", [null_section(), code(".text.f", body)], [global("f", object.InSection(1))], [[], []])
+  let data_unit = unit("b.o", [null_section(), data(".rodata.g", body)], [global("g", object.InSection(1))], [[], []])
+  let folded = icf.fold([code_unit, data_unit], asked(request.IcfAll))?
+  assert folded.groups.is_empty()
+  assert kinds(folded, 0) == [0, 1]
+  assert kinds(folded, 1) == [0, 1]
+}
+
+test unique_content_sections_between_duplicates_keep_the_first_leader {
+  let body = b"\xb8\x01\0\0\0\xc3"
+  let first = unit("a.o", [null_section(), code(".text.u", b"\xb8\x02\0\0\0\xc3")], [global("u", object.InSection(1))], [[], []])
+  let second = unit("b.o", [null_section(), code(".text.f", body)], [global("f", object.InSection(1))], [[], []])
+  let third = unit("c.o", [null_section(), code(".text.g", body)], [global("g", object.InSection(1))], [[], []])
+  let fourth = unit("d.o", [null_section(), code(".text.v", b"\xb8\x03\0\0\0\xc3")], [global("v", object.InSection(1))], [[], []])
+  let folded = icf.fold([first, second, third, fourth], asked(request.IcfAll))?
+  assert folded.groups.len() == 1
+  assert folded.groups[0].leader == "b.o:(.text.f)"
+  assert folded.groups[0].members == ["c.o:(.text.g)"]
+  assert kinds(folded, 0) == [0, 1]
+  assert kinds(folded, 1) == [0, 1]
+  assert kinds(folded, 2) == [0, 0]
+  assert kinds(folded, 3) == [0, 1]
+}
