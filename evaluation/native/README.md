@@ -822,7 +822,8 @@ ladder's `verify.xsh` image check and the two-link byte-identity compare) with t
 **AMD64 at XSH `351069fe4` (#1806):** the hybrid native-program rebuilt from `package --hybrid
 src/main.xsh` (1,352 of 1,459, 33 boundary sites) passes the same matrix: 433/433 dynamic
 x86_64, 36/36 ladder native, 36/36 ladder aarch64 emulated, 54/54 static, ratchet no pass lost
-(`dev/hybrid-score.sh` with a per-run output path, `0aacd79`).
+(`dev/hybrid-score.sh` with a per-run output path, `0aacd79`; rows in
+`evaluation/native/hybrid-conformance-x86_64-3510.tsv` + `.txt`).
 
 **AMD64 (x86_64 host, threadripper), XSH `1f621b3a0` (#1798; hybrid binary 110.8 MB built from the
 unchanged `src/main.xsh`: 1,352 of 1,459 functions, 33 boundary sites in 24 functions):**
