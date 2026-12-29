@@ -1,64 +1,48 @@
-# native-coverage	x86_64	xld=4d893e8	pin=68e80f1e6	translator=35e375a97	workload=runtime-fixture(1217 objects,35.1 MB)	profile=xsht profile --json of xsh src/main.xsh
-summary	compiled=334	interpreted=1125	compiled_percent_x100=2289	weighted_exclusive_percent_x100=540	total_exclusive_ns=62467031929	compiled_exclusive_ns=3374700365
-hotspot	1	9151268992	146	n	src/codec/inflate.xsh.decode	a parameter of Other("Bytes")
-hotspot	2	4832096339	77	n	src/reloc/apply.xsh.relocated	ExprPipeline, a comprehension over a pattern, ExprBytes, ExprModuleCall, StmtMatch
-hotspot	3	4406356742	70	n	src/codec/inflate.xsh.zlib	a parameter of Other("Bytes"), a comprehension over a pattern, ExprSlice, pattern ResultOk, pattern ResultErr, ExprModuleCall
-hotspot	4	3855794219	61	n	src/codec/inflate.xsh.take	a parameter of Other("Bytes"), ExprModuleCall
-hotspot	5	2667516596	42	n	src/codec/inflate.xsh.build	a comprehension over a pattern
-hotspot	6	1996465702	31	n	src/debug/words.xsh.mul_fold	method word_and with 1 arguments on Int
-hotspot	7	1708509377	27	n	src/elf/object.xsh.read_relocation_columns	a parameter of Other("Bytes"), ExprModuleCall
-hotspot	8	1584865726	25	n	src/elf/object.xsh.parse	a parameter of Other("Bytes"), StmtForRecord, a comprehension over a pattern, ExprBytes
-hotspot	9	1568959614	25	n	src/debug/words.xsh.add	method word_and with 1 arguments on Int
-hotspot	10	1375280729	22	n	src/layout/merge.xsh.rewrite	a condition with a pattern, StmtForRecord, ExprTag, a comprehension over a pattern, record spread
-hotspot	11	1282327259	20	n	src/debug/words.xsh.mul	method word_and with 1 arguments on Int
-hotspot	12	1010497956	16	n	src/debug/xxh3.xsh.u64_at	a parameter of Other("Bytes"), ExprModuleCall
-hotspot	13	909878632	14	n	src/resolve/select.xsh.select_with_roots	StmtMatch, StmtForRecord, ExprBytes, ExprPipeline, a condition with a pattern
-hotspot	14	907213493	14	n	src/debug/xxh3.xsh.mix16	a parameter of Other("Bytes")
-hotspot	15	875708098	14	n	src/debug/words.xsh.sub	method word_xor with 1 arguments on Int
-hotspot	16	801941517	12	n	src/elf/object.xsh.header_at	a parameter of Other("Bytes")
-hotspot	17	700854200	11	n	src/layout/arrange.xsh.address_of	an error that is not a constructor
-hotspot	18	671240407	10	Y	src/layout/merge.xsh.locate	compiled
-hotspot	19	667165223	10	n	src/reloc/amd64.xsh.encode	a parameter of Other("Bytes")
-hotspot	20	666111579	10	n	src/elf/fields.xsh.u64	a parameter of Other("Bytes"), ExprModuleCall
-hotspot	21	649094488	10	n	src/elf/object.xsh.read_symbol_columns	a parameter of Other("Bytes"), ExprModuleCall, ExprBytes
-hotspot	22	637976147	10	n	src/elf/fields.xsh.u32	a parameter of Other("Bytes"), ExprModuleCall
-hotspot	23	625211231	10	n	src/debug/xxh3.xsh.accumulate_512	a parameter of Other("Bytes")
-hotspot	24	599589949	9	n	src/codec/adler32.xsh.compute	a parameter of Other("Bytes")
-hotspot	25	589823762	9	Y	src/contracts/object.xsh.symbol_place_tag	compiled
-hotspot	26	524102342	8	n	src/resolve/gc.xsh.collect	StmtForRecord, a condition with a pattern
-hotspot	27	501996067	8	n	src/layout/arrange.xsh.admitted	method word_and with 1 arguments on Int
-hotspot	28	451524111	7	n	src/linker/got.xsh.collect	StmtForRecord
-hotspot	29	439745289	7	n	src/layout/arrange.xsh.gather	StmtForRecord, ExprPipeline
-hotspot	30	398862877	6	n	src/resolve/symbols.xsh.definition	a condition with a pattern
-construct	a parameter of Other("Bytes")	27271596639	436	14
-construct	ExprModuleCall	17766436847	284	8
-construct	a comprehension over a pattern	14866116132	237	5
-construct	ExprBytes	7975935185	127	4
-construct	ExprPipeline	6181720260	98	3
-construct	StmtMatch	5741974971	91	2
-construct	method word_and with 1 arguments on Int	5349748642	85	4
-construct	StmtForRecord	5285396829	84	6
-construct	ExprSlice	4406356742	70	1
-construct	pattern ResultErr	4406356742	70	1
-construct	pattern ResultOk	4406356742	70	1
-construct	a condition with a pattern	3208124580	51	4
-construct	ExprTag	1375280729	22	1
-construct	record spread	1375280729	22	1
-construct	method word_xor with 1 arguments on Int	875708098	14	1
-construct	an error that is not a constructor	700854200	11	1
-unlock	1	13605292308	31	271	a parameter of Other("Bytes")
-unlock	2	7935519298	16	398	ExprModuleCall
-unlock	3	6012880447	37	495	method word_and with 1 arguments on Int
-unlock	4	3507774451	9	551	a comprehension over a pattern
-unlock	5	3234306049	29	603	StmtForRecord
-unlock	6	2525770423	17	643	ExprBytes
-unlock	7	1297509341	9	664	a condition with a pattern
-unlock	8	1212023464	17	683	an error that is not a constructor
-unlock	9	931360889	4	698	method word_xor with 1 arguments on Int
-unlock	10	772023588	24	710	record spread
-unlock	11	1514033878	3	735	ExprTag
-unlock	12	659027839	8	745	ExprSlice
-unlock	13	466658264	36	753	constant Tag
-unlock	14	457491982	6	760	ExprPipeline
-unlock	15	5932951203	17	855	StmtMatch
-unlock	16	288085781	13	860	method byte_slice with 1 arguments on Str
+# native-coverage	x86_64	xld=dbddf25	pin=dab860e79	translator=dab860e79	workload=runtime-fixture(1217 objects,35.1 MB)	profile=xsht profile --json of xsh src/main.xsh
+summary	compiled=1270	interpreted=189	compiled_percent_x100=8704	weighted_exclusive_percent_x100=8607	total_exclusive_ns=48388122720	compiled_exclusive_ns=41648347564
+hotspot	1	6887170485	142	Y	src/codec/inflate.xsh.decode	compiled
+hotspot	2	4412738728	91	n	src/reloc/apply.xsh.relocated	a call to /home/josh/xld-score/src/reloc/apply.xsh.got_relaxation, which is not covered
+hotspot	3	3256636229	67	Y	src/codec/inflate.xsh.zlib	compiled
+hotspot	4	3014872455	62	Y	src/codec/inflate.xsh.take	compiled
+hotspot	5	1666466621	34	Y	src/codec/inflate.xsh.build	compiled
+hotspot	6	1573766978	32	Y	src/debug/words.xsh.mul_fold	compiled
+hotspot	7	1244069947	25	Y	src/debug/words.xsh.add	compiled
+hotspot	8	1152602490	23	Y	src/elf/object.xsh.read_relocation_columns	compiled
+hotspot	9	1021256220	21	Y	src/debug/words.xsh.mul	compiled
+hotspot	10	1014898728	20	Y	src/layout/merge.xsh.rewrite	compiled
+hotspot	11	1014348506	20	Y	src/elf/object.xsh.parse	compiled
+hotspot	12	726311757	15	Y	src/debug/xxh3.xsh.u64_at	compiled
+hotspot	13	688904051	14	Y	src/debug/words.xsh.sub	compiled
+hotspot	14	660373377	13	Y	src/debug/xxh3.xsh.mix16	compiled
+hotspot	15	634240641	13	Y	src/layout/arrange.xsh.address_of	compiled
+hotspot	16	628170140	12	Y	src/reloc/amd64.xsh.encode	compiled
+hotspot	17	564400375	11	Y	src/elf/object.xsh.header_at	compiled
+hotspot	18	518628688	10	Y	src/contracts/object.xsh.symbol_place_tag	compiled
+hotspot	19	510308868	10	Y	src/elf/fields.xsh.u64	compiled
+hotspot	20	501939317	10	Y	src/layout/merge.xsh.locate	compiled
+hotspot	21	494760316	10	Y	src/resolve/select.xsh.select_with_roots	compiled
+hotspot	22	491327516	10	Y	src/elf/fields.xsh.u32	compiled
+hotspot	23	470764913	9	Y	src/elf/object.xsh.read_symbol_columns	compiled
+hotspot	24	467184799	9	Y	src/debug/xxh3.xsh.accumulate_512	compiled
+hotspot	25	436103084	9	Y	src/layout/arrange.xsh.admitted	compiled
+hotspot	26	429352186	8	Y	src/resolve/gc.xsh.collect	compiled
+hotspot	27	404165535	8	Y	src/codec/adler32.xsh.compute	compiled
+hotspot	28	368072261	7	n	src/resolve/symbols.xsh.definition	a call to /home/josh/xld-score/src/demangle/demangle.xsh.shown, which is not covered
+hotspot	29	367845252	7	Y	src/layout/merge.xsh.collect	compiled
+hotspot	30	362120943	7	Y	src/layout/arrange.xsh.gather	compiled
+construct	which is not covered	4780810989	98	2
+construct	a call to /home/josh/xld-score/src/reloc/apply.xsh.got_relaxation	4412738728	91	1
+construct	a call to /home/josh/xld-score/src/demangle/demangle.xsh.shown	368072261	7	1
+unlock	1	84968372	12	862	recursion
+unlock	2	6745881	1	862	ExprPathReadBytes
+unlock	3	4693751	3	862	ExprSelfCall
+unlock	4	296076	1	862	membership of Tag("/home/josh/xld-score/src/demangle/cpp.xsh.Shape") in List(Tag("/home/josh/xld-score/src/demangle/cpp.xsh.Shape"))
+unlock	5	145336	1	862	ExprCapture
+unlock	6	83418	1	862	a parameter of Path
+unlock	7	71918	1	862	ExprPathReadText
+unlock	8	39266	2	862	ExprModuleCall
+unlock	9	343612507	1	869	the captured variable selection
+unlock	10	2761508	1	869	ExprPath
+unlock	11	187937	1	869	ExprContextScope
+unlock	12	14147	1	869	ExprPathMetadata
+unlock	13	5882	1	869	a value that is Str here and Error("") there
