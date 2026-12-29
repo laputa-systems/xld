@@ -258,15 +258,11 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
           if kind == AMD64_TLSGD or kind == AMD64_TLSLD { amd64_tls_pair = true }
         }
       }
-      var sorted: List[Int]? = null
-      if amd64_tls_pair {
-        var order_positions = [entry_index for entry_index in range(count)]
-        if count > 1 { order_positions = order_positions |> sort-by { |entry_index| entry_offsets[entry_index] } }
-        sorted = order_positions
-      }
+      var sorted = [entry_index for entry_index in range(count)]
+      if amd64_tls_pair and count > 1 { sorted = sorted |> sort-by { |entry_index| entry_offsets[entry_index] } }
       var position = 0
       while position < count {
-        let entry_index = if sorted != null { (sorted ?? [])[position] } else { position }
+        let entry_index = sorted[position]
         if amd64_tls_pair {
           let entry_kind = entry_kinds[entry_index]
           let dynamic_pair = entry_kind == AMD64_TLSGD or entry_kind == AMD64_TLSLD
