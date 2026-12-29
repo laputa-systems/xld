@@ -191,6 +191,26 @@ test a_pc_relative_addend_is_read_without_the_distance_to_the_next_instruction {
   assert object.relocation_addend(result.objects[1].relocations[2], 1) == 0 - 4
 }
 
+test a_pc_relative_addend_at_the_last_entry_picks_that_entry {
+  let four = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"\x01\0\0\0\x02\0\0\0\x03\0\0\0\x04\0\0\0")
+  let other = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"\x05\0\0\0")
+  let relocating = unit("a.o", four, [], [reloc(0, R_PC32, 1, 12)])
+  let result = merge.merge([unit("b.o", other, [], []), relocating])?
+  # The addend 12 names a.o's last entry; adding the distance to the instruction end would push it past the section.
+  assert merged_data(result, 0) == b"\x02\0\0\0\x04\0\0\0\x01\0\0\0\x05\0\0\0\x03\0\0\0"
+  assert object.relocation_addend(result.objects[1].relocations[2], 0) == 4
+}
+
+test a_pc_relative_addend_names_the_entry_it_lands_in {
+  let two = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"AAAABBBB")
+  let other = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"CCCCDDDD")
+  let relocating = unit("a.o", two, [], [reloc(0, R_PC32, 1, 4)])
+  let result = merge.merge([unit("b.o", other, [], []), relocating])?
+  # "BBBB" moved from 4 to 12; the addend takes the new offset of the entry the old one named.
+  assert merged_data(result, 0) == b"DDDDCCCCAAAABBBB"
+  assert object.relocation_addend(result.objects[1].relocations[2], 0) == 12
+}
+
 test a_symbol_in_a_merged_section_moves_with_its_entry {
   let second = unit("b.o", section(".rodata.str1.1", STRINGS, 1, 1, b"b\0cd\0"), [global("later", 3, 1), global("elsewhere", 4, 2)], [reloc(0, R_64, 2, 1), reloc(8, R_64, 3, 0)])
   let result = merge.merge([plain("a.o", b"a\0b\0"), second])?
