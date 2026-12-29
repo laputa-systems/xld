@@ -929,7 +929,8 @@ speedups from the codegen rounds are measured directly by the native translator 
 `1eb9447` pinned `release-7455894643bc47e87b0b9a108772652d0dbc5203` (18 assets): #1804
 `net.wait_any`, #1805 guest-memory ownership (XSH-731), on top of the previous pin's #1798/#1806
 codegen rounds and #1800/#1803 (`351069fe4`), plus the docs commits #1808/#1809. Lab image
-`xld-lab:ba1bb90d79832760`; the x86_64 rebuild and lock are recorded (`4f677ec`).
+`xld-lab:ba1bb90d79832760`; the x86_64 rebuild and lock are recorded (`4f677ec`), the aarch64
+lock at `17b5cac`.
 
 x86_64 at the pin: matrix 433/433 dynamic, 36/36 ladder native, 36/36 emulated, 54/54 static, no
 recorded pass lost. Perf at load 5.3-9.5: **wall 32,221 ms / 3,125 ticks**
@@ -944,6 +945,15 @@ host was busy, so the native values are noisy context only (search 11 -> 18 ms i
 regression: the same binary's ratio to Rust stayed 3x). `coverage.tsv` at the pin: 1,270 of 1,459
 (86.07% weighted). The default chain at `7455894643` is the `cb52a26cf`-class result (1,270
 functions).
+
+aarch64 at the pin: matrix 395/395 dynamic, 36/36 ladder native, 36/36 emulated, 46/46 static,
+no recorded pass lost. The aarch64 perf row was re-recorded in a quiet slot (host load 4.7-5.1,
+in-VM 0.22-0.53): **wall 15,551 ms / 1,472 ticks** (`select` 2,381, `merge` 4,353, `relocate`
+4,287, `gc` 975, `resolve` 742, `layout` 750, `dynamic` 371, `prepass` 232, `emit` 521), vs the
+load-caveat `351069fe4` record 18,502 / 1,740 and `dab860e79` 15,507 / 1,525; allocations
+7,604,524,629 B / 35,375,379 count (+0.0026% / +0.02% vs `351069fe4`), peak 251,037,974 B,
+output SHA `f6adabb3…` identical, verify/behavior/compare ok, ratchet clean. This row supersedes
+the load-caveat `351069fe4` aarch64 record.
 
 ## Native code-quality ratchet
 

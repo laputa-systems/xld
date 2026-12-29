@@ -166,9 +166,11 @@ and the round-3 lane closed the profile's two hot spots (assign 43.1% -> 0/104 s
 25.9% -> 4.8%; hybrid fixture 1.73/1.78 s wall vs 33.9/35.8 s interpreted, ~20x; phases all
 under 0.4 s; whole-program gate default + hybrid OK; `evaluation/native/README.md`). The pin
 `release-7455894643` (#1804 `net.wait_any`, #1805 guest-memory ownership, on top of #1806/#1800/
-#1803) followed at `1eb9447` (image `xld-lab:ba1bb90d79832760`): x86_64 matrix clean, perf
-32.22 s / 3,125 ticks at load 5-9 (within host-state noise of 30.08 s / 3,050), allocations and
-output identical, quality and coverage baselines re-recorded; ARM64 hybrid conformance qualified
+#1803) followed at `1eb9447` (image `xld-lab:ba1bb90d79832760`): both native matrices clean,
+x86_64 perf 32.22 s / 3,125 ticks at load 5-9 (within host-state noise of 30.08 s / 3,050),
+aarch64 quiet-window perf 15.55 s / 1,472 ticks at load 4.7-5.1 (supersedes the load-caveat
+18.50 s / 1,740), allocations flat (within 0.02%) and output identical, quality and coverage
+baselines re-recorded; ARM64 hybrid conformance qualified
 at the previous pin (both architectures 559/559 and 513/513 in-gate cases pass with the hybrid
 linker). The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
 is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
