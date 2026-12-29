@@ -815,9 +815,20 @@ fixture objects are present, runs one alternating interpreter/native round and c
 two outputs have the same SHA-256. It reuses the existing harness (`dev/runtime-fixture`,
 `evaluation/native/bench.xsh`) and runs outside the correctness gates. Inputs are environment
 variables: `XSH_REPO`, `XSH_REF` (default `origin/master`), `XLD_REPO`, `GATE_IMAGE` (an
-`xsh-test` image), `GATE_TARGET` (cargo target cache) and `GATE_WORK`. Exit 0 means the
-generated program compiles and its output matches the interpreter; anything else is a failure
-that names the first rustc errors.
+`xsh-test` image; optional `GATE_RUN_IMAGE` for the fixture run when the build image lacks
+`xsh`), `GATE_TARGET` (cargo target cache) and `GATE_WORK`. Exit 0 means the generated program
+compiles and its output matches the interpreter; anything else is a failure that names the first
+rustc errors.
+
+**Gate at XSH `dab860e79` (the pin):** default translation — `native-lex package` 1,270 of 1,459
+functions, `native-program` compiles (109,828,048 bytes), fixture interpreter 32.4 s user against
+native 7.9 s user, output SHA `e710c9c1…` identical, `native-gate: OK`. Hybrid — `package
+--hybrid` 1,352 of 1,459 functions (33 boundary sites in 24 functions), `native-program`
+compiles, fixture hybrid native 6.85 / 6.74 s user against interpreter 49.77 / 46.67 s (load
+19.5-25.9), output SHA identical. At `1f621b3a0` (#1798) the default set is the same 1,270 and
+the hybrid set the same 1,352, native-program builds both ways; the gate is re-run on every new
+master via the lane's `chain.sh` and (for #1806's generated-code changes) must pass default +
+hybrid before a pin.
 
 ## Native code quality: Rust parity kernels (`evaluation/native/quality/`)
 
