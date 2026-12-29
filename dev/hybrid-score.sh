@@ -13,11 +13,14 @@ set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 NATIVE=${XLD_NATIVE_BIN:?XLD_NATIVE_BIN is required}
+OUT=${XLD_HYBRID_OUT:-.work/score-hybrid.tsv}
 [ -x "$NATIVE" ] || { echo "hybrid-score: not executable: $NATIVE" >&2; exit 2; }
 mkdir -p .work/tmp/hybrid
 cp "$NATIVE" .work/tmp/hybrid/xld-native
 chmod 755 .work/tmp/hybrid/xld-native
-rm -rf .work/score-hybrid.tsv.d .work/score-hybrid.tsv
-sh dev/lab.sh sh -c 'sh dev/lab/tools.sh check && exec xsh dev/lab/suite.xsh -- hybrid .work/score-hybrid.tsv --jobs "$1"' sh "${XLD_JOBS:-0}"
-awk -v mode=report -f dev/score.awk conformance/cases.tsv conformance/passing.tsv .work/score-hybrid.tsv
-awk -v mode=ratchet -f dev/score.awk conformance/cases.tsv conformance/passing.tsv .work/score-hybrid.tsv
+# The container writes the result dir as root; a previous run's dir may not be removable from the
+# host, so use a fresh output path (XLD_HYBRID_OUT) for each run.
+rm -f "$OUT" 2>/dev/null || true
+sh dev/lab.sh sh -c "sh dev/lab/tools.sh check && exec xsh dev/lab/suite.xsh -- hybrid $OUT --jobs \"\$1\"" sh "${XLD_JOBS:-0}"
+awk -v mode=report -f dev/score.awk conformance/cases.tsv conformance/passing.tsv "$OUT"
+awk -v mode=ratchet -f dev/score.awk conformance/cases.tsv conformance/passing.tsv "$OUT"
