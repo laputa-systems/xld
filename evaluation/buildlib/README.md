@@ -582,6 +582,95 @@ init-failure path, string/table/utf8/math, stdio buffered rename, env/time/date 
 `rustcrabc` prints `rustcrabc argv=1 sort=[1, 2, 3] answer=42` on both. No refusals or
 diagnostics on either route.
 
+#### aarch64
+
+Run on sentry with native linux/arm64 containers (`DOCKER_CONTEXT=ctrs`, one at a time) after the
+23:15Z quiet window. The pinned aarch64 Crabc release static sysroot was extracted into a
+case-sensitive Docker volume (`w2-crabc-aarch64`); its provider-input hashes match the table
+above. The 37-object `compat/lua` roster was compiled with the container's clang-23 23.1.5
+(`-nostdinc -isystem /crabc/sysroot/usr/include -fstack-protector-strong` plus the gate flags;
+`gcc` is absent in the arm64 `xsh-test` image) and linked once through the sealed `crabc-cc`
+driver with a logging `/usr/bin/mold` wrapper to capture the 57-line argv (`-static -pie
+--no-dynamic-linker --no-undefined --eh-frame-hdr --gc-sections -z relro -z now -e _start
+/crabc/sysroot/usr/lib/rcrt1.o /crabc/sysroot/usr/lib/crti.o <36 objects> --start-group
+/crabc/sysroot/usr/lib/libc.a /crabc/sysroot/usr/lib/libcrabc-builtins.a --end-group
+/crabc/sysroot/usr/lib/crtn.o -o <out>`). Both linkers took that exact argv inside
+`xsh-test:3d56101fa395572f` with `--cpus 1 --memory 6g`; oracle mold 3.1.0
+(`/opt/laputa/mold/bin/mold`, `54645248…`); candidate xld hybrid native-program built at main
+`394cd78` (identical `src/` to `7e1b03d`, which changes docs only; 105,267,272 B, SHA
+`c10e5b1a…`); one interpreted round via `xld-lab:a8529767156a9a89` (`/opt/xsh/xsh`). Host load1
+was 0.16–0.42.
+
+| product | linker | exit | bytes | SHA-256 |
+|---|---|---|---|---|
+| `lua` | mold 3.1.0 | 0 | 789,712 | `2c8272288b61ddbae21c47c1521233e6298d80e2b0f07935606a8643062b9006` |
+| `lua` | xld hybrid | 0 | 849,048 | `db8c0f4f887399d986c16bf78e9549d0bee4c8e1118a6bf8a6f7eada24df88ed` |
+| `lua` | xld interpreted | 0 | 849,048 | `db8c0f4f…` identical |
+| `luac` | mold 3.1.0 | 0 | 617,904 | `9b0431da7656bd907104475a2bdee10d6a7a5d644c7ce504e4086959d98a751f` |
+| `luac` | xld hybrid | 0 | 622,728 | `eff9d5123d0f24dd942b6d455e5798ff5665bbb72a3ffa616f0b22d9a8897679` |
+| `luac` | xld interpreted | 0 | 622,728 | `eff9d512…` identical |
+
+Here xld is **larger** than mold: +59,336 B (+7.51 %) on `lua` and +4,824 B (+0.78 %) on `luac`.
+The `lua` delta is file padding: mold emits two RW PT_LOADs (RELRO segment filesz 0x3cf8 ending
+before `.data`; second LOAD `.data`/`.bss` filesz 0x1730), while xld emits one RW LOAD (offset
+0x8d788, vaddr 0xad788, filesz 0x13fa8, memsz 0x227b8) with `.data` at page-aligned vaddr
+0xc0000 / file offset 0xa0000, materializing the ~60 KB zero gap (0x91440→0xa0000) in the file.
+xld also carries more symbols on aarch64 (`.symtab` 3,653 → 3,840 entries and 87,672 → 92,160 B;
+`.strtab` 68,358 → 63,227 B), more relative relocations (`.rela.dyn` 22,224 → 22,368 B, 926 → 932
+for `lua`; 14,088 → 14,256 B, 587 → 594 for `luac`), `.got` 280 → 320 (`lua`) and 152 → 200
+(`luac`), `.text` 442,536 → 442,532 (-4 B), `.rodata.cst16` +160 and `.rodata.str1.1` +14 (`lua`).
+Entries `0x31688` → `0x31728` (`lua`), `0x264e8` → `0x265a8` (`luac`); program headers 10 → 9
+(4 → 3 LOAD), sections 38 → 32; `.dynamic` 19 → 12 with `DT_FLAGS` `BIND_NOW` only vs mold
+`BIND_NOW STATIC_TLS`, and `sh_link=0` (the known readelf `Link field (0) should index a string
+section` warning).
+
+Timing (2 alternating rounds, wait4 harness, `--cpus 1 --memory 6g`, host load1 0.16–0.23;
+interpreted rows one round at load1 0.23–0.42):
+
+| product | linker | round | wall s | user s | sys s | max RSS KB |
+|---|---|---|---|---|---|---|
+| `lua` | mold 3.1.0 `--no-fork` | 1 / 2 | 0.02 / 0.02 | 0.01 / 0.01 | 0.01 / 0.00 | 22,652 / 29,032 |
+| `lua` | xld hybrid | 1 / 2 | 0.58 / 0.47 | 0.39 / 0.38 | 0.10 / 0.06 | 140,576 / 140,816 |
+| `lua` | xld interpreted | 1 | 5.64 | 4.94 | 0.44 | 534,424 |
+| `luac` | mold 3.1.0 `--no-fork` | 1 / 2 | 0.02 / 0.02 | 0.01 / 0.01 | 0.01 / 0.00 | 28,920 / 29,128 |
+| `luac` | xld hybrid | 1 / 2 | 0.45 / 0.43 | 0.36 / 0.35 | 0.05 / 0.04 | 140,764 / 140,816 |
+| `luac` | xld interpreted | 1 | 4.38 | 3.98 | 0.21 | 550,760 |
+
+Hybrid vs interpreted: 10.7x wall / 12.8x user CPU on `lua` (3.8x lower RSS) and 9.7x / 11.4x on
+`luac`; hybrid vs mold: ~26x wall and ~38x user CPU on `lua` (~22x / 36x on `luac`), ~5x RSS —
+the tiny 5.3 MB input makes the 0.02 s mold link and the ~140 MB xld runtime baseline dominate.
+
+Compatibility (aarch64): `verify.xsh` exit 0 on all four outputs; `compare.xsh` exits 1 on both
+with exactly the same five expected static-PIE lines as x86_64 (missing `.hash`, `.gnu.hash`,
+`.dynsym`, `.dynstr`, `.relro_padding`). Smoke identical on mold and xld for `lua -v`, `-e`
+arithmetic, the full `exercise.lua` source and bytecode runs (`LUA_FIXTURE_OK alloc=32651
+buffer=10 file=11 require=cached child=ok utf8=2`, stderr `LUA_FIXTURE_STDERR`), `luac -v`, and
+byte-identical 5,496 B bytecode files. No refusals or diagnostics; no xld defects found (the
+aarch64 size delta is the single-RW-LOAD zero padding and extra aarch64 symbols, not a malformed
+output).
+
+The Rust consumer on aarch64 (same crate and recipe with `-C target-cpu=generic
+-C target-feature=+aes,+sha2 -C link-arg=-static-pie`): 61-line resolved argv (62 captured with
+the adapter's `--trace` dropped); 32 direct inputs = 18 objects (42,912 B) + 11 rlibs
+(2,371,606 B) + 3 archives (5,200,500 B) = 7,615,018 B. mold 3.1.0 produces 430,080 B
+`8a978b014bc2aa14503c5857fe300598401bba036338fa3ca7452e2b4fb243bb` (= the cargo build
+product); xld hybrid produces 483,888 B
+`7fcefc0578ecb1fdd2d45b210b68d7974548da87a8045168ac56561c8caa35a8` (+53,808 B, +12.51 %) and the
+interpreted xld produces the identical `7fcefc05…` bytes. Timing (2 rounds, load1 0.73): mold
+`--no-fork` 0.02 / 0.02 s wall, 0.01 / 0.01 s user, 0.00 / 0.01 s sys, 32,472 / 32,472 KB RSS;
+xld hybrid 0.60 / 0.58 s wall, 0.50 / 0.46 s user, 0.05 / 0.07 s sys, 140,704 / 140,896 KB RSS;
+interpreted (1 round, load1 0.57→0.60) 5.08 s wall, 4.72 s user, 0.21 s sys, 549,364 KB RSS
+(hybrid vs interpreted 8.6x wall, 9.7x user CPU). `verify.xsh` exit 0 on both; `compare.xsh`
+exits 1 with only the five expected section lines (no `__tls_get_addr` line on aarch64). readelf
+deltas: program headers 11 → 10, sections 34 → 28, entry `0x1bd08` → `0x1be28`, `.text` 0x33f00
+→ 0x33efc (-4 B), `.rodata` 0x9e8 unchanged, `.rodata.cst16` 0x1a0 → 0x240 (+160), `.rela.dyn`
+2,472 → 2,496 B (407 → 417 relative relocations), `.got` 208 → 280, `.symtab` 3,064 → 3,274
+entries (73,536 → 78,576 B), `.strtab` 76,003 → 69,595 B, `.dynamic` 20 → 13 entries
+(`sh_link=0`, `DT_FLAGS` `BIND_NOW` only), `.data` 0x16b0 and `.bss` 0xe7c1 unchanged; the
++53,808 B file delta is again the single RW LOAD's ~55 KB page-gap padding (`.data` at file
+offset 0x50000 vs mold 0x426c0). Smoke prints `rustcrabc argv=1 sort=[1, 2, 3] answer=42` on
+both.
+
 ### Workload 3 follow-up: xsht and stuff CLIs (x86_64 Linux, musl)
 
 `xsht` (xsh source `0a7fcdc96`, `verification` profile `opt-level 2, lto false, codegen-units
