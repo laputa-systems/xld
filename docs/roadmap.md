@@ -172,7 +172,17 @@ aarch64 quiet-window perf 15.55 s / 1,472 ticks at load 4.7-5.1 (supersedes the 
 18.50 s / 1,740), allocations flat (within 0.02%) and output identical, quality and coverage
 baselines re-recorded; ARM64 hybrid conformance qualified
 at the previous pin (both architectures 559/559 and 513/513 in-gate cases pass with the hybrid
-linker). The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
+linker). The pin `release-866a71b52` (#1810 warm prepared-cache work, #1812 docs) followed at
+`931fddc` (locks `639064f`, image `xld-lab:a8529767156a9a89`): both native matrices clean,
+x86_64 perf 32.57 s / 3,129 ticks at load 3-5 (allocations -0.36% bytes / -0.37% count, peak
+-0.71%), aarch64 quiet-slot perf 15.89 s / 1,493 ticks at load 2.9-3.6 (allocations -0.25% /
+-0.19%, peak -0.64%), output identical, quality baseline re-recorded (search 14 ms, merge
+12 ms; not load-inflated), coverage header at `4f9759c`/`7b8199fdc`: 1,270 functions. The
+Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
+fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
+four defects it found (`5cbb7b9` non-ALLOC OS-specific section admission, `1b8699b` RELRO
+closed at `.tbss`, `d3f76b0` segment memory-size check, `4f9759c` merged-section entry picked
+by the addend offset like the donor). The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
 is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
 in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
 compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh

@@ -955,6 +955,39 @@ load-caveat `351069fe4` record 18,502 / 1,740 and `dab860e79` 15,507 / 1,525; al
 output SHA `f6adabb3…` identical, verify/behavior/compare ok, ratchet clean. This row supersedes
 the load-caveat `351069fe4` aarch64 record.
 
+## Pin `release-866a71b52` (#1810 warm prepared cache, #1812 docs)
+
+`931fddc` pinned `release-866a71b5236e0be59e059eba16abb8e79a5d4c27` (18 assets): #1810 warm
+prepared-cache work (seal/proof digest reuse, bulk scalar column decode, first-call cuts in
+`indexed/full/*`; no codegen or native-lex runtime change) and #1812 docs, on top of
+`7455894643`. Lab image `xld-lab:a8529767156a9a89`; both locks refrozen in `639064f` (x86_64
+xsh `6c091cb5…` xsht `8858c381…`, aarch64 xsh `4f289937…` xsht `8dcaf442…`).
+
+x86_64 at the pin: matrix 433/433 dynamic, 36/36 ladder native, 36/36 emulated, 54/54 static,
+no recorded pass lost. Perf at host load 3.2-4.6 (in-VM 3.6-4.6, 3 rounds 32,572 / 32,556 /
+33,410 ms): **wall 32,572 ms / 3,129 ticks** (`select` 1,367, `merge` 682, `relocate` 539,
+`gc` 161, `resolve` 114, `layout` 105, `dynamic` 64), within host-state noise of `7455894643`
+(32,221 / 3,125 at load 5-9); allocations **7,170,659,356 B / 33,844,094 count** (-0.36% /
+-0.37%), peak 225,038,982 (-0.71%), output SHA `e710c9c1…` identical, ratchet clean. Quality
+baseline re-recorded at the pin (in-VM load 9-18): search 4,747/14/5 ms, adler 617/31/0,
+wordmix 1,409/3/1, listsum 88/3/0, elfread 2,747/34/1, merge 6,621/12/5 (interpreter / native /
+Rust; the interpreter column matches or beats `7455894643`'s 5,518/705/1,475/92/2,860/6,597, so
+the record is not load-inflated; native within the 1.6x bound on every kernel).
+
+aarch64 at the pin: matrix 395/395 dynamic, 36/36 ladder native, 36/36 emulated, 46/46 static,
+no recorded pass lost. The perf row was re-recorded in a short slot once Transfusion's run-c
+finished (host load 3.61→2.86, in-VM load 0.43/0.5; a first attempt at load 4.56 while run-c
+was still running gave 16,684 / 1,562 and was overwritten): **wall 15,886 ms / 1,493 ticks**
+(rounds 15,880 / 15,886 / 15,930 ms; `select` 2,427, `merge` 4,366, `relocate` 4,350, `gc`
+984, `resolve` 749, `layout` 759, `dynamic` 375, `prepass` 232, `emit` 563, total 14,933 ms),
+vs 15,551 / 1,472 at `7455894643` (+2.2% wall / +1.4% ticks, host noise); allocations
+**7,585,309,952 B / 35,307,441** (-0.25% / -0.19%), peak 249,425,510 (-0.64%), output SHA
+`f6adabb3…` identical, verify/behavior/compare ok, ratchet clean.
+
+`coverage.tsv` header at the pin (`xld=4f9759c pin=866a71b52 translator=7b8199fdc`): 1,270 of
+1,459 functions compiled (86.07% weighted), same compile set. Whole-program/hybrid gates were
+last run at `351069fe4` and `554579b72`; the intervening compiler changes are runtime-only.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of

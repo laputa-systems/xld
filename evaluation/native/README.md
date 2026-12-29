@@ -736,7 +736,10 @@ user) vs native 10.9/10.1 s wall (10.6/9.9 s user, RSS 298 MB), boundary 888,615
 1.35-1.54 s, `interpreted_calls=0`, byte-identical output. At `0a7fcdc960` (#1812 docs on it):
 1,270 functions; load 14.4-15.5: interpreter 44.1/44.9 s wall (43.7/44.5 s user) vs native
 9.32/8.52 s wall (9.05/8.39 s user, RSS 290-294 MB), boundary 888,615 crossings 1.14-1.35 s,
-`interpreted_calls=0`, byte-identical output.
+`interpreted_calls=0`, byte-identical output. At `7b8199fdc7` (#1814 secret-prompt fix on it):
+1,270 functions, native-program builds; bench at load 26-36: interpreter 53.9/47.3 s wall
+(52.0/46.9 s user) vs native 9.89/10.14 s wall (9.37/9.99 s user, RSS 290-297 MB), boundary
+888,615 crossings ~1.2 s, `interpreted_calls=0`, byte-identical output.
 Whole-program gate at `351069fe4`: default compiles and hybrid compiles (1,352 fns, boundaries
 line) and the fixture output SHA equals the interpreter's in both modes.
 
