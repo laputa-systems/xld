@@ -16,6 +16,8 @@
 #   GATE_TARGET host directory for the cargo target cache (required for incremental builds)
 #   GATE_WORK  host directory for the chain logs and outputs (default: $XLD_REPO/.work/tmp/native-gate)
 #   GATE_FIXTURE  run the fixture (1, default) or only check that the generated program compiles (0)
+#   GATE_HYBRID   package with `--hybrid` (1) instead of the default translation (0, default); the
+#                 package log must then show a `boundaries:` line
 # Exit: 0 compiled and (if GATE_FIXTURE=1) ran with identical output SHA; 1 otherwise.
 set -eu
 
@@ -27,6 +29,7 @@ RUN_IMG=${GATE_RUN_IMAGE:-$IMG}
 TARGET=${GATE_TARGET:?GATE_TARGET is required}
 WORK=${GATE_WORK:-$XLD/.work/tmp/native-gate}
 FIXTURE=${GATE_FIXTURE:-1}
+HYBRID=${GATE_HYBRID:-0}
 REF=${XSH_REF:-origin/master}
 
 mkdir -p "$WORK"
@@ -53,8 +56,14 @@ LEX="$TARGET/x86_64-unknown-linux-musl/verification/native-lex"
 rm -rf "$WORK/package"
 mkdir -p "$WORK/package"
 echo "native-gate: packaging xld src/main.xsh $(date -u +%H:%M:%S)"
-"$LEX" package "$XLD/src/main.xsh" "$WORK/package" > "$WORK/package.log" 2>&1 || { echo "native-gate: package failed" >&2; tail -5 "$WORK/package.log" >&2; exit 1; }
-grep -m1 '^compiled:' "$WORK/package.log" || true
+if [ "$HYBRID" = "1" ]; then
+    "$LEX" package --hybrid "$XLD/src/main.xsh" "$WORK/package" > "$WORK/package.log" 2>&1 || { echo "native-gate: hybrid package failed" >&2; tail -5 "$WORK/package.log" >&2; exit 1; }
+    grep -m1 '^compiled:' "$WORK/package.log" || true
+    grep -m1 '^boundaries:' "$WORK/package.log" || { echo "native-gate: hybrid package printed no boundaries line" >&2; exit 1; }
+else
+    "$LEX" package "$XLD/src/main.xsh" "$WORK/package" > "$WORK/package.log" 2>&1 || { echo "native-gate: package failed" >&2; tail -5 "$WORK/package.log" >&2; exit 1; }
+    grep -m1 '^compiled:' "$WORK/package.log" || true
+fi
 [ -s "$WORK/package/compiled.rs" ] || { echo "native-gate: package produced no compiled.rs" >&2; exit 1; }
 
 echo "native-gate: building native-program $(date -u +%H:%M:%S)"
