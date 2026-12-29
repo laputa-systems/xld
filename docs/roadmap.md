@@ -168,7 +168,17 @@ parallel: keep closing genuine translator gaps and shift optimization capacity t
 generated code quality (typed arithmetic, container access, polling overhead) using the
 evaluation/native/quality Rust-parity kernels (`conformance/quality.tsv`, `make quality`) and
 the whole-program xld gate, recording measured deltas as codegen work lands. No
-linker-specific compiler exceptions, PGO or safety-semantic relaxation.
+linker-specific compiler exceptions, PGO or safety-semantic relaxation. Both lanes landed on
+XSH master on 2026-12-28 and were measured on the unchanged linker: the codegen lane (#1792,
+`93c3c8301`) roughly halves the native/Rust gap (ratchet search 102->65 ms, merge 78->59 ms;
+larger-count slopes 1.80x-2.72x: search 1.80x, adler 2.16x, wordmix 2.72x, listsum 2.15x,
+elfread 2.00x, merge 1.88x; `evaluation/native/quality/README.md`), and the hybrid boundary
+(#1793, `5f61f6097`, opt-in `--hybrid`) admits `apply.relocated` and its demangler chain:
+1,307 of 1,459 functions compiled (96.33% profile-weighted), fixture 5.2 s wall against 9.8 s
+non-hybrid native and 44 s interpreted (output byte-identical), native->interpreted boundary
+52,961 calls / 1.6 s (~30 us per call); the only top-25 interpreted function left is
+`merge.collect` (nested store), and the next unlock list is a checked or compound store,
+block-without-value, recursion, record-target-not-key-value (`evaluation/native/README.md`).
 
 ### Known gaps to carry into later units
 
