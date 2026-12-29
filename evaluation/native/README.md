@@ -722,7 +722,12 @@ user). Boundary `calls=10254 ns=1272267003 interpreted_calls=2531 interpreted_ns
 (round 2: `ns=1311685092`, `interpreted_ns=96609157`) — the inclusive boundary time fell from
 6.45 s to 1.27 s. The default (non-hybrid) build at the same load: 5.89/5.94 s wall (5.80/5.85 s
 user, RSS 303 MB) against interpreter 30.1/29.6 s — 5.1x wall (3.8x at #1798), boundary 888,615
-crossings 0.77/0.78 s (was 2.49/2.46 s). Output SHA `e710c9c1…` identical everywhere.
+crossings 0.77/0.78 s (was 2.49/2.46 s). Output SHA `e710c9c1…` identical everywhere. At
+`554579b72` (#1805 guest-memory ownership, #1804 net.wait_any, #1803 on #1806), default chain:
+1,270 of 1,459 functions; load 10.8-13.3: interpreter 42.2/37.8 s wall (41.8/37.6 s user) vs
+native 8.43/8.24 s wall (8.30/8.13 s user, RSS 301 MB), boundary 888,615 crossings 1.10-1.12 s
+inclusive, `interpreted_calls=0`, byte-identical output. (The pin target `release-554579b72` will
+carry #1800 + #1804 + #1805 + #1806 + #1803.)
 Whole-program gate at `351069fe4`: default compiles and hybrid compiles (1,352 fns, boundaries
 line) and the fixture output SHA equals the interpreter's in both modes.
 
