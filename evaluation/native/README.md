@@ -499,7 +499,10 @@ with the default translation unchanged: 1,220 functions and 83.00% weighted, loa
 interpreter 41.6/40.1 s vs native 9.81/9.63 s, RSS 421-423 -> 299-300 MB, boundary 0.99 s for
 1,168,901 calls (~844 ns/crossing) — the codegen lane's gains are measured by the quality
 ratchet and slopes at `evaluation/native/quality/README.md`; the whole-linker fixture is
-dominated by the interpreted `apply.relocated` path and by host load) the package compiles 1,220 of 1,459
+dominated by the interpreted `apply.relocated` path and by host load; at `e1017cb0f`, #1793/#1794/
+#1795 with the default translation unchanged: 1,220 functions, load 13.7-17.1: interpreter
+38.9/38.0 s vs native 9.05/8.63 s, boundary 0.90-0.92 s for 1,168,901 calls with
+`interpreted_calls=0`) the package compiles 1,220 of 1,459
 functions (83.61%, +52) and profile-weighted exclusive time jumps to **83.00%** (40.17 s of
 48.39 s, +5.87 pp). The new set covers almost everything that was refused for owned lists:
 `contracts/object.xsh.concat_symbols`, `layout/merge.xsh.rewrite` (1.01 s), `layout/arrange.xsh.gather`,
