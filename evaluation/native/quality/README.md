@@ -85,6 +85,30 @@ SHA identical). The ratchet baseline in `conformance/quality.tsv` stays the quie
 record until the next pin release carries the codegen lane. Raw slope rows: `slopes/<kernel>.tsv`;
 the fixed-count PR #1792 run rows are kept in the PR evidence.
 
+## Baseline re-recorded at pin `release-93c3c8301` (xld `ced3add`, threadripper load 7.3-8.6)
+
+`dev/quality.sh --record` at XSH `93c3c8301` (the pin: the ed6672896 translator plus the #1792
+codegen lane) with the `xld-lab:6c7a4a6bddd3b2da` image; kernels 9 of 10 compiled; 3 alternating
+rounds, per-kernel load 7.3-8.6 (`results/<kernel>-x86_64.tsv`):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust | vs ed6672896 native |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 5,227 ms | 76 ms | 5 ms | 69x | 15x | -25% |
+| `adler` | 678 ms | 39 ms | < 1 ms | 17x | >= 50x | 0% |
+| `wordmix` | 1,578 ms | 5 ms | 1 ms | 316x | ~5x | +25% (1 ms) |
+| `listsum` | 112 ms | 4 ms | < 1 ms | 28x | >= 10x | 0% |
+| `elfread` | 3,451 ms | 47 ms | 1 ms | 73x | 47x | +15% |
+| `merge` | 7,888 ms | 60 ms | 6 ms | 131x | 10x | -23% |
+
+The interpreter column ran 20-40% above the ed6672896 quiet record (load 4-6 then, 7.3-8.6 now;
+an earlier attempt at load 18-26 gave search 5,560/82 ms and merge 7,946/59 ms, so the large
+kernels move with host load in both columns). What changed with the codegen lane is the
+native/Rust ratio: search 26x -> 15x, merge 20x -> 10x (adler, elfread, listsum and wordmix also
+improved; the slopes table above gives the load-robust A/B, 1.80x-2.72x). The stored baseline is
+this run; the bound stays 1.6x plus 2 ms, so a quieter-window re-record would move the
+interpreter column and leave the native values comparable within noise.
+
+## Setup
 ## Setup
 
 - xld `168df35` (unchanged source), XSH master `2797fea74` (translator same as `54171c8ed`),

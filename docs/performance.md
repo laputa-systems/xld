@@ -874,6 +874,8 @@ combined run with `conformance/quality.tsv`:
   codegen improvements and regressions are visible per run).
 
 `--record` (or `make quality-record`) rewrites the target's baseline rows and the raw kernel TSVs
-under `evaluation/native/quality/results/`. The current x86_64 baseline is the run at XSH
-`2797fea74` recorded in the README there: native is 14-253x faster than the interpreter and
-1.3-50x slower than Rust (the word-mix loop is closest, the byte loop and field reader furthest).
+under `evaluation/native/quality/results/`. The current x86_64 baseline is the run at the
+`93c3c8301` pin (the first codegen lane, #1792; threadripper load 7.3-8.6) recorded in the README
+there: native is 17-316x faster than the interpreter and 5-50x slower than Rust (word-mix ~5x,
+merge 10x, search 15x, elfread 47x; the codegen lane took search from 26x and merge from 20x,
+and the larger-count slopes A/B is 1.80x-2.72x).
