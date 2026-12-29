@@ -117,3 +117,75 @@ Scaling signal: 2x the fixture's input bytes (73.0 vs 35.1 MB) took ~2.7x the fi
 interpreted user CPU (79-118 s vs 30 s) and ~3x its hybrid user CPU (5.3 s vs 1.7 s).
 
 Results are added below as each workload is measured.
+
+### Workload 1: complete XSH runtime link (xsh product, x86_64 Linux musl)
+
+Bundle: the XSH link-hooks bundle (`xld-link-hooks`, XSH master `7b8199fdc7`, rustc
+1.102.0-nightly, mold 3.1.0): the full `xsh` binary closure with the dist link args and
+build-std, ordinary ELF objects (no LTO), no exclusions; `verification` profile instead of
+the dist fat-LTO profile (LTO objects are bitcode). Two libc variants: stock musl and
+Crabc's sealed static product (the Crabc closure is built with `--cfg=rustix_use_libc`,
+the musl closure without). The bundle's `argv-flat.txt` expands every rlib to its objects
+in archive order with `<objects>`, `<libc>`, `<out>` placeholders; both linkers get the
+same resolved argv. Oracle: mold 3.1.0 flat relink reproduces `oracle.txt` exactly.
+xld candidate: main `4f9759c` interpreted (pinned XSH `866a71b52` in
+`xld-lab:a8529767156a9a89`) and hybrid (`package --hybrid`: 1,352 of 1,459 functions, 33
+sites in 24 functions, 110,748,456 B). Scripts: `~/fleet-link/w1/run.sh` on threadripper;
+text copies under `.work/tmp/fleet-link/w1/` on the Mac (disposable).
+
+#### x86_64 musl
+
+Inputs: 3,446 objects, 105,725,648 B; provider `libc-stock.tar` (`lib/musl/libc.a`
+2,403,614 B, `lib/libunwind.a` 132,782 B); argv 3,480 lines.
+
+| linker | exit | bytes | SHA-256 |
+|---|---|---|---|
+| mold 3.1.0 (oracle, flat relink) | 0 | 42,919,864 | `7315085461172098…15fba7bf` (= `oracle.txt`) |
+| xld interpreted | 0 | 41,880,720 | `3818e01673d033a7…e9d935d08` |
+| xld hybrid | 0 | 41,880,720 | `3818e016…` (identical) |
+
+xld is 1,039,144 B smaller than mold (-2.42%). Compatibility: `verify.xsh` exit 0 on both;
+`--version` and `xshi` smoke (`echo ok`, `print (1 + 2)` → `3`; argv[0] dispatch through a
+`xshi` symlink) identical; readelf clean on both. Structural deltas (mold → xld): program
+headers 11 → 10 (3 vs 4 PT_LOAD: xld keeps one RW LOAD where mold splits at the page),
+sections 36 → 35 (no `.relro_padding`), `.symtab` 1,437,216 B / 59,884 → 1,295,856 B /
+53,994 entries, `.strtab` 8.32 → 7.40 MB; merged tables differ in size (`.rodata.cst16`
++14,832, `.rodata.cst32` +3,296, `.rodata.cst4` +584, `.rodata.cst8` +400, `.rodata.str1.1`
++4,601, `.text` -192): the donor picks merged entries the same way, the difference is
+layout order/alignment of the merged tables. `compare.xsh` is ET_EXEC-only and does not
+judge static PIE (follow-up).
+
+Timing (3 alternating rounds, threadripper, load1 6-45):
+
+| linker | wall median | user median | max RSS median |
+|---|---|---|---|
+| mold 3.1.0 | 10.96 s (8.99 / 11.58 / 10.96) | 9.85 s | 6.8 MiB |
+| xld hybrid | 176.98 s (176.98 / 235.25 / 175.72) | 175.35 s | 1.16 GiB |
+| xld interpreted (1 round) | 511.40 s | 503.79 s | 1.12 GiB |
+
+Hybrid vs mold: 16.1x wall, 17.8x user CPU, 178x max RSS; interpreted vs hybrid: 2.89x wall.
+All rounds exit 0, outputs identical per linker. **ICF is 86-89% of xld's CPU** (156.0 s of
+176.2 s in round 1; interpreted ICF 392.4 s of 505.1 s = 77.7%); every other phase except the
+pre-link preparation (11 s) is under 4 s (select 0.78, gc 2.24, resolve 1.56, dynamic 3.56,
+relocate 1.57, layout 0.45, merge 0.52). In the runtime fixture the same engine spends 1-2
+ms in ICF (0-2 ticks of 10 ms); the complete product's 3,446 objects and many identical
+functions turn ICF into the dominant cost.
+
+#### x86_64 crabc — a fourth defect, fixed (`44168a9`)
+
+The Crabc variant first refused: `xld: error: undefined symbol: __tls_get_addr` (437
+references from `R_X86_64_TLSLD` + `R_X86_64_PLT32 __tls_get_addr` local-dynamic TLS
+sequences in the xsh runtime objects; the Crabc `libc.a` does not define `__tls_get_addr`,
+stock musl's does). The donor relaxes every TLSLD sequence in a static link and records no
+reference to its paired call; xld's undefined check ran before the relocation-time rewrite
+and reported the call. Fixed in `44168a9`: `tls.rewritten` (the existing rewrite predicate,
+lifted out of `apply.xsh`) is used by `unresolved.references` to skip the call absorbed by a
+rewritten general-dynamic or local-dynamic sequence (Amd64); a shared output still reports
+it. New test `a_relaxed_local_dynamic_sequence_does_not_report_its_tls_get_addr_call`.
+
+#### Old snapshot context
+
+On the earlier bundle snapshot (`0a7fcdc96`) the musl link first refused on the
+`.rodata.cst4` merge defect fixed in `4f9759c` (see the roadmap section); after that fix
+xld linked the musl product there (41,910,232 B, `959f82e9…`; mold flat 42,953,128 /
+`0d986d0c…`); medians mold 10.17 s, xld hybrid 177.56 s, interpreted 9m59 s.
