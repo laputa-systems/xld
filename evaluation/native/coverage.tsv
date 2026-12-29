@@ -1,7 +1,7 @@
-# native-coverage	x86_64	xld=34a771f	pin=351069fe4	translator=351069fe4	workload=runtime-fixture(1217 objects,35.1 MB)	profile=xsht profile --json of xsh src/main.xsh
+# native-coverage	x86_64	xld=1eb9447	pin=7455894643	translator=7455894643	workload=runtime-fixture(1217 objects,35.1 MB)	profile=xsht profile --json of xsh src/main.xsh
 summary	compiled=1270	interpreted=189	compiled_percent_x100=8704	weighted_exclusive_percent_x100=8607	total_exclusive_ns=48388122720	compiled_exclusive_ns=41648347564
 hotspot	1	6887170485	142	Y	src/codec/inflate.xsh.decode	compiled
-hotspot	2	4412738728	91	n	src/reloc/apply.xsh.relocated	a call to /home/josh/repos/laputa-systems/xld/.work/tmp/native-lane/xld/src/reloc/apply.xsh.got_relaxation, which is not covered
+hotspot	2	4412738728	91	n	src/reloc/apply.xsh.relocated	a call to /xld/src/reloc/apply.xsh.got_relaxation, which is not covered
 hotspot	3	3256636229	67	Y	src/codec/inflate.xsh.zlib	compiled
 hotspot	4	3014872455	62	Y	src/codec/inflate.xsh.take	compiled
 hotspot	5	1666466621	34	Y	src/codec/inflate.xsh.build	compiled
@@ -27,16 +27,16 @@ hotspot	24	467184799	9	Y	src/debug/xxh3.xsh.accumulate_512	compiled
 hotspot	25	436103084	9	Y	src/layout/arrange.xsh.admitted	compiled
 hotspot	26	429352186	8	Y	src/resolve/gc.xsh.collect	compiled
 hotspot	27	404165535	8	Y	src/codec/adler32.xsh.compute	compiled
-hotspot	28	368072261	7	n	src/resolve/symbols.xsh.definition	a call to /home/josh/repos/laputa-systems/xld/.work/tmp/native-lane/xld/src/demangle/demangle.xsh.shown, which is not covered
+hotspot	28	368072261	7	n	src/resolve/symbols.xsh.definition	a call to /xld/src/demangle/demangle.xsh.shown, which is not covered
 hotspot	29	367845252	7	Y	src/layout/merge.xsh.collect	compiled
 hotspot	30	362120943	7	Y	src/layout/arrange.xsh.gather	compiled
 construct	which is not covered	4780810989	98	2
-construct	a call to /home/josh/repos/laputa-systems/xld/.work/tmp/native-lane/xld/src/reloc/apply.xsh.got_relaxation	4412738728	91	1
-construct	a call to /home/josh/repos/laputa-systems/xld/.work/tmp/native-lane/xld/src/demangle/demangle.xsh.shown	368072261	7	1
+construct	a call to /xld/src/reloc/apply.xsh.got_relaxation	4412738728	91	1
+construct	a call to /xld/src/demangle/demangle.xsh.shown	368072261	7	1
 unlock	1	84968372	12	862	recursion
 unlock	2	6745881	1	862	ExprPathReadBytes
 unlock	3	4693751	3	862	ExprSelfCall
-unlock	4	296076	1	862	membership of Tag("/home/josh/repos/laputa-systems/xld/.work/tmp/native-lane/xld/src/demangle/cpp.xsh.Shape") in List(Tag("/home/josh/repos/laputa-systems/xld/.work/tmp/native-lane/xld/src/demangle/cpp.xsh.Shape"))
+unlock	4	296076	1	862	membership of Tag("/xld/src/demangle/cpp.xsh.Shape") in List(Tag("/xld/src/demangle/cpp.xsh.Shape"))
 unlock	5	145336	1	862	ExprCapture
 unlock	6	83418	1	862	a parameter of Path
 unlock	7	71918	1	862	ExprPathReadText

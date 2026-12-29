@@ -1,12 +1,12 @@
-# native-quality	elfread	count=1000000	rounds=3	start_load=17.48
+# native-quality	elfread	count=1000000	rounds=3	start_load=22.84
 # columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
-run	elfread	1000000	interpreter	round=1	load=16.32	exit=0	wall_ms=2562	user_ms=2557	system_ms=1	max_rss_bytes=26316800	value=32123895952
-run	elfread	1000000	xsh-native	round=1	load=16.32	exit=0	wall_ms=32	user_ms=30	system_ms=1	max_rss_bytes=30134272	value=32123895952
-run	elfread	1000000	rust	round=1	load=16.32	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=23994368	value=32123895952
-run	elfread	1000000	rust	round=2	load=16.32	exit=0	wall_ms=1	user_ms=0	system_ms=0	max_rss_bytes=23994368	value=32123895952
-run	elfread	1000000	xsh-native	round=2	load=16.32	exit=0	wall_ms=32	user_ms=32	system_ms=0	max_rss_bytes=29806592	value=32123895952
-run	elfread	1000000	interpreter	round=2	load=16.32	exit=0	wall_ms=2529	user_ms=2520	system_ms=3	max_rss_bytes=23994368	value=32123895952
-run	elfread	1000000	interpreter	round=3	load=15.17	exit=0	wall_ms=2563	user_ms=2558	system_ms=1	max_rss_bytes=23994368	value=32123895952
-run	elfread	1000000	xsh-native	round=3	load=15.17	exit=0	wall_ms=34	user_ms=33	system_ms=1	max_rss_bytes=29671424	value=32123895952
-run	elfread	1000000	rust	round=3	load=15.17	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=23994368	value=32123895952
-# end_load	15.17
+run	elfread	1000000	interpreter	round=1	load=22.84	exit=0	wall_ms=2782	user_ms=2777	system_ms=1	max_rss_bytes=26345472	value=32123895952
+run	elfread	1000000	xsh-native	round=1	load=22.84	exit=0	wall_ms=36	user_ms=33	system_ms=2	max_rss_bytes=28745728	value=32123895952
+run	elfread	1000000	rust	round=1	load=22.84	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=23920640	value=32123895952
+run	elfread	1000000	rust	round=2	load=22.84	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=23920640	value=32123895952
+run	elfread	1000000	xsh-native	round=2	load=22.84	exit=0	wall_ms=35	user_ms=32	system_ms=3	max_rss_bytes=28151808	value=32123895952
+run	elfread	1000000	interpreter	round=2	load=21.89	exit=0	wall_ms=2970	user_ms=2961	system_ms=5	max_rss_bytes=23920640	value=32123895952
+run	elfread	1000000	interpreter	round=3	load=20.69	exit=0	wall_ms=2863	user_ms=2860	system_ms=0	max_rss_bytes=23920640	value=32123895952
+run	elfread	1000000	xsh-native	round=3	load=20.69	exit=0	wall_ms=36	user_ms=35	system_ms=1	max_rss_bytes=28745728	value=32123895952
+run	elfread	1000000	rust	round=3	load=20.69	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=23920640	value=32123895952
+# end_load	20.69

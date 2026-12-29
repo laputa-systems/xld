@@ -1,9 +1,9 @@
 # Performance baseline for the runtime fixture; updated by make perf-record after a paired run.
-baseline	x86_64	mold	wall_ms=168	user_system_ms=3	max_rss_bytes=40914944	output_bytes=6418552	output_sha256=b6a8f8d86c807b9bc674631ba01b39d2fec79ff8181656d03eaf16f906ff27ed
-baseline	x86_64	xld	wall_ms=30081	user_system_ms=29936	max_rss_bytes=424325120	output_bytes=6393936	output_sha256=e710c9c1af50721bd9e6d7b393675ff9939741f558f8becace57c7c4f1417538	exec_alloc_bytes=7196474723	exec_alloc_count=33968308	exec_peak_bytes=226638222
-baseline	x86_64	phase_wall_ms	load=76	select=13254	prepass=373	gc=1549	icf=1	merge=6626	resolve=1232	dynamic=652	resolve2=71	layout=1032	relocate=5300	pack=37	emit=357	stamp=1	publish=32	total=30593
-baseline	x86_64	phase_cpu_ticks	load=8	select=1323	prepass=37	gc=154	icf=1	merge=661	resolve=123	dynamic=64	resolve2=7	layout=103	relocate=528	pack=3	emit=35	stamp=0	publish=3	total=3050
 baseline	aarch64	mold	wall_ms=138	user_system_ms=1	max_rss_bytes=37339136	output_bytes=6827608	output_sha256=d13d3ccd6a8569894647cc386405bf031588df3ed63cd17d14371fc801406bb7
 baseline	aarch64	xld	wall_ms=18502	user_system_ms=18407	max_rss_bytes=428544000	output_bytes=6823728	output_sha256=f6adabb3016114fe943a2f7c15f2857dff119e8e01d9bd0a693eadc7f6ad48bd	exec_alloc_bytes=7604325102	exec_alloc_count=35367064	exec_peak_bytes=251037942
 baseline	aarch64	phase_wall_ms	load=50	select=2749	prepass=272	gc=1120	icf=2	merge=5305	resolve=922	dynamic=425	resolve2=50	layout=866	relocate=4998	pack=17	emit=598	stamp=1	publish=24	total=17399
 baseline	aarch64	phase_cpu_ticks	load=5	select=276	prepass=27	gc=112	icf=0	merge=530	resolve=92	dynamic=42	resolve2=6	layout=86	relocate=500	pack=1	emit=60	stamp=0	publish=3	total=1740
+baseline	x86_64	mold	wall_ms=118	user_system_ms=2	max_rss_bytes=40853504	output_bytes=6418552	output_sha256=b6a8f8d86c807b9bc674631ba01b39d2fec79ff8181656d03eaf16f906ff27ed
+baseline	x86_64	xld	wall_ms=32221	user_system_ms=32078	max_rss_bytes=454680576	output_bytes=6393936	output_sha256=e710c9c1af50721bd9e6d7b393675ff9939741f558f8becace57c7c4f1417538	exec_alloc_bytes=7196511491	exec_alloc_count=33969840	exec_peak_bytes=226638054
+baseline	x86_64	phase_wall_ms	load=114	select=14029	prepass=372	gc=1531	icf=13	merge=6661	resolve=1122	dynamic=638	resolve2=66	layout=1043	relocate=5373	pack=27	emit=395	stamp=13	publish=36	total=31433
+baseline	x86_64	phase_cpu_ticks	load=9	select=1400	prepass=35	gc=153	icf=0	merge=664	resolve=111	dynamic=63	resolve2=5	layout=104	relocate=535	pack=3	emit=39	stamp=0	publish=4	total=3125
