@@ -186,6 +186,31 @@ non-hybrid native and 44 s interpreted (output byte-identical), native->interpre
 `merge.collect` (nested store), and the next unlock list is a checked or compound store,
 block-without-value, recursion, record-target-not-key-value (`evaluation/native/README.md`).
 
+### Campaign phase: native-execution-led optimization (owner steering 2026-12-29)
+
+The 2026-12-29 owner review accepted the hybrid execution result (1,352 of 1,459 functions and
+98.99% profile-weighted coverage with `--hybrid` at `dab860e79`; native->interpreted boundary
+52,961 -> 2,531 calls; fixture ~7.2x faster than the interpreter in user CPU, RSS -34%,
+byte-identical output) and the #1792 codegen gains, and directed the campaign from coverage-led
+to **native-execution-led optimization**:
+
+1. **Profile the hybrid executable itself** instead of historical interpreter profiles:
+   establish a fresh phase- and function-level profile of the hybrid-compiled linker,
+   attribute remaining CPU time, allocations, runtime crossings and memory overhead, and use
+   it to prioritize generic compiler and runtime improvements (concrete findings go to XSH;
+   no linker-specific exceptions).
+2. **Full interpreter-versus-hybrid conformance qualification on AMD64 and ARM64** using the
+   existing admitted matrix: output correctness, diagnostics, interruption guarantees and
+   resource semantics (the hybrid compiler revision is newer than the pinned toolchain —
+   note the pin state in the receipt).
+3. Continue the Rust-parity code-quality campaign (`conformance/quality.tsv`,
+   `evaluation/native/quality/`), emphasizing larger-count paired benchmarks and typed
+   container/byte-processing performance.
+4. Pure XSH, no PGO, no linker-specific intrinsics, no production linker substitution.
+
+Status and receipts: `evaluation/native/README.md` (profile, qualification) and
+`evaluation/native/quality/README.md` (ratchet/slopes); pin state in `tools.toml`.
+
 ### Known gaps to carry into later units
 
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
