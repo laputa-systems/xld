@@ -176,6 +176,35 @@ baseline is this run; the bound stays 1.6x plus 2 ms. #1798's much larger ratche
 (search 76->15 ms, merge 60->15 ms) are recorded in the section above and will be the baseline
 once a pin release carries #1798.
 
+## Codegen round 3 measured: XSH #1806 (master `351069fe4`, xld `11e2388`, threadripper load 18.3-32.3)
+
+#1806 adds `Shape::field_list_store` (`record.field[i] = v` updates the field's list inside the
+record; in place when uniquely owned, COW kept when a snapshot shares the list) and
+`Runtime::bytes_with_handover` (`slot = bytes.with_bytes(slot, offset, patch) ?? slot` moves the
+slot's bytes out and patches in place when sole owner; shared copies; out-of-range restores).
+
+`dev/quality.sh --rounds 3` at `351069fe4` against the `dab860e79` pin baseline (per-kernel load
+18.3-32.3; interpreter column +30-55% above the baseline on this busy host, so only the
+normalised direction is meaningful):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust | vs baseline raw | normalised |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 6,356 ms | **20 ms** | 6 ms | 318x | **3x** | **-70.1%** | ~-78% |
+| `adler` | 800 ms | 44 ms | < 1 ms | 18x | >= 50x | +33.3% | ~0% |
+| `wordmix` | 2,124 ms | 5 ms | 2 ms | 425x | 3x | +25.0% | ~-20% |
+| `listsum` | 113 ms | 3 ms | < 1 ms | 38x | >= 10x | 0% | 0% |
+| `elfread` | 3,577 ms | 43 ms | 1 ms | 83x | 43x | +30.3% | ~-7% |
+| `merge` | 8,073 ms | **18 ms** | 6 ms | 449x | **3x** | **-61.6%** | ~-72% |
+
+Checksums identical across engines, rounds and baseline; `ratchet: x86_64 no regression`
+(`search` 67 -> 20 ms, `merge` 47 -> 18 ms). Note `adler`/`elfread`/`wordmix` rose by about the
+same ratio as the interpreter column (host load), so they are flat once normalised.
+
+Larger-count slopes A/B (`slopes.xsh`, base kernels at `1f621b3a0`, candidate at `351069fe4`,
+Rust parity; 3 alternating rounds; load 17.6-18.3; rows in `slopes-3510/`): candidate equals
+base on all six (0.98-1.01x) — no regression; candidate/Rust: wordmix 1.0x, merge 2.4x,
+search 2.6x, listsum 3.7x, elfread 9.3x, adler >= 50x.
+
 ## Setup
 ## Setup
 
