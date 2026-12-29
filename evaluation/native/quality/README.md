@@ -205,6 +205,26 @@ Rust parity; 3 alternating rounds; load 17.6-18.3; rows in `slopes-3510/`): cand
 base on all six (0.98-1.01x) — no regression; candidate/Rust: wordmix 1.0x, merge 2.4x,
 search 2.6x, listsum 3.7x, elfread 9.3x, adler >= 50x.
 
+## Baseline re-recorded at pin `release-351069fe4` (#1806 codegen round 3; xld `34a771f`, threadripper load 11.7-23.3)
+
+`dev/quality.sh --record` at XSH `351069fe4` (the pin: #1798 + #1806 codegen rounds 2-3, #1796,
+#1800, #1803) with the `xld-lab:164cb92e1a3da0b0` image; kernels 9 of 10 compiled; 3 alternating
+rounds, per-kernel load 11.7-23.3 (`results/<kernel>-x86_64.tsv`):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `search` | 4,380 ms | **11 ms** | 4 ms | 398x | **2.8x** |
+| `adler` | 585 ms | 31 ms | < 1 ms | 19x | >= 50x |
+| `wordmix` | 1,316 ms | 4 ms | 1 ms | 329x | ~4x |
+| `listsum` | 84 ms | 2 ms | < 1 ms | 42x | >= 10x |
+| `elfread` | 2,557 ms | 32 ms | 1 ms | 80x | 32x |
+| `merge` | 6,270 ms | **14 ms** | 5 ms | 448x | **2.8x** |
+
+Native/Rust is now 2.8x (search, merge), ~4x (wordmix), 32x (elfread), >= 50x (adler) — the
+round-2/3 codegen lanes cut search 76 -> 11 ms and merge 60 -> 14 ms since the 93c3c8301 record.
+The larger-count slopes A/B for #1806 (`slopes-3510/`) show no regression against `1f621b3a0`
+(0.98-1.01x on all six).
+
 ## Setup
 ## Setup
 

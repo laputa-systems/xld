@@ -1,0 +1,60 @@
+# perf	x86_64	rounds=3	objects=1217	input_bytes=35138392
+# columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	output_bytes=bytes
+run	x86_64	mold	round=1	load=10.11	exit=0	wall_ms=234	user_ms=0	system_ms=17	max_rss_bytes=40914944	output_bytes=6418552	sha256=b6a8f8d86c807b9bc674631ba01b39d2fec79ff8181656d03eaf16f906ff27ed
+run	x86_64	xld	round=1	load=7.68	exit=0	wall_ms=31668	user_ms=31378	system_ms=187	max_rss_bytes=423493632	output_bytes=6393936	sha256=e710c9c1af50721bd9e6d7b393675ff9939741f558f8becace57c7c4f1417538
+phase	x86_64	round=1	enter	60	104	412524	413568
+phase	x86_64	round=1	load	76454567	112	120184	413568
+phase	x86_64	round=1	select	13329982733	1435	184896	413568
+phase	x86_64	round=1	prepass	13703054936	1472	187008	413568
+phase	x86_64	round=1	gc	15252304977	1626	217956	413568
+phase	x86_64	round=1	icf	15253423176	1627	217956	413568
+phase	x86_64	round=1	merge	21879862747	2288	245428	413568
+phase	x86_64	round=1	resolve	23111873892	2411	264520	413568
+phase	x86_64	round=1	dynamic	23763713032	2475	262524	413568
+phase	x86_64	round=1	resolve2	23834419247	2482	262524	413568
+phase	x86_64	round=1	layout	24866306809	2585	266496	413568
+phase	x86_64	round=1	relocate	30166562974	3113	268708	413568
+phase	x86_64	round=1	pack	30203088067	3116	269612	413568
+phase	x86_64	round=1	emit	30559731448	3151	285500	413568
+phase	x86_64	round=1	stamp	30560793660	3151	285500	413568
+phase	x86_64	round=1	publish	30592614109	3154	285640	413568
+run	x86_64	xld	round=2	load=5.32	exit=0	wall_ms=30081	user_ms=29742	system_ms=194	max_rss_bytes=455544832	output_bytes=6393936	sha256=e710c9c1af50721bd9e6d7b393675ff9939741f558f8becace57c7c4f1417538
+phase	x86_64	round=2	enter	70	102	444268	444268
+phase	x86_64	round=2	load	74730585	110	121376	444868
+phase	x86_64	round=2	select	12874263893	1388	184808	444868
+phase	x86_64	round=2	prepass	13221411900	1422	187140	444868
+phase	x86_64	round=2	gc	14676678910	1566	218184	444868
+phase	x86_64	round=2	icf	14689408961	1566	218184	444868
+phase	x86_64	round=2	merge	20929738426	2188	246896	444868
+phase	x86_64	round=2	resolve	21982783069	2294	266612	444868
+phase	x86_64	round=2	dynamic	22584679305	2353	264588	444868
+phase	x86_64	round=2	resolve2	22644090451	2358	264592	444868
+phase	x86_64	round=2	layout	23621169106	2455	268648	444868
+phase	x86_64	round=2	relocate	28600635939	2951	271000	444868
+phase	x86_64	round=2	pack	28636969027	2953	271932	444868
+phase	x86_64	round=2	emit	28986577628	2988	287344	444868
+phase	x86_64	round=2	stamp	28996808542	2988	287344	444868
+phase	x86_64	round=2	publish	29027457089	2991	287548	444868
+run	x86_64	mold	round=2	load=5.32	exit=0	wall_ms=168	user_ms=1	system_ms=2	max_rss_bytes=40914944	output_bytes=6418552	sha256=b6a8f8d86c807b9bc674631ba01b39d2fec79ff8181656d03eaf16f906ff27ed
+run	x86_64	mold	round=3	load=6.17	exit=0	wall_ms=124	user_ms=0	system_ms=1	max_rss_bytes=40914944	output_bytes=6418552	sha256=b6a8f8d86c807b9bc674631ba01b39d2fec79ff8181656d03eaf16f906ff27ed
+run	x86_64	xld	round=3	load=4.54	exit=0	wall_ms=29404	user_ms=29077	system_ms=163	max_rss_bytes=424325120	output_bytes=6393936	sha256=e710c9c1af50721bd9e6d7b393675ff9939741f558f8becace57c7c4f1417538
+phase	x86_64	round=3	enter	71	100	412680	413592
+phase	x86_64	round=3	load	60541608	107	124080	414380
+phase	x86_64	round=3	select	12436643972	1342	184052	414380
+phase	x86_64	round=3	prepass	12790283045	1376	186320	414380
+phase	x86_64	round=3	gc	14226176760	1518	217748	414380
+phase	x86_64	round=3	icf	14238753830	1518	217748	414380
+phase	x86_64	round=3	merge	20355318267	2129	247764	414380
+phase	x86_64	round=3	resolve	21424377513	2233	268596	414380
+phase	x86_64	round=3	dynamic	22025420155	2292	265688	414380
+phase	x86_64	round=3	resolve2	22083644431	2297	265700	414380
+phase	x86_64	round=3	layout	23053039402	2394	269804	414380
+phase	x86_64	round=3	relocate	27950005470	2881	271948	414380
+phase	x86_64	round=3	pack	27982647843	2884	272904	414380
+phase	x86_64	round=3	emit	28329470892	2919	288544	414380
+phase	x86_64	round=3	stamp	28342008937	2919	288544	414380
+phase	x86_64	round=3	publish	28373099346	2922	288812	414380
+stats	x86_64	exit=0	wall_ms=29598	user_ms=29367	system_ms=181	max_rss_bytes=439619584	output_bytes=6393936	construct_alloc_count=6766228	construct_alloc_bytes=1961578453	construct_peak_bytes=456273876	controller_alloc_count=4	controller_alloc_bytes=2656	exec_alloc_count=33968308	exec_alloc_bytes=7196474723	exec_peak_bytes=226638222
+check	x86_64	verify=ok	behavior=ok
+check	x86_64	verify=ok	behavior=ok
+check	x86_64	compare=ok	compare: equivalent semantics: segments 7 sections 37 symbols 2968 entry 2171392

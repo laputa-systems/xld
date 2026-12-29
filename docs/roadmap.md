@@ -159,7 +159,12 @@ and the hybrid-compiled linker passes the admitted matrix on x86_64
 (`evaluation/native/hybrid-conformance-x86_64.tsv`) with the first hybrid self-profile recorded
 (`evaluation/native/hybrid-profile-1f62.txt`: `version/assign.assign` 43.1% and
 `apply.relocated` 25.9% of stops, leaves `Vec<LoweredValue>::clone` / `memcpy` 77%, the round-3
-codegen target). The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
+codegen target). The pin `release-351069fe4` (#1798 + #1806 codegen rounds 2-3, #1800, #1803)
+followed at `34a771f` (image `xld-lab:164cb92e1a3da0b0`): x86_64 matrix clean, perf 30.08 s /
+3,050 ticks, quality baseline re-recorded (search 11 ms, merge 14 ms; native/Rust 2.8x on both),
+and the round-3 lane closed the profile's two hot spots (assign 43.1% -> 0/104 stops, relocated
+25.9% -> 4.8%; hybrid fixture 1.73/1.78 s wall vs 33.9/35.8 s interpreted, ~20x; phases all
+under 0.4 s; whole-program gate default + hybrid OK; `evaluation/native/README.md`). The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
 is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
 in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
 compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh

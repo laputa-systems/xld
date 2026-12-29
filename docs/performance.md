@@ -881,6 +881,41 @@ output identical; phases select 13.5 s (was 16.6), merge 6.8 s (was 7.5), reloca
 perf rows at this pin are recorded after the sentry quiet window (see `conformance/perf.tsv`
 for the recorded rows).
 
+## Pin `release-351069fe4` (#1798 + #1806 codegen rounds 2-3, #1800, #1803)
+
+`34a771f` pinned `release-351069fe4d2ffecf65c3eb77b41d8d5cde040b80` (18 assets): #1798 (typed-op
+helper inlining, lazy checkpoint/fault spans, inline bytes reads), #1806 (`Shape::field_list_store`
+and `Runtime::bytes_with_handover`), #1796 translator leaves, #1800 SharedMap u16, #1803 cfg-gate
+fix. The review of that release in `tools.toml` verifies the digests; the lab image is
+`xld-lab:164cb92e1a3da0b0` (`dev/lab/tools.sh check` passes on x86_64).
+
+Matrix at the pin: x86_64 dynamic 433/433, ladder 36/36 native and 36/36 emulated, static 54/54,
+no recorded pass lost. The default translation stays at 1,270 of 1,459 functions (86.07%
+profile-weighted; `evaluation/native/coverage.tsv`); the native-execution gains are in the
+generated code: six-kernel ratchet search 76 -> 11 ms, merge 60 -> 14 ms, and the hybrid-compiled
+linker at this master runs the fixture in 1.73/1.78 s wall against 33.9/35.8 s interpreted
+(`evaluation/native/README.md`, #1806 section).
+
+Runtime-only delta, x86_64 (load 8-10) vs the previous pin `dab860e79`:
+
+| pin `351069fe4` vs `dab860e79` (x86_64) | record | previous |
+| --- | ---: | ---: |
+| wall | 30,081 ms | 32,293 ms (-6.8%) |
+| user + system | 29,936 ms | 32,097 ms (-6.7%) |
+| phase CPU ticks | 3,050 | 3,074 (-0.8%) |
+| execution allocation bytes | 7,196,474,723 | 7,196,540,898 (-0.0009%) |
+| allocation count | 33,968,308 | 33,971,066 (-0.008%) |
+| execution peak | 226,638,222 B | 226,638,102 B |
+| max RSS | 424.3 MB | 451.3 MB |
+| output SHA-256 | `e710c9c1…` unchanged | unchanged |
+
+Phases (round 1): select 13.3 s, merge 6.6 s, relocate 5.3 s, gc 1.55 s, resolve 1.23 s, layout
+1.03 s, dynamic 0.65 s, prepass 0.37 s, emit 0.36 s. The aarch64 baseline at this pin is recorded
+after the sentry quiet window (rows in `conformance/perf.tsv`). The instrumented full-link
+speedups from the codegen rounds are measured directly by the native translator harness
+(`evaluation/native/README.md`): default native 5.89 s wall vs interpreter 30.1 s at `351069fe4`
+(5.1x), hybrid 1.73 s vs 33.9 s (~20x).
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
