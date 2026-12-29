@@ -691,6 +691,18 @@ Boundary counters (`XSH_NATIVE_BOUNDARY_STATS=1`):
 remaining demangler recursion work) — the +50 default functions absorbed most of what hybrid
 had to bridge.
 
+**At `1f621b3a0` (#1798 codegen round 2; hybrid set unchanged):** `package --hybrid` compiles the
+same 1,352 of 1,459 functions with `boundaries: 33 sites in 24 functions`; fixture (2 rounds,
+load 19.5-25.9): interpreter 50.25/47.16 s wall (49.77/46.67 s user, RSS 423/449 MB) vs hybrid
+native 7.23/6.91 s wall (6.85/6.74 s user, RSS 299/303 MB), output SHA `e710c9c1…` identical;
+boundary `calls=10254 ns=6448696214 interpreted_calls=2531 interpreted_ns=376514991` (round 2:
+`ns=6142816646`, `interpreted_ns=152097171`). The user-CPU ratio over the interpreter is
+unchanged (7.27x vs 7.28x at `dab860e79`; the interpreter also ran ~27% slower at this higher
+load). The six-kernel ratchet at this master improved sharply (search 76->15 ms, merge
+60->15 ms, `evaluation/native/quality/README.md`), so the whole-link wall is now dominated by
+the 6.1-6.4 s inclusive inside interpreter->native calls — the target of the hybrid
+self-profile.
+
 ## Whole-program build gate (`evaluation/native/wholeprogram.sh`)
 
 Several XSH translator improvements raised nominal coverage but emitted Rust that failed borrow

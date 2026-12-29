@@ -108,6 +108,41 @@ improved; the slopes table above gives the load-robust A/B, 1.80x-2.72x). The st
 this run; the bound stays 1.6x plus 2 ms, so a quieter-window re-record would move the
 interpreter column and leave the native values comparable within noise.
 
+## Codegen round 2 measured: XSH #1798 (master `1f621b3a0`, xld `259f52d`, threadripper load 13.3-18.9)
+
+#1798 adds a poll/poll_while fast path (a per-Runtime byte caches the evaluator's local quiet
+condition behind the same SeqCst primary-signal load, slow path otherwise), boxes `Exit` so
+`Result<T, Exit>` returns in registers, hoists `IntList` views and lengths for read-only params,
+dense-first `list_int_at`/`get_int`, and a `CallSite` parameter for while-loop functions.
+`dev/quality.sh --rounds 3` at `1f621b3a0` across the pin `93c3c8301` baseline (per-kernel load
+13.3-18.9; interpreter column 3-9% below the baseline's, so comparable):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust | vs baseline native |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 4,902 ms | **15 ms** | 4 ms | 327x | **4x** | **-80.2%** |
+| `adler` | 651 ms | 35 ms | < 1 ms | 19x | >= 50x | -10.2% |
+| `wordmix` | 1,524 ms | 5 ms | 1 ms | 305x | 5x | 0% |
+| `listsum` | 107 ms | 4 ms | < 1 ms | 27x | >= 10x | 0% |
+| `elfread` | 2,709 ms | **34 ms** | 1 ms | 80x | 34x | -27.6% |
+| `merge` | 7,110 ms | **15 ms** | 5 ms | 474x | **3x** | **-74.9%** |
+
+Checksums identical across engines, rounds and baseline; `ratchet: x86_64 no regression`
+(`search` 76 -> 15 ms, `elfread` 47 -> 34 ms, `merge` 60 -> 15 ms). The worker's arm64
+verification-profile medians (setup-subtracted, base `5f61f6097`): search 1.54x, listsum 2.18x,
+merge 1.93x, adler 1.49x, elfread 1.45x, wordmix 1.01x; branch/Rust 1.73x search, 2.59x
+listsum, 2.76x merge, 2.98x elfread, 1.02x wordmix. On the whole hybrid link at this master the
+fixture ratio over the interpreter is unchanged (7.27x vs 7.28x user CPU: native 6.85/6.74 s
+against interpreter 49.77/46.67 s at load 19.5-25.9; boundary `calls=10254 ns=6.45/6.14 s
+interpreted_calls=2531 interpreted_ns=0.38/0.15 s`, output SHA identical) — the 6.1-6.4 s
+inclusive inside interpreter->native calls, not the six kernels, is what a hybrid self-profile
+must attribute. Larger-count slopes A/B for #1798 are recorded below once the base
+(`5f61f6097`) kernel binary and the candidate (`1f621b3a0`) are compared.
+
+```
+# the round-2 A/B (base kernels-5f61 vs candidate kernels-1f62 vs Rust), same counts as #1792:
+sh evaluation/native/quality/slopes.xsh -- <kernel> <count> 3 out.tsv <base-binary> <candidate-binary> <rust-binary>
+```
+
 ## Setup
 ## Setup
 
