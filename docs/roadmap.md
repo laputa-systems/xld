@@ -365,7 +365,16 @@ oracles. All outputs byte-identical to the earlier runs (`3818e016…`, `790dcb8
 10.6–12.9 s; crabc ICF 54.75 s -> 2.21–2.27 s and hybrid ~63 s -> 10.5–10.7 s. vs mold the
 complete x86_64 musl link is now ~10–20x wall (0.6–1.4 s) and ~4.7x RSS (0.22 vs 1.02 GB).
 
-Current profile (direct exec, main `10ad892`): x86_64 musl timed phases — ICF 3.27–3.58 s,
+Quiet-window x86_64 re-measure at main `5997daa` (2026-12-29 23:24–23:44Z, threadripper
+load1 6.4–7.2, direct exec): mold `--no-fork` musl 0.30/0.25 s wall, 0.73/0.70 user, 3.05/3.70
+sys, 243–248 MB RSS; crabc 0.31/0.28 s wall, 226 MB RSS; xld hybrid musl 14.40 s wall (13.73
+user, 1,027,264 KB), crabc 13.42/11.63 s (970,600/975,200 KB). So ~48–58x wall and ~4.2x RSS vs
+mold x86_64. Also fixed a native-lex regression in `5997daa`: the `10ad892` optional-list index
+in `unresolved.references` was rejected by the newer native-lex ("an index into a value that
+nothing holds"), making the function interpreted and `layout` 0.47 → ~3 s; the rewrite compiles
+(1,355/1,463) and layout is back to 0.41 s.
+
+Current profile (direct exec, main `10ad892`+): x86_64 musl timed phases — ICF 3.27–3.58 s,
 `dynamic` 2.97–3.25, `gc` 1.56–1.80, `relocate` 1.31–1.36, `resolve` 1.21–1.33, `select` ~0.6,
 `merge` 0.45, `layout` 0.42, `load` 0.31, `emit` 0.29, `prepass` 0.29, `publish` 0.17; crabc
 ICF 3.99–4.08, `gc` 2.16–2.46, `resolve` 1.70–1.95, `dynamic` 1.63–1.66, `relocate` 1.12–1.15;

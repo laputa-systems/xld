@@ -195,6 +195,31 @@ musl 1.38/0.61 s wall, 0.68/0.60 s user, 2.42/1.22 s sys (mold is multi-threaded
 ~150x. The mold rows of workload 2/3 and the xgit receipt below use `--no-fork` where noted;
 the aarch64 `--no-fork` numbers are pending the sentry quiet window.
 
+**Quiet-window x86_64 re-measure (2026-12-29 23:24-23:44Z, threadripper load1 6.4-7.2,
+direct exec, `/usr/bin/time -v`, `wait4`):** mold `--no-fork` musl 0.30/0.25 s wall,
+0.73/0.70 s user, 3.05/3.70 s sys, 247,680/244,448 KB RSS; crabc 0.31/0.28 s wall, 0.74/0.70
+s user, 4.25/5.80 s sys, 226,324/222,732 KB RSS (`73150854…`, `5d60fa2d…`). xld hybrid at
+main `5997daa` (XSH `05cec99bc` native-lex; `5997daa` only rewrites a construct the newer
+native-lex rejected, see below): musl 14.40 s wall, 13.73 s user, 0.37 s sys, 1,027,264 KB RSS
+(1 round; a second round at load 30-50 measured 21.0 s), crabc 13.42/11.63 s wall, 12.74/11.24
+s user, 0.41/0.38 s sys, 970,600/975,200 KB RSS; outputs byte-identical. Phase table (musl r1):
+`enter` 0.32, load 0.32, select 0.70, prepass 0.36, gc 1.72, icf 3.53, merge 0.52, resolve
+1.06, dynamic 3.16, resolve2 0.04, layout 0.41, relocate 1.36, pack 0.01, emit 0.29, stamp
+0.14, publish 0.13, total 14.07 s. So at current main the complete x86_64 musl link is
+**14.4 s vs mold 0.25-0.30 s wall (~48-58x) and ~4.2x RSS** (1.02 GB vs 0.24 GB); the mold
+wall figure is its parallel worker; its total CPU (user+sys) is 3.8-4.4 s.
+
+**Native-lex regression found and fixed in this pass.** The xld hybrid at `10ad892`+ (first
+built against XSH `7b8199fdc7`) had `layout` 0.47 s, but every hybrid rebuilt after XSH
+`05cec99bc` (mem-eff base/c6, w2 `7e1b03d`) showed `layout` 2.9-3.35 s (+2.5 s CPU). Cause:
+the `10ad892` rewrite of `src/resolve/unresolved.xsh.references` used
+`let entry_index = if sorted != null { (sorted ?? [])[position] } else { position }`, which
+the newer native-lex rejects ("an index into a value that nothing holds"), so the function
+ran interpreted inside the layout mark; the package log listed `unresolved.xsh.references`
+among the 108 interpreted functions (107 at `7b8199fdc7`). `5997daa` rewrites it with a plain
+`var sorted = [...]` and `sorted[position]`; native-lex then compiles 1,355 of 1,463
+functions and layout returns to 0.41 s.
+
 All rounds exit 0, outputs identical per linker. **ICF was 86-89% of xld's CPU** (156.0 s
 of 176.2 s in round 1; interpreted ICF 392.4 s of 505.1 s = 77.7%); every other phase was
 under 4 s (select 0.78, gc 2.24, resolve 1.56, dynamic 3.56, relocate 1.57, layout 0.45,
