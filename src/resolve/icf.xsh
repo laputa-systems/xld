@@ -16,7 +16,6 @@ use src.linker.dynamicout
 use src.linker.ehframe
 use src.linker.versioning
 use src.report.paths
-use src.resolve.symbols
 use src.version.names as symnames
 
 const SHT_LLVM_ADDRSIG = 1879002115
@@ -477,11 +476,16 @@ pure display(objects: List[object.Object], r: Ref) -> Str {
   f"{paths.label(unit.name)}:({unit.sections[r.section].name})"
 }
 
+# The content hash that buckets identical-looking sections. It stays interpreted (the native-lex
+# translator does not cover Bytes.md5) and is called through a verified boundary from fold.
+pure content_key(data: Bytes) -> Str {
+  data.md5().hex()
+}
+
 ## Folds identical sections of objects according to wanted.icf. The leader of each group is the first in input order
 ## that must keep a unique address, or else the first in input order.
-export pure fold(objects: List[object.Object], wanted: request.Request, applied: versioning.Applied? = null) -> Result[Folded, failure.LinkError] {
+export pure fold(objects: List[object.Object], wanted: request.Request, resolution: plan.Resolution, applied: versioning.Applied? = null) -> Result[Folded, failure.LinkError] {
   if wanted.icf == request.IcfOff { return Ok(Folded(objects: objects, groups: [])) }
-  let resolution = symbols.resolve(objects, allow_multiple: wanted.allow_multiple_definition or wanted.noinhibit_exec)?
   let visible = visibility_of(objects, resolution, wanted, applied)
   var candidates: List[Ref] = []
   var offsets: List[Int] = []
@@ -530,7 +534,7 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
   for index, r in candidates {
     let section = objects[r.object].sections[r.section]
     let data = section.data
-    let bucket_key = f"{section.flags} {data.len()} {data.md5().hex()}"
+    let bucket_key = f"{section.flags} {data.len()} {content_key(data)}"
     let bucket = content_buckets.get(bucket_key) ?? []
     var found = -1
     for group in bucket {

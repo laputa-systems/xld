@@ -72,7 +72,8 @@ pure rel(offset: Int, kind: Int, symbol: Int, addend: Int) -> object.Relocation 
 }
 
 pure link_fixture(units: List[object.Object], machine: request.Machine, strip: Bool, emit: Bool, discard_locals: Bool = true, icf_mode: request.Icf = request.IcfOff, output_kind: request.OutputKind = request.Static, relax_tls: Bool = false) -> Result[Bytes, failure.LinkError] {
-  let folded = icf.fold(units, request.Request(inputs: [], limits: request.Limits(), icf: icf_mode))?
+  let wanted = request.Request(inputs: [], limits: request.Limits(), icf: icf_mode)
+  let folded = icf.fold(units, wanted, symbols.resolve(units, allow_multiple: wanted.allow_multiple_definition or wanted.noinhibit_exec)?)?
   let merged = merge.merge(folded.objects)?
   let framed = ehframe.construct(merged.objects, machine, true)?
   var inputs = framed.objects

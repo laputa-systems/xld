@@ -314,12 +314,11 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   var groups: List[icf.Group] = []
   if effective.icf != request.IcfOff {
     var applied: versioning.Applied? = null
+    let icf_resolution = symbols.resolve(objects, allow_multiple: multiple)?
     if effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.Exec {
-      var icf_found = symbols.resolve(objects, allow_multiple: multiple)?
-      applied = versioning.apply(objects, icf_found.sites, loaded.libraries, effective, version_sources)?
-      icf_found = plan.Resolution(objects: [], sites: {})
+      applied = versioning.apply(objects, icf_resolution.sites, loaded.libraries, effective, version_sources)?
     }
-    var folded = icf.fold(objects, effective, applied: applied)?
+    var folded = icf.fold(objects, effective, icf_resolution, applied: applied)?
     objects = folded.objects
     groups = if effective.print_icf_sections != null { folded.groups } else { [] }
     folded = icf.Folded(objects: [], groups: [])
