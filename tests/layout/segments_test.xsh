@@ -453,16 +453,26 @@ test relro_zero_filled_sections_extend_the_segment_without_file_bytes {
   assert relro.file_size < relro.memory_size
 }
 
-test a_writable_section_after_zero_filled_relro_shares_the_same_load {
+test a_writable_section_after_zero_filled_relro_starts_a_load_after_the_relro_page {
   let sections = [section(".rodata", abi.SHT_PROGBITS, READONLY, 1, 16), section(".text", abi.SHT_PROGBITS, TEXT, 16, 8), section(".data.rel.ro", abi.SHT_PROGBITS, DATA, 8, 8), section(".copyrel.rel.ro", abi.SHT_NOBITS, DATA, 16, 128), section(".data", abi.SHT_PROGBITS, DATA, 8, 24), section(".bss", abi.SHT_NOBITS, DATA, 8, 64)]
   let layout = laid_out(sections, request.Amd64, segments.Options(), request.Exec)
   let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+  let relro_end = relro.address + relro.memory_size
   let data = chunk(layout, ".data")
   let bss = chunk(layout, ".bss")
-  let carried = [segment for segment in loads(layout) if segment.address <= relro.address and relro.address + relro.memory_size <= segment.address + segment.memory_size]
+  let carried = [segment for segment in loads(layout) if segment.address <= relro.address and relro_end <= segment.address + segment.memory_size]
   assert carried.len() == 1
-  assert data.address >= carried[0].address and data.address + data.size <= carried[0].address + carried[0].memory_size
-  assert bss.address >= carried[0].address and bss.address + bss.size <= carried[0].address + carried[0].memory_size
+  # The relro region is padded to the page end and the next chunk resumes from there plus the place its
+  # predecessor ended at in the page, so the file offset keeps its page position without a zero gap.
+  let copyrel = chunk(layout, ".copyrel.rel.ro")
+  let closed = copyrel.address + copyrel.size
+  assert data.address == arrange.align_up(arrange.align_up(closed, 4096) + closed % 4096, data.align)
+  assert data.address >= relro_end and data.address < relro_end + 4096
+  assert data.offset % 4096 == data.address % 4096
+  let home = [segment for segment in loads(layout) if segment.address == data.address]
+  assert home.len() == 1
+  assert home[0].address >= relro_end
+  assert bss.address >= data.address + data.size and bss.address < home[0].address + home[0].memory_size
 }
 
 test file_sections_after_a_zero_filled_relro_section_keep_their_address_mapping {

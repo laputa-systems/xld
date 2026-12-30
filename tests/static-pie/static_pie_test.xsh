@@ -231,7 +231,7 @@ test a_static_pie_is_laid_out_from_zero_with_the_relro_region_first_and_page_ali
   let resolution = plan.Resolution(objects: [app(), linker_sections()], sites: {})
   match arrange.arrange(resolution, request.Amd64, request.Limits(), request.StaticPie) {
     Ok(layout) => {
-      assert [chunk.name for chunk in layout.chunks] == [".rela.dyn", ".text", ".data.rel.ro", ".dynamic", ".init_array", ".got", ".data", ".bss"]
+      assert [chunk.name for chunk in layout.chunks] == [".rela.dyn", ".text", ".data.rel.ro", ".dynamic", ".init_array", ".got", ".relro_padding", ".data", ".bss"]
       assert layout.segments[0].kind == abi.PT_PHDR
       assert layout.segments[1].kind == abi.PT_LOAD
       assert layout.segments[1].address == 0
@@ -249,7 +249,15 @@ test a_static_pie_is_laid_out_from_zero_with_the_relro_region_first_and_page_ali
       assert dynamic.address >= relro.address
       assert (relro.address + relro.memory_size) % PAGE == 0
       assert got.address + got.size <= relro.address + relro.memory_size
-      assert plain.address == relro.address + relro.memory_size
+      # The donor pads the read-only region to the page end and advances a full page from the last relro
+      # chunk's end, so the next writable section keeps its place in the page and its file offset in step.
+      let closed = got.address + got.size
+      let pad = chunk_named(layout, ".relro_padding")
+      assert pad.kind == abi.SHT_NOBITS
+      assert pad.address == closed
+      assert pad.address + pad.size == relro.address + relro.memory_size
+      assert plain.address == arrange.align_up(arrange.align_up(closed, PAGE) + closed % PAGE, plain.align)
+      assert plain.address >= relro.address + relro.memory_size
       assert plain.offset % PAGE == plain.address % PAGE
       assert chunk_named(layout, ".rela.dyn").entry_size == 24
       assert dynamic.entry_size == 16
@@ -284,7 +292,14 @@ test a_static_pie_with_tls_keeps_the_whole_relro_region {
       assert got.address + got.size <= relro.address + relro.memory_size
       assert (relro.address + relro.memory_size) % PAGE == 0
       let plain = chunk_named(layout, ".data")
-      assert plain.address == relro.address + relro.memory_size
+      var closed = relro.address
+      for index in range(layout.chunks.len()) {
+        if layout.chunks[index].name == ".data" and index > 1 and layout.chunks[index - 1].name == ".relro_padding" {
+          let before = layout.chunks[index - 2]
+          closed = before.address + before.size
+        }
+      }
+      assert plain.address == arrange.align_up(arrange.align_up(closed, PAGE) + closed % PAGE, plain.align)
     }
     Err(_) => assert false
   }

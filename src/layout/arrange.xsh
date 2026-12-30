@@ -282,6 +282,29 @@ pure in_relro_chunk(chunk: plan.Chunk, relro_enabled: Bool, bind_now: Bool) -> B
   relro_enabled and (own_rank == 2 or own_rank == 3) and in_region(chunk, bind_now) and !is_tbss(chunk.kind, chunk.flags)
 }
 
+# The donor's .relro_padding section fills the zero-filled tail that extends the RELRO region to the page boundary.
+# It is an empty NOBITS section, but without it a strip pass would cut the segment's memory size back to its last
+# real section and leave the RELRO page partly unmapped when the next page is far away.
+pure with_relro_padding(chunks: List[plan.Chunk], relro_enabled: Bool, bind_now: Bool) -> List[plan.Chunk] {
+  if !relro_enabled { return chunks }
+  var last = 0 - 1
+  for index, chunk in chunks {
+    if in_relro_chunk(chunk, relro_enabled, bind_now) {
+      last = index
+    } else if last >= 0 and !is_tbss(chunk.kind, chunk.flags) {
+      break
+    }
+  }
+  if last < 0 { return chunks }
+  let pad = plan.Chunk(name: ".relro_padding", kind: abi.SHT_NOBITS, flags: abi.SHF_ALLOC + abi.SHF_WRITE, align: 1, address: 0, offset: 0, size: 0, pieces: [])
+  var out: List[plan.Chunk] = []
+  for index, chunk in chunks {
+    out += [chunk]
+    if index == last { out += [pad] }
+  }
+  out
+}
+
 pure load_segment_align(first: LoadItem, policy: segs.Policy) -> Int {
   if policy.nmagic or policy.omagic { first.align } else if first.align > policy.page { first.align } else { policy.page }
 }
@@ -430,13 +453,25 @@ pure place_layout(base_chunks: List[plan.Chunk], resolution: plan.Resolution, li
       template_cursor = address
     }
     let in_relro = in_relro_chunk(chunk, relro_enabled, bind_now)
+    if chunk.name == ".relro_padding" and relro_start != null and relro_end == null {
+      let end = align_up(address, page)
+      chunks[index].address = address
+      chunks[index].size = end - address
+      relro_end = end
+      # The donor pads the region to the page end and advances a full page from the last chunk's end, so the next
+      # chunk keeps its place in the page and its file offset in step: no zero gap is written, and the following
+      # writable chunk starts its own load segment.
+      address = end + address.word_and(page - 1)
+      template_cursor = address
+      continue
+    }
     # .tbss takes no address space and stands between .tdata and the rest of the writable data, so it neither starts nor closes the region.
     let closes_relro = !in_relro and !is_tbss(chunk.kind, chunk.flags)
     if relro_start != null and relro_end == null and closes_relro {
       let end = align_up(address, page)
-      address = end
-      template_cursor = address
       relro_end = end
+      address = end + address.word_and(page - 1)
+      template_cursor = address
     }
     let beyond = is_tbss(chunk.kind, chunk.flags)
     let start = if beyond { align_up(template_cursor, chunk.align) } else { align_up(address, chunk.align) }
@@ -518,6 +553,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   # The template starts at its own alignment, so that each thread's copy can be aligned the same way.
   if first_thread_local >= 0 { chunks[first_thread_local].align = template_align }
   let relro_enabled = ordered and policy.relro and !policy.omagic and !policy.nmagic
+  chunks = with_relro_padding(chunks, relro_enabled, bind_now)
   let base_chunks = chunks
   var headers = if policy.binary { 0 } else { HEADER_SIZE }
   var placed = place_layout(base_chunks, resolution, limits, policy, base, headers, relro_enabled, bind_now, first_thread_local)?
