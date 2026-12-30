@@ -1018,6 +1018,24 @@ re-recorded in the next quiet slot.
 `native-lex package` compiles 1,273 of 1,463 functions (87.01%); the profile-derived
 weighted columns remain from the `866a71b52` profile run.
 
+### `release-7c7137dd1` (#1819 record construction) — incremental bump at `c0e7ced`
+
+`c0e7ced` bumped the pin to `release-7c7137dd1b086b7ac280bb64c00ca0c1fb177fd1` (adds #1819
+record construction on top of `df05e890c`; the xld tree is identical, only `tools.toml`
+changed). Locks refrozen at `0f3c642` (x86_64 xsh `9772d223…` xsht `cb7b27b1…`, aarch64 xsh
+`f901af9c…` xsht `2c12fae5…`); lab image `xld-lab:cb1dd505a5154b58`. Matrices clean at the
+pin: x86_64 433/433 · 36/36 · 36/36 · 54/54 and aarch64 395/395 · 36/36 · 36/36 · 46/46, no
+recorded pass lost. x86_64 perf re-recorded at host load ~4–9 (`da458dd`): wall **32,956 ms
+/ 3,157 ticks** (`select` 1,488, `merge` 677, `relocate` 558, `layout` 125, `gc` 107,
+`dynamic` 52, `resolve` 47, `prepass` 39, `emit` 40; +9% ticks vs the df05 record at load 8,
+within host noise), allocations **6,875,498,142 B / 27,805,750**, peak 199,653,734: #1819
+trades 3.8M fewer allocation events (−12% count) for +1.1% bytes; output SHA `e710c9c1…`
+identical. Quality baseline re-recorded at the pin (search 4,601/16/4, adler 598/29/0, wordmix
+1,430/4/1, listsum 79/2/0, elfread 2,587/33/1, merge 6,613/14/5 ms). Coverage header
+`c0e7ced`/`7c7137dd1`: 1,273 of 1,463 functions compiled (87.01%). The aarch64 perf row
+stays the `866a71b52` record: the slot after the lift ran at host load 10–40, so the
+aarch64 record waits for the next quiet window.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
