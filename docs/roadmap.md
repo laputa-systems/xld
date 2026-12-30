@@ -475,6 +475,17 @@ luac 622,728 → 618,192 (mold 617,904), rustcrabc 483,888 → 428,728 (mold 430
 734,560 → 734,176 (mold 738,984), xsht-crabc 47,584,088 → 47,583,648; `compare.xsh`'s
 `.relro_padding` line is gone; make check 966, both matrices clean.
 
+Hybrid phase round `40f5e35`: `icf.fold` ran interpreted in the hybrid linker (it called
+`symbols.resolve`, a module call native-lex refuses, and `Bytes.md5`); it now takes the
+resolution `link.xsh` already computes and reads content hashes through a small interpreted
+`content_key` helper entered by a verified boundary. `--hybrid` compiles 1,357 of 1,465
+functions (34 boundary sites in 25). On the w1 musl bundle (x86_64, hybrid, 2 alternating
+rounds vs `1c6bf64`, output `a86434b6…` identical): `icf` **4.056 / 3.938 → 1.370 /
+1.481 s**, phase total **15.689 / 15.458 → 12.754 / 12.694 s**, user CPU 24.46 / 23.82 →
+20.99 / 21.06 s; make check 966, both matrices clean. Remaining largest phases: `dynamic`
+3.5–3.7 (`parts` still interpreted: it uses the `dynsec` module), `gc` 1.8, `relocate` 1.5,
+`icf` 1.4, `resolve` 1.2.
+
 ### Known gaps to carry into later units
 
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.

@@ -1041,6 +1041,26 @@ wall **16,220 ms / 1,504 ticks** (rounds 3; `merge` 460, `relocate` 464, `select
 peak 213,611,718 (−14.4%), output SHA `f6adabb3…` identical, mold 108 ms / 37.6 MB, ratchet
 clean.
 
+## Hybrid phase round: `icf.fold` compiled (`40f5e35`)
+
+`icf.fold` was the largest interpreted function on the complete XSH link's hot path: it
+called `symbols.resolve` (a module call the native-lex translator refuses as "the captured
+variable symbols") and `Bytes.md5` (a method it does not translate). `40f5e35` has `link.xsh`
+pass the resolution it already computes for `versioning.apply` into `icf.fold`, and moves
+the content bucket hash into a small `content_key` helper that stays interpreted and is
+entered through a verified boundary, leaving the bucket keys unchanged. `--hybrid` now
+compiles 1,357 of 1,465 functions (was 1,356 of 1,464), 34 boundary sites in 25 functions.
+
+Measured on threadripper (2 alternating rounds, hybrid native-program at `40f5e35` vs
+`1c6bf64`, the w1 musl bundle argv, 3,480 args, output `a86434b6262c1ba2…` / 41,877,368 B
+identical): `icf` **4.056 / 3.938 → 1.370 / 1.481 s**, phase total **15.689 / 15.458 →
+12.754 / 12.694 s**, user CPU 24.46 / 23.82 → 20.99 / 21.06 s (wall 25.55 / 24.70 →
+21.83 / 21.91 s at host load 7–9; RSS 1,023–1,024 → 1,057–1,060 MB). The remaining largest
+phases are `dynamic` 3.51–3.74 (`parts` still interpreted: it uses the `dynsec` module),
+`gc` 1.76–1.83, `relocate` 1.54, `icf` 1.37–1.48, `resolve` 1.22–1.24. `make check` 966,
+purity clean; x86_64 matrix 433/433 · 36/36 · 36/36 · 54/54 and aarch64 395/395 · 36/36 ·
+36/36 · 46/46, ratchet clean both.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
