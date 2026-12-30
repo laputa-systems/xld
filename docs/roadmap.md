@@ -496,5 +496,7 @@ rounds vs `1c6bf64`, output `a86434b6…` identical): `icf` **4.056 / 3.938 → 
 
 ### For the owner
 
+Ticket [XLD-1](../work/tickets/XLD-1.json) records the held steps as an owner hold.
+
 - Decided: `--repro`, `--chroot`, `--gdb-index` and `--icf` are in scope. They are ordinary linking features that need no other program. `-run` is out of scope: it starts another program with the linker substituted, which the agent contract forbids. xld refuses it by name, and `conformance/cases.tsv` excludes its four donor cases with that reason. Before that decision the static totals were 50 and 58.
 - crabc artifacts, the canary, self-hosting, Mach-O, production substitution and graduation stay blocked; the non-production Buildlib integration experiment above (complete XSH runtime, Crabc-linked binaries, representative fleet binaries, mold as oracle) is authorized.
