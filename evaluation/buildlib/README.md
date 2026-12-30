@@ -921,7 +921,8 @@ user CPU, 2.1x RSS; the x86_64 xgit receipt's 4.1 MB mold RSS was the default fo
 deltas from workload 1's musl static Exec: `segment signatures differ` (candidate lacks
 PT_GNU_RELRO; reference `... 7:4 1685382480:4 1685382481:6 1685382482:4` vs candidate
 `... 7:4 1685382480:4 1685382481:6`) and `section missing or different in candidate:
-.relro_padding:8:3`. readelf deltas (mold → xld): program headers 9 → 7 (4 → 3 PT_LOAD, no
+.relro_padding:8:3`. (That gap is fixed by `bec088b`; the re-run in the hardening follow-up below has
+`compare.xsh` equivalent semantics.) readelf deltas (mold → xld): program headers 9 → 7 (4 → 3 PT_LOAD, no
 PT_GNU_RELRO; TLS 0x40/0x78 unchanged), sections 36 → 34 (no `.relro_padding`, `.got.plt`),
 entry `0x2ce460` → `0x2d1300`, `.text` 0x293918 → 0x293914 (-4 B), `.rodata` 0x2101c and
 `.data` 0xbb0 / `.bss` 0x18c9 unchanged, merged tables `.rodata.cst16` +288, `.rodata.cst32`
@@ -1038,10 +1039,117 @@ static-Exec deltas from workload 3's xgit (and workload 1's musl static Exec): `
 signatures differ` (candidate lacks the trailing `PT_GNU_RELRO` group: reference `… 7:4
 1685382480:4 1685382481:6 1685382482:4` vs candidate `… 7:4 1685382480:4 1685382481:6`) and
 `section missing or different in candidate: .relro_padding:8:3` — mold applies `-z relro` to
-a static Exec, xld only to PIE/Exec outputs (recorded, not new). readelf deltas (mold → xld):
+a static Exec, xld only to PIE/Exec outputs (recorded, not new; fixed by `bec088b`, re-run in
+the hardening follow-up below). readelf deltas (mold → xld):
 program headers 9 → 7 (4 → 3 PT_LOAD, no PT_GNU_RELRO), sections 33 → 31 (no `.got.plt`,
 `.relro_padding`), entry `0x226430` → `0x226c10`, `.text` 0x5b548, `.rodata` 0x560a, `.data`
 0xb80, `.bss` 0x1779 unchanged, `.rodata.str1.1` 15,369 → 17,510 B (merged-table layout
 order), `.got` 0x160 → 0x170, `.symtab` 4,341 → 4,291 entries (0x196f8 → 0x19248 B),
 `.strtab` 123,235 → 112,535 B; no readelf warnings. Smoke: `fz --version`, `fz --help`
 (1,251 B) and `seq 1 10 | fz 5` byte-identical between mold and xld.
+
+### Hardening follow-up: aarch64 fleet rows with the static-Exec RELRO fix (`bec088b`)
+
+Run after the hardening gate landed (`e61b032`): the pending ARM64 rows (`xsht`, `stuff`, `jaq`)
+plus the two static-Exec rows whose layout the fix changes (`fz`, `xgit`), all on arm64 inside
+one `xsh-test:latest` container on sentry (`DOCKER_CONTEXT=ctrs`, `--cpus 8 --memory 12g`;
+rustc 1.102.0-nightly (5b7b37aef 2026-11-08), cargo 1.102.0-nightly, clang 23.1.5, mold 3.1.0
+`a74abdf1…` at `/opt/laputa/bin/mold`). Sources are `git archive` of the receipt commits (`fz`
+`f1233c34…`, `jaq` `c9d8dcf6…`, `xgit` `bc931321`, `stuff` `a52517ef`, `xsh` `0a7fcdc96`)
+copied in per-subtree with `docker cp`, built with cargo through the logging mold shim (clang-23
+`--ld-path` → mold-shim; its captured argv and temp objects are rewritten as above:
+`objects/<sha>_<name>`, `-o` → `/ws/out/<product>-<linker>`). Recipes: `fz`/`jaq`/`stuff`
+`cargo build --locked --release --target aarch64-unknown-linux-musl -p <pkg> --bin <bin>`
+(CC clang-23, `CFLAGS --target=aarch64-unknown-linux-musl -I/usr/include`); `xgit`
+`cargo build -q -p xgit-cli --target aarch64-unknown-linux-musl` (debug profile, default
+incremental, so the link line carries 185 captured temp CGU objects as before); `xsht`
+`cargo build --locked --profile verification -Z build-std=std -Z build-std-features=optimize_for_size --target aarch64-unknown-linux-musl -p xsht --bin xsht`
+with the dist rustflags for aarch64 (`-Zlocation-detail=none -Zunstable-options
+-Cpanic=immediate-abort -C target-cpu=generic -C target-feature=+aes,+sha2
+-Cforce-unwind-tables=no -C target-feature=+crt-static -C link-arg=--defsym=__isoc23_sscanf=sscanf
+-C link-arg=--defsym=__isoc23_strtol=strtol -C link-arg=--build-id=sha1 -C link-arg=--icf=safe`,
+`CFLAGS ... -march=armv8-a+crypto -fno-asynchronous-unwind-tables -fno-unwind-tables`). The
+build product is linked by the shim's real mold 3.1.0, so each oracle re-link is a byte
+reproduction of the build. Oracle: mold 3.1.0 `--no-fork`. Candidate: xld main `e61b032`
+**interpreted** — the arm64 `xsh` of `release-72cf45b24` (25,093,192 B `5522a8d7…`, extracted
+from `xld-lab:f96f026113791b92`) runs `/ws/xld/src/main.xsh` with the checkout and
+`xsht-config.ini` inside the container; no arm64 hybrid native-program is built. Timing is 2
+alternating rounds (round 1 mold then xld, round 2 reversed), wait4 harness; container
+`/proc/loadavg` 0.4–2.4 after round 2 (host load1 20–25).
+
+| product | linker | exit | bytes | SHA-256 |
+|---|---|---|---|---|
+| `fz` | mold 3.1.0 | 0 | 2,773,328 | `28814fab2d535534c1cd2957e3c11e93c50bf0b51930d85ad8fe833aab395e6d` |
+| `fz` | xld `e61b032` | 0 | 2,763,504 | `186a7f244975839676e1e6940a57e01bbe09f4860271f131d65541908a23ec94` |
+| `jaq` | mold 3.1.0 | 0 | 3,364,960 | `9f152e039d939da858d15e0501f0a142a5eb6728e7c1510e90d4a504aa6615d4` |
+| `jaq` | xld `e61b032` | 0 | 3,382,904 | `e2a5066b2be803e1019f1b3dcc07d4350ec70aa4303bb22b51f103aa00d2d64f` |
+| `stuff` | mold 3.1.0 | 0 | 12,968,016 | `de71f9a294fc1e18842ffe992ed1f06213656663be5cb7d0c323c88693ddab6e` |
+| `stuff` | xld `e61b032` | 0 | 12,660,648 | `5345667fb14a32467a9c48f644e08d37f87295b1758914c4cec5e577c72e7bc6` |
+| `xsht` | mold 3.1.0 | 0 | 41,653,304 | `219a6a62a3563d534e20b428195a119e888fd37486d1856c362b50b7ab203e50` |
+| `xsht` | xld `e61b032` | 0 | 41,058,320 | `c444a8744ec03b44985e549aaa9c7655c7281961f25c628966ebcb808a079ad9` |
+| `xgit` | mold 3.1.0 | 0 | 24,999,424 | `0a3b48f0c657c6366b935a3f102c4d87bc5507b118195cd102e9eefb103f5a30` |
+| `xgit` | xld `e61b032` | 0 | 24,919,632 | `160ce07fe074cce3355b0f7b331631b3701fe71f47d0c7386c39d1124f4bf2fc` |
+
+xld is 9,824 B smaller on `fz` (-0.35 %), 17,944 B larger on `jaq` (+0.53 %: the mixed
+string/const merged-table layout order, as on x86_64), 307,368 B smaller on `stuff` (-2.37 %),
+594,984 B smaller on `xsht` (-1.43 %) and 79,792 B smaller on `xgit` (-0.32 %; the earlier
+xgit arm64 receipt's xld was 24,924,048 B and its mold 25,003,696 B — those were built in the
+xgit image's own rustc; this re-run uses the xsh-test image's rustc and the fix's layout, so
+compare within this table). The pre-fix `fz` aarch64 xld output was 2,763,288 B; the fix adds
+the RELRO layout (+216 B).
+
+Timing (`round 1 / round 2`, wall s, then user/sys s and max RSS KB):
+
+| product | linker | wall s | user / sys s | max RSS KB |
+|---|---|---|---|---|
+| `fz` | mold 3.1.0 `--no-fork` | 0.04 / 0.02 | 0.04/0.05, 0.06/0.01 | 54,700 / 58,324 |
+| `fz` | xld interpreted | 8.19 / 5.03 | 8.00/0.21, 5.01/0.02 | 632,832 / 67,276 |
+| `jaq` | mold 3.1.0 `--no-fork` | 0.04 / 0.04 | 0.06/0.03, 0.07/0.04 | 94,748 / 95,128 |
+| `jaq` | xld interpreted | 16.32 / 12.77 | 16.24/0.09, 12.72/0.05 | 154,176 / 149,984 |
+| `stuff` | mold 3.1.0 `--no-fork` | 0.06 / 0.06 | 0.11/0.07, 0.12/0.10 | 146,548 / 145,324 |
+| `stuff` | xld interpreted | 46.36 / 53.09 | 46.19/0.18, 52.84/0.25 | 290,096 / 288,280 |
+| `xsht` | mold 3.1.0 `--no-fork` | 0.08 / 0.12 | 0.25/0.10, 0.37/0.12 | 273,356 / 276,996 |
+| `xsht` | xld interpreted | 135.19 / 167.27 | 134.66/0.56, 166.60/0.69 | 714,084 / 714,524 |
+| `xgit` | mold 3.1.0 `--no-fork` | 0.06 / 0.05 | 0.11/0.13, 0.12/0.11 | 172,980 / 171,360 |
+| `xgit` | xld interpreted | 48.60 / 67.66 | 48.45/0.15, 67.48/0.18 | 311,944 / 305,972 |
+
+(The arm64 xld rows are interpreted: no arm64 hybrid native-program exists; the `fz` round-1
+RSS includes the first interpreter start.)
+
+Compatibility (with the hardening checks of `56915d6`): `verify.xsh` exit 0 on all ten
+outputs. `compare.xsh`: **equivalent semantics** on `fz` (segments 9, sections 33, symbols
+4,341, entry 2253872), `stuff` (9, 28, 49,965, 4,062,320), `xsht` (10, 30, 140,841, 4,717,568)
+and `xgit` (9, 36, 38,771, 2,942,560) — the two static Executables (`fz`, `xgit`) now carry
+the donor's `PT_GNU_RELRO` + `.relro_padding` and match its segment signature, so the earlier
+static-Exec delta lines are gone. `jaq` is stripped (`--strip-all`, no `.symtab`), so
+`compare.xsh` refuses both ("no .symtab", "no defined `_start`/`main`"); structural comparison
+by readelf. readelf deltas (mold → xld):
+
+- `fz`: program headers 9 → 9 (4 `PT_LOAD`, `PT_TLS` 0x40/0x60, `PT_GNU_STACK`, `PT_GNU_RELRO`
+  at 0x2921c8, memsz 0xe688 → 0xde38), sections 33 → 32 (no `.got.plt`), entry `0x226430` →
+  `0x226c80`, `.text` 0x5b548, `.data` 0xb80, `.bss` 0x1779 unchanged, `.got` 0x160 → 0x170,
+  `.relro_padding` 0xb880 → 0xb038, `.symtab` 0x196f8 → 0x19260, `.strtab` 0x1e163 → 0x1b797.
+- `jaq`: program headers 9 → 9, sections 28 → 27 (no `.got.plt`), entry `0x2c6720` →
+  `0x2cad30`, `.text` 0x26a778 → 0x26a774 (-4 B), `.got` 0x378 → 0x3e0, `.relro_padding`
+  0xc240 → 0x7be0, `.data` 0x11d8 and `.bss` 0x17d9 unchanged; stripped.
+- `stuff`: program headers 9 → 9, sections 28 → 27, entry `0x3dfc70` → `0x3e69e0`, `.text`
+  0x7520b8, `.data` 0xc78, `.bss` 0x1cf5 unchanged, `.got` 0x448 → 0x548, `.relro_padding`
+  0x2f20 → 0xc0c8, `.symtab` 0x124c38 → 0x123348, `.strtab` 0x1fae0a → 0x1aa833.
+- `xsht`: program headers 9 → 9, sections 30 → 29, entry `0x47fc00` → `0x480a40`, `.text`
+  0x1942d68 → 0x19428f4 (-1,140 B), `.got` 0x7d0 → 0x968, `.relro_padding` 0x30d0 → 0x2590,
+  `.data` 0x7828, `.bss` 0x4175f9 unchanged, `.symtab` 0x3393d8 → 0x3354a8, `.strtab`
+  0x86af61 → 0x7dcfad.
+- `xgit`: program headers 9 → 9 (4 `PT_LOAD`, `PT_TLS` 0x40/0x78, `PT_GNU_RELRO` at
+  0x572458, memsz 0x2dba8 → 0x2ad78), sections 36 → 35 (no `.got.plt`), entry `0x2ce660` →
+  `0x2d1490`, `.text` 0x293df8 → 0x293df4 (-4 B), `.tdata` 0x40 and `.tbss` 0x38 unchanged,
+  `.got` 0x178 → 0x258, `.relro_padding` 0xf130 → 0xc238, `.data` 0xbb0, `.bss` 0x18c9
+  unchanged, `.symtab` 0xe32c8 → 0xe4288, `.strtab` 0x19c6a9 → 0x18507c.
+
+Neither linker emits a readelf warning on these outputs (the rows above the `xgit`/`fz`
+re-runs record the pre-fix deltas). Smoke, byte-identical between mold and xld: `fz --version`
+and `--help` (1,251 B), and `seq 1 10 | fz 5` (both refused the positional argument the same
+way); `jaq --version` (`jaq 3.2.0`) and `-n 1+2` → `3`; `stuff --version` (`stuff 0.1.0
+(revision not recorded)`) and `--help` (8,718 B); `xsht --version` (`xsht 0.0.1`); `xgit
+--version` (`git version 2.98.0 (xgit 0.1.0)`), `--list-cmds=builtins`, `hash-object -w` and
+`cat-file -t` in a fresh repository (20-line stdout identical). No refusals or diagnostics from
+xld on any of the five argv.

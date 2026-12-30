@@ -204,7 +204,15 @@ were 2–3x inflated and reverted; allocations 7.082 GB / 29.0M (−3.1% / −1.
 early relocation-table clear before serialize cut the w1 hybrid peak RSS 775.0 → 766.4 MB
 (−1.1 %; byte-identical output; phase RSS table and the probe attribution in
 `evaluation/buildlib/README.md`); the rest is runtime-side (Vec→Arc in `bytes.zero`, interpreted
-`build_report` frames, allocator page retention). The
+`build_report` frames, allocator page retention). Hardening gate (owner steering 2026-12-30; `bec088b`,
+`56915d6`, `07e4a70`, `e61b032`): a static Executable now gets the donor's RELRO layout (the
+relro-aware order and `relro_enabled` in `src/layout/arrange.xsh`, `.relro_padding` after a
+trailing `.tbss`), so the two static-Exec receipts (aarch64 `fz`, `xgit`) come out
+`compare.xsh` equivalent semantics; `dev/lab/verify.xsh` checks RELRO coverage/alignment/padding,
+BIND_NOW and static-PIE tables on every judged image (`verify-controls.sh` mutates each rule);
+the `hardening` unit gates `canary`. aarch64 fleet rows re-run with the fix (xsht, stuff, jaq,
+fz, xgit; interpreted xld): xld −0.32 % to −2.37 % smaller on all but jaq (+0.53 %), all
+`verify.xsh` clean, smoke identical. The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they
