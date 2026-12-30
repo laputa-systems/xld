@@ -177,7 +177,15 @@ linker). The pin `release-866a71b52` (#1810 warm prepared-cache work, #1812 docs
 x86_64 perf 32.57 s / 3,129 ticks at load 3-5 (allocations -0.36% bytes / -0.37% count, peak
 -0.71%), aarch64 quiet-slot perf 15.89 s / 1,493 ticks at load 2.9-3.6 (allocations -0.25% /
 -0.19%, peak -0.64%), output identical, quality baseline re-recorded (search 14 ms, merge
-12 ms; not load-inflated), coverage header at `4f9759c`/`7b8199fdc`: 1,270 functions. The
+12 ms; not load-inflated), coverage header at `4f9759c`/`7b8199fdc`: 1,270 functions. Then
+`release-df05e890c` (#1815 signal relay, #1820/#1821 runtime profiler, #1813 Crabc pin,
+#1822) at `c7cb491` (locks `a456528`, image `xld-lab:7d510da222244a32`): both matrices clean
+(x86_64 433/433 · 36/36 · 36/36 · 54/54, aarch64 395/395 · 36/36 · 36/36 · 46/46), x86_64
+perf 29.18 s / 2,889 ticks at load 8 (allocations **-5.2% bytes / -6.7% count**, peak
+-5.2%; the memory round) and quality re-recorded; the aarch64 perf row stays `866a71b52`'s
+until a quiet slot (attempts at load 10-20 were ~1.8x inflated and reverted); coverage
+header `c7cb491`/`df05e890c`: 1,273 functions. `release-7c7137dd1…` (#1819 record
+construction) is the next incremental bump. The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they

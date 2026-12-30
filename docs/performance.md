@@ -988,6 +988,36 @@ vs 15,551 / 1,472 at `7455894643` (+2.2% wall / +1.4% ticks, host noise); alloca
 1,459 functions compiled (86.07% weighted), same compile set. Whole-program/hybrid gates were
 last run at `351069fe4` and `554579b72`; the intervening compiler changes are runtime-only.
 
+## Pin `release-df05e890c` (#1815 signal relay, #1820/#1821 runtime profiler, #1813 Crabc 68c0a7d5 pin, #1822)
+
+`c7cb491` pinned `release-df05e890cc1d518343944e3108c311a11b852ac7` (18 assets): XSH-738's
+in-runtime native/hybrid profiler (#1820 sampling + `XSH_NATIVE_PROFILE`, #1821 `xsht
+profile`; validated against the GDB stop-sampler in `evaluation/native/README.md`), #1815
+signal relay, #1813 the Crabc `68c0a7d5` pin and #1822. `release-7c7137dd1…` (adds #1819
+record construction) published later and is the next incremental bump. Lab image
+`xld-lab:7d510da222244a32`; both locks refrozen in `a456528` (x86_64 xsh `3ceef778…` xsht
+`b9e92bad…`, aarch64 xsh `97d93e15…` xsht `d00df57e…`).
+
+x86_64 at the pin: matrix 433/433 dynamic, 36/36 ladder native, 36/36 emulated, 54/54 static,
+no recorded pass lost. Perf at max host load 8 (in-VM load 8, 3 rounds 29,183 ms): **wall
+29,183 ms / 2,889 ticks** (`select` 1,348, `merge` 636, `relocate` 502, `layout` 116,
+`gc` 98, `dynamic` 51, `resolve` 43, `prepass` 37, `emit` 36; mold 124 ms, 39.6 MiB);
+allocations **6,800,964,726 B / 31,593,740** (-5.2% / -6.7% vs `866a71b52`), peak 213,282,638
+(-5.2%), output SHA `e710c9c1…` identical, ratchet clean. Quality baseline re-recorded at
+host load 2.06: search 4,655/17/4 ms, adler 588/31/0, wordmix 1,406/4/1, listsum 82/4/0,
+elfread 2,542/32/1, merge 6,187/12/4 (interpreter / native / Rust; native within the 1.6x
+bound on every kernel).
+
+aarch64 at the pin: matrix 395/395 dynamic, 36/36 ladder native, 36/36 emulated, 46/46
+static, no recorded pass lost. The aarch64 perf row stays the `866a71b52` record for now:
+every slot at this pin ran under Transfusion's VM load (host load 10-20; a record gave
+27,298 ms / 2,726 ticks, ~1.8x inflated across all phases and was reverted), so it is
+re-recorded in the next quiet slot.
+
+`coverage.tsv` header at the pin (`xld=c7cb491 pin=df05e890c translator=df05e890c`):
+`native-lex package` compiles 1,273 of 1,463 functions (87.01%); the profile-derived
+weighted columns remain from the `866a71b52` profile run.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
