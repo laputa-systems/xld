@@ -156,7 +156,8 @@ xld-src), `~/w2` (2.8 GB: fleet builds), the XLD lane scratch (`icf-opt` 3.0 GB,
 `perf-phases` 2.7 GB, `prof-oracle` 1.5 GB, `xsht-prof` 5.7 GB, `icf-matrix`, `fix-check`,
 `dynstr-check`, `probe-main`, `w1-sample-out`, their scripts), the `/tmp` pin/measurement scripts,
 and the four threadripper `xld-lab` images (569105234f16eb75, f96f026113791b92, cb1dd505a5154b58,
-7d510da222244a32); threadripper disk 136 → ~220 GB free. Everything removed is rebuildable from
+7d510da222244a32), and the threadripper `~/fleet-link` remnant and xld `.work/tmp` (103 MB);
+threadripper disk went 136 → 236 GB free. Everything removed is rebuildable from
 the repo: `.work` by `make check`/`dev/lab.sh`, the lab images by `dev/lab.sh`, the lane clone by
 `git clone` of the lane repo. Kept: the repos themselves (`~/repos/laputa-systems/xld`, `xsh` and
 the other fleet repos on sentry; the frameworks/other threads' scratch on threadripper such as
