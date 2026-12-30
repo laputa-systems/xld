@@ -188,8 +188,9 @@ header `c7cb491`/`df05e890c`: 1,273 functions. Then `release-7c7137dd1` (#1819 r
 construction) at `c0e7ced` (locks `0f3c642`, image `xld-lab:cb1dd505a5154b58`): both matrices
 clean; x86_64 perf re-recorded at load ~4–9: 32.96 s / 3,157 ticks, allocations
 6,875,498,142 B / 27,805,750 count (−12% count, +1.1% bytes vs df05 — #1819), quality
-re-recorded; the aarch64 perf row stays `866a71b52`'s until a quiet window (the post-lift
-sentry load was 10–40). The
+re-recorded; aarch64 perf re-recorded in a short quiet slot (in-VM load 4–5): 16.22 s / 1,504
+ticks, allocations 7,307,183,747 B / 29,486,257 (−3.7% / −16.5%), peak 213,611,718 (−14.4%),
+output identical. The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they

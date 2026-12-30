@@ -1032,9 +1032,14 @@ within host noise), allocations **6,875,498,142 B / 27,805,750**, peak 199,653,7
 trades 3.8M fewer allocation events (−12% count) for +1.1% bytes; output SHA `e710c9c1…`
 identical. Quality baseline re-recorded at the pin (search 4,601/16/4, adler 598/29/0, wordmix
 1,430/4/1, listsum 79/2/0, elfread 2,587/33/1, merge 6,613/14/5 ms). Coverage header
-`c0e7ced`/`7c7137dd1`: 1,273 of 1,463 functions compiled (87.01%). The aarch64 perf row
-stays the `866a71b52` record: the slot after the lift ran at host load 10–40, so the
-aarch64 record waits for the next quiet window.
+`c0e7ced`/`7c7137dd1`: 1,273 of 1,463 functions compiled (87.01%). The aarch64 perf row was
+re-recorded in a short quiet slot (in-VM load 4–5; host load ~5 at start, rising):
+wall **16,220 ms / 1,504 ticks** (rounds 3; `merge` 460, `relocate` 464, `select` 269,
+`layout` 86, `gc` 67, `emit` 58, `dynamic` 33, `resolve` 31, `prepass` 24; vs 15,886 ms /
+1,493 ticks at `866a71b52`, +2.1% wall / +0.7% ticks — host noise), allocations
+**7,307,183,747 B / 29,486,257** (−3.7% bytes / −16.5% count; the memory round and #1819),
+peak 213,611,718 (−14.4%), output SHA `f6adabb3…` identical, mold 108 ms / 37.6 MB, ratchet
+clean.
 
 ## Native code-quality ratchet
 
