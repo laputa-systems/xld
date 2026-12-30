@@ -40,7 +40,8 @@ adds no measurable cost; pre-`enter` CPU of the xld hybrid is 0.2-0.36 s.
 ## Workloads
 
 Order follows the roadmap: (1) complete XSH runtime link, (2) Crabc-linked static PIE
-binaries, (3) representative fleet binaries — xgit first, then xsht and stuff.
+binaries, (3) representative fleet binaries — xgit first, then xsht and stuff, (4) more fleet
+CLIs — jaq and fz.
 
 ### Workload 3 first: xgit CLI (x86_64 Linux, musl)
 
@@ -859,3 +860,79 @@ no readelf warnings. Smoke (the xgit builtin plumbing sequence: `--version`, `--
 `hash-object -w`, `cat-file -t/-p`, `mktree`, `commit-tree`, `ls-tree`, `check-ref-format`,
 `stripspace`, `var` in a fresh repository) gives byte-identical stdout and exit 0 on both.
 No refusals or diagnostics.
+
+### Workload 4: fleet CLIs — jaq and fz (x86_64 Linux, musl)
+
+Products: `jaq` (the jq implementation, `laputa-systems/jaq` `c9d8dcf6ed646fffca4eac3d6e013f0d2023449a`:
+`jaq-core`, `jaq-std`, `jaq-json`, `jaq-fmts`, `jaq-all` and the `jaq` CLI crate) and `fz` (the
+fzy-compatible selector, `laputa-systems/fz` `f1233c344cc512ca2a7c4321d5a5878d8612ff81`, the
+`laputa-fz` package's `fz` bin), both built in `xsh-test:3d56101fa395572f` with `cargo build
+--locked --release --target x86_64-unknown-linux-musl -p <package> --bin <bin>` (rustc
+1.102.0-nightly (5b7b37aef 2026-11-08); `TARGET=x86_64-unknown-linux-musl`,
+`CC_x86_64_unknown_linux_musl=/usr/bin/clang-23`, `CFLAGS` `--target=x86_64-unknown-linux-musl
+-I/usr/include -march=x86-64-v3`) through workload 3's logging clang/mold shim, which logs the
+final link argv and captures rustc's temporary CGU objects. The image's mold is 3.1.0
+(`54645248…`): both build products hash identically to the oracle mold 3.1.0 output below, so
+the build link and the oracle link agree.
+
+`jaq`: 113-line captured argv (the release profile sets `strip = true`, `codegen-units = 1`):
+8 `.o` (1,986,048 B: 3 captured temp CGU objects + the 5 rustc CRT objects) + 67 `.rlib`
+(33,771,206 B) = 35,757,254 B direct inputs plus `-lunwind`/`-lc` via the image's `-L` paths;
+options `-static -pie --no-dynamic-linker -z now -z relro --hash-style=gnu --eh-frame-hdr -z
+text --as-needed -Bstatic -Bdynamic --gc-sections -z noexecstack -O1 --strip-all`. `fz`:
+80-line argv: 42 `.o` (4,454,720 B: 37 captured temp objects + 5 CRT) + 1 `.rlib` (5,162,068
+B) = 9,616,788 B direct inputs + `-lunwind`/`-lc`; `--gc-sections`/`-O1` etc. without
+`--strip-all` (fz's release profile keeps its symbols). Argv rewrite: `-o` → `$W/out/<bin>`,
+the captured temp objects → `$W/link/objects/<sha256>_<name>`, the five `/root/.rustup` CRT
+objects copied to `$W/rustup-crt/`; the remaining `/root/.rustup` rlibs resolve inside the
+image. Candidate: xld hybrid main `40f5e35` (`~/w2/bin/xld-hybrid-40f5e35`, 111,231,224 B),
+oracle: mold 3.1.0 `--no-fork` (`~/w2/bin/mold-3.1.0`); both run inside the image with
+`/home/josh/w2` mounted at the same path (`--cpus 1 --memory 6g`, host load1 9.64–9.91).
+
+| product | linker | exit | bytes | SHA-256 |
+|---|---|---|---|---|
+| `jaq` | mold 3.1.0 | 0 | 3,938,120 | `36948a21a9cebcfc9ae3992e475c8403bf5125e9ed01e7be2698e977651f327f` |
+| `jaq` | xld hybrid `40f5e35` | 0 | 3,956,200 | `1e532c16a751813ede1adb9fdd858875680739fe4d22c773bd7f574a8260cc30` |
+| `fz` | mold 3.1.0 | 0 | 2,606,712 | `df6a54a5e99ceb984c2f24e8ea0b68dbe46ed9f320b5f1f2bae7abf5a5d8193e` |
+| `fz` | xld hybrid `40f5e35` | 0 | 2,572,504 | `207a861f7c62f29a51fbb64ec58b960674ab90551b8a20e91f971849c7f4135d` |
+
+xld is 34,208 B smaller on `fz` (-1.31 %) and 18,080 B larger on `jaq` (+0.46 %: the
+mixed-string/const table difference — `.rodata.str1.1` 0xa009 → 0xdbc2, `.rodata.cst8`
+0xe08 → 0x10d8, `.rodata.cst32` 0x3a0 → 0x580, `.rodata.cst4` 0x2d0 → 0x380 — same layout-order
+effect as workload 3's merged tables; the other sections match).
+
+Timing (2 alternating rounds, wait4 harness inside `xsh-test:3d56101fa395572f`, `--cpus 1
+--memory 6g`, host load1 9.64–9.91):
+
+| product | linker | round | wall s | user s | sys s | max RSS KB |
+|---|---|---|---|---|---|---|
+| `jaq` | mold 3.1.0 `--no-fork` | 1 / 2 | 0.62 / 0.03 | 0.02 / 0.02 | 0.41 / 0.01 | 43,924 / 45,304 |
+| `jaq` | xld hybrid | 1 / 2 | 1.65 / 1.70 | 1.52 / 1.60 | 0.09 / 0.08 | 237,524 / 238,344 |
+| `fz` | mold 3.1.0 `--no-fork` | 1 / 2 | 0.05 / 0.04 | 0.01 / 0.01 | 0.01 / 0.03 | 28,012 / 27,304 |
+| `fz` | xld hybrid | 1 / 2 | 0.61 / 0.62 | 0.54 / 0.55 | 0.05 / 0.04 | 146,476 / 146,756 |
+
+(The round-1 `jaq` mold wall includes its 0.41 s sys first-page cost; round 2 is warm.)
+`jaq` xld phases (`XLD_TIMING`, 10 ms ticks; r1 159 ticks = 1.59 s CPU, r2 166): r1 `select`
+12, `prepass` 3, `gc` 36, `icf` 0, `merge` 14, `resolve` 7, `dynamic` 26, `layout` 8,
+`relocate` 21, `emit` 1, `stamp` 2, `publish` 2; peak RSS 237,952 KB. `fz` xld phases (r1 57
+ticks = 0.57 s CPU): `select` 4, `gc` 2, `merge` 6, `resolve` 1, `dynamic` 4, `layout` 1,
+`relocate` 9, `stamp` 1; peak RSS 146,476 KB.
+
+Compatibility: `verify.xsh` exit 0 on all four outputs. `compare.xsh` on `fz` exits 0 —
+**equivalent semantics** (segments 10, sections 38, symbols 1,896, entry 112576): with the
+`da2fb60` relro padding fix the candidate now emits the donor's `.relro_padding`, so the
+earlier `.relro_padding` section line is gone. `jaq`'s outputs are stripped (`--strip-all`,
+no `.symtab`), so `compare.xsh` refuses both ("no .symtab", "no defined `_start`/`main`
+symbol"); structural comparison is by readelf. readelf deltas (mold → xld): `jaq` program
+headers 10 → 10, sections 34 → 34, entry `0xd4ff0` → `0xd96b0`, `.rela.dyn` 0x1f9b0 → 0x1f938,
+`.dynamic` 0x150 → 0x140, `.got` 0x23d0 → 0x23c8, `.text` 0x2d6535, `.data` 0x11f0, `.bss`
+0x17f0 unchanged, `.relro_padding` 0x4e8 → 0xe40 (the page skew from `.data` offset 0x3bfb20 →
+0x3c41c0), the merged tables above; `fz` program headers 10 → 10, sections 39 → 39, entry
+`0x1b7c0` → `0x1bfb0`, `.rela.dyn` 0x54c0 → 0x5448, `.dynamic` 0x150 → 0x140 (`sh_link` valid
+4), `.got` 0xa80 → 0xa78, `.symtab` 1,464 → 1,130 entries (0xb1c0 → 0x9270 B), `.strtab`
+0x2155a → 0x1a72b, `.text` 0x633e6, `.rodata` 0x6f60, `.data` 0xb90, `.bss` 0x1770
+unchanged, `.relro_padding` 0xb50 → 0x378, `.data` offset 0x814b0 → 0x81c88 (page-skewed as
+the donor). Neither emits a readelf warning. Behavior: byte-identical stdout/stderr/exit for
+`jaq --version` (`jaq 3.2.0`), `jaq --help` (2,772 B), and four filter runs (`[.a[] * 2,
+(.b | ascii_upcase)]`, `-s add`, `-c map(.+1)`, `-n 1+2`); `fz --version`, `fz --help`
+(identical bytes), and `seq 1 10 | fz 5` filtered output. No refusals or diagnostics.
