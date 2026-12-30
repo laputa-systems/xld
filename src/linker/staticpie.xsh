@@ -25,5 +25,8 @@ export pure parts(objects: List[object.Object], base: object.Object, sites: Map[
     fini_name: fini_name,
   )
   let section = dynamic.part(dynamic.static_pie_entries(facts), machine, "_DYNAMIC" in sites, !wanted.z_rodynamic)?
-  Ok([table.part, section])
+  # The dynamic section header links to a string table even when no dynamic symbol or name exists; the table holds only
+  # the null byte, as the donor's and lld's do.
+  let dynstr = object.Section(name: ".dynstr", kind: abi.SHT_STRTAB, flags: abi.SHF_ALLOC, align: 1, entry_size: 0, size: 1, link: 0, info: 0, data: b"\0")
+  Ok([table.part, section, linker.Part(sections: [dynstr], symbols: [], relocations: [[]])])
 }

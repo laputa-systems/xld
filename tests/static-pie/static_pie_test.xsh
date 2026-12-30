@@ -6,6 +6,7 @@ use src.contracts.request
 use src.layout.arrange
 use src.linker.dynamic
 use src.linker.relative
+use src.linker.staticpie
 
 const R_X86_64_64 = 1
 const R_X86_64_32 = 10
@@ -338,6 +339,23 @@ test link_entries_carry_rpath_soname_audit_auxiliary_and_filter {
     dynamic.Constant(10), dynamic.Constant(20), dynamic.Constant(40), dynamic.Constant(30),
     dynamic.Constant(50), dynamic.Constant(60), dynamic.Constant(70), dynamic.Constant(80),
   ]
+}
+
+test a_static_pie_gives_the_dynamic_section_a_dynstr_table_to_link {
+  let wanted = request.Request(inputs: [], limits: request.Limits(), output_kind: request.StaticPie)
+  match staticpie.parts([], no_parts(), {}, request.Amd64, wanted) {
+    Ok(parts) => {
+      assert parts.len() == 3
+      assert parts[2].sections.len() == 1
+      let dynstr = parts[2].sections[0]
+      assert dynstr.name == ".dynstr"
+      assert dynstr.kind == abi.SHT_STRTAB
+      assert dynstr.flags == abi.SHF_ALLOC
+      assert dynstr.data == b"\0"
+      assert parts[2].relocations.len() == 1
+    }
+    Err(_) => assert false
+  }
 }
 
 test a_read_only_dynamic_section_has_no_write_flag {
