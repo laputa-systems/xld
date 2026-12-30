@@ -1041,6 +1041,38 @@ wall **16,220 ms / 1,504 ticks** (rounds 3; `merge` 460, `relocate` 464, `select
 peak 213,611,718 (−14.4%), output SHA `f6adabb3…` identical, mold 108 ms / 37.6 MB, ratchet
 clean.
 
+## Pin `release-72cf45b24` (#1829 XSH-741 memory, #1835 wall fix, #1833/#1836 native-lex, #1831/#1832/#1834)
+
+`091b78b` bumped the pin to `release-72cf45b24b4dbb02ef9ff7f34cef86637dbacdd2` (19 assets;
+#1829 XSH-741 memory — alloc bytes −54 % / COW −82 % on the hybrid link, #1835 Ground-check
+wide-record fix — tinyspy parse 814 → 428 ms, #1833 step 3a + #1836 step 3b native-lex
+(module-binding captures via linked units), #1832 macOS fd fix, #1831, #1834; Crabc
+release-9e3b3d6c). `aa8fe84` froze the locks (x86_64 `/opt/xsh/xsh a0a332d4…`, `xsht
+3c94380c…`; aarch64 `xsh 5522a8d7…`, `xsht d4b7d73f…`) and the quality baseline; lab image
+`xld-lab:f96f026113791b92`. Matrices clean at the pin: x86_64 433/433 · 36/36 · 36/36 ·
+54/54 and aarch64 395/395 · 36/36 · 36/36 · 46/46, no recorded pass lost.
+
+x86_64 perf re-recorded at max host load 12 (`07e5815`): wall **34,412 ms / 3,475 ticks**
+(`select` 1,661, `merge` 756, `relocate` 588, `layout` 136, `gc` 117, `dynamic` 58,
+`resolve` 50, `prepass` 44, `emit` 41; +4.4 % wall / +10 % ticks vs 7c7 recorded at load
+4–9 — host-load noise), allocations **6,685,130,017 B / 27,393,065** (−2.8 % bytes /
+−1.5 % count vs 7c7), peak **142,337,262** (−28.7 %: the #1829 memory work), RSS
+531,939,328 B (519,472 KiB, −6 %), output SHA `e710c9c1…` identical, ratchet no regression.
+Quality baseline re-recorded: search 4,714/17/4 ms (interpreter / native / Rust), adler
+625/34/0, wordmix 1,685/5/0, listsum 90/4/0, elfread 2,833/36/1, merge 6,493/15/5. Coverage
+header `091b78b`/`72cf45b24`: 1,278 of 1,465 functions compiled (87.24 %).
+
+Hybrid conformance at the pin (the release carries the 3a+3b native-lex): `--hybrid` compiles
+**1,368 of 1,465** functions (63 boundary sites in 31; #1833 + #1836 admit module-binding
+captures through linked units, so `dynamicout.parts`, `assemble.linker_object`, `link.build`,
+`link.link_here`, `link.resolve_pre` and four more compile) and the hybrid matrix is clean
+(433/433 · 36/36 · 36/36 · 54/54). On the w1 musl bundle (3-way A/B, 2 rounds, output
+`a86434b6262c1ba2…` identical): `dynamic` **3.345 / 3.341 → 1.575 / 1.531 s** (−53 / −54 %;
+3b-only 2.105 / 2.134), `gc` 180 / 171 → **125 / 120 ticks**, phase total 12.248 / 12.085 →
+**10.664 / 9.976 s**, wall 21.21 / 20.47 → 19.62 / 18.76 s, user CPU 20.15 / 19.71 →
+18.31 / 18.01 s, peak RSS 1,049,648 / 1,051,712 → **773,556 / 773,764 KB (−26 %)**; `icf`
+unchanged (1.42 / 1.43 s).
+
 ## Hybrid phase round: `icf.fold` compiled (`40f5e35`)
 
 `icf.fold` was the largest interpreted function on the complete XSH link's hot path: it

@@ -190,7 +190,15 @@ clean; x86_64 perf re-recorded at load ~4–9: 32.96 s / 3,157 ticks, allocation
 6,875,498,142 B / 27,805,750 count (−12% count, +1.1% bytes vs df05 — #1819), quality
 re-recorded; aarch64 perf re-recorded in a short quiet slot (in-VM load 4–5): 16.22 s / 1,504
 ticks, allocations 7,307,183,747 B / 29,486,257 (−3.7% / −16.5%), peak 213,611,718 (−14.4%),
-output identical. The
+output identical. Then `release-72cf45b24` (#1829 XSH-741 memory, #1835 Ground-check wall fix,
+#1833/#1836 native-lex step 3a+3b, #1832 macOS fd fix, #1834, #1831; Crabc 9e3b3d6c) at
+`091b78b` (locks `aa8fe84`, image `xld-lab:f96f026113791b92`): both matrices clean; x86_64
+perf re-recorded at max load 12: 34.41 s / 3,475 ticks (+4.4% / +10% vs 7c7 at load 4–9, host
+noise), allocations 6,685,130,017 B / 27,393,065 (−2.8% / −1.5%), peak 142,337,262 (−28.7%),
+output identical; quality re-recorded; coverage header `091b78b`/`72cf45b24`: 1,278 functions;
+hybrid at the pin 1,368/1,465 compiled (63 sites / 31 functions) with `dynamic` 3.35 → 1.58 s
+(−53%), `gc` 180 → 120 ticks, w1 phase total 12.25 → 10.0 s and peak RSS 1.05 GB → 774 MB
+(−26%). The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they
