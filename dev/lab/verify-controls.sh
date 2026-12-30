@@ -24,6 +24,7 @@ header() {
 load_code=$(header 1 5)
 load_data=$(header 1 6)
 stack=$(header 1685382481 any)
+relro=$(header 1685382482 any)
 
 # corrupt WHAT OFFSET OCTAL_BYTES
 corrupt() {
@@ -43,6 +44,14 @@ corrupt "segment past the end of the file" $((load_data + 34)) '\377'
 corrupt "memory size below file size" $((load_code + 40)) '\001\000\000\000'
 corrupt "misaligned segment" $((load_code + 8)) '\001'
 corrupt "section table past the end of the file" 43 '\177'
+corrupt "missing RELRO header" "$relro" '\000\000\000\000'
+corrupt "RELRO memory size below its file size" $((relro + 40)) '\001\000\000\000\000\000\000\000'
+corrupt "RELRO ending inside a page" $((relro + 40)) '\100\000\000\000\000\000\000\000'
+corrupt "RELRO starting after its first section" $((relro + 16)) '\010\000\000\000\000\000\000\000'
+shoff=$(readelf -hW good | gawk '/Start of section headers/ { print $5 }')
+pad_index=$(readelf -SW good | gawk 'match($0, /\[ *([0-9]+)\] \.relro_padding/, m) { print m[1]; exit }')
+corrupt "missing .relro_padding" $((shoff + pad_index * 64)) '\000\000\000\000'
+corrupt ".relro_padding short of the page end" $((shoff + pad_index * 64 + 32)) '\020\000\000\000\000\000\000\000'
 head -c 100 good >bad
 if xsh /xld/dev/lab/verify.xsh -- bad 2>/dev/null; then echo "verify-controls: accepted a truncated file" >&2; exit 1; fi
 echo "verify-controls: rejected: truncated file"
