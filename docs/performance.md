@@ -1056,8 +1056,14 @@ x86_64 perf re-recorded at max host load 12 (`07e5815`): wall **34,412 ms / 3,47
 (`select` 1,661, `merge` 756, `relocate` 588, `layout` 136, `gc` 117, `dynamic` 58,
 `resolve` 50, `prepass` 44, `emit` 41; +4.4 % wall / +10 % ticks vs 7c7 recorded at load
 4–9 — host-load noise), allocations **6,685,130,017 B / 27,393,065** (−2.8 % bytes /
-−1.5 % count vs 7c7), peak **142,337,262** (−28.7 %: the #1829 memory work), RSS
-531,939,328 B (519,472 KiB, −6 %), output SHA `e710c9c1…` identical, ratchet no regression.
+−1.5 % count vs 7c7), peak **142,337,262** (−28.7 %: the #1829 memory work), output SHA
+`e710c9c1…` identical, ratchet no regression. The 519,472 KiB (`max_rss_bytes` 531,939,328)
+reported for this interpreted row is **not the link's working set**: it is the interpreter's
+module-preparation high-water at `enter` (`VmRSS`/`VmHWM` 520,048 KB before any link phase,
+`VmRSS` 111,724 KB by `load`); the interpreted link itself runs at 111–199 MB. The
+hybrid native-program on the same argv has `enter` at 77 MB RSS (HWM 144 MB) and its real peak
+is **774 MB at `emit`** — the phase RSS table and the memory round are in
+[`evaluation/buildlib/README.md`](../evaluation/buildlib/README.md) and below.
 Quality baseline re-recorded: search 4,714/17/4 ms (interpreter / native / Rust), adler
 625/34/0, wordmix 1,685/5/0, listsum 90/4/0, elfread 2,833/36/1, merge 6,493/15/5. Coverage
 header `091b78b`/`72cf45b24`: 1,278 of 1,465 functions compiled (87.24 %).
@@ -1079,6 +1085,39 @@ captures through linked units, so `dynamicout.parts`, `assemble.linker_object`, 
 **10.664 / 9.976 s**, wall 21.21 / 20.47 → 19.62 / 18.76 s, user CPU 20.15 / 19.71 →
 18.31 / 18.01 s, peak RSS 1,049,648 / 1,051,712 → **773,556 / 773,764 KB (−26 %)**; `icf`
 unchanged (1.42 / 1.43 s).
+
+## Memory round at `release-72cf45b24`: emit temporaries (`a731256`)
+
+The hybrid working set at the pin peaks in `emit` (774 MB on the w1 musl bundle; RSS by phase in
+[`evaluation/buildlib/README.md`](../evaluation/buildlib/README.md)): `pack` ends at 631 MB and
+`serialize` lifts it by ~145 MB, then the relocation clear drops it back to 677 MB. A temporary
+`serialize_probe` build with `XLD_TIMING` marks inside `serialize` split that +145 MB into
+`symbols.build` +59 MB (symbol/strtab structures), `sections.tail` +2 MB and `bytes.zero(41.88
+MB)` +75 MB (the Vec→Arc double allocation in the runtime), with the in-place `with_bytes` fill
+loop at +0 — so the peak is allocator-resident pages rather than a leak, and the runtime
+allocation pattern (zero/concat double-peak) sets the floor.
+
+`a731256` releases what is dead before the tables and the image exist: `relocate` and `pack` run
+in one `relocate_and_pack` proc so the relocated pieces (~33 MB of content plus their lists) die
+with its frame, and the object relocation tables (~96 MB) are cleared before `serialize` unless
+`--z-rewrite-endbr` is set (that path still reads them and clears after the rewrite, as before).
+On the w1 musl hybrid (4 runs vs 8 baseline runs at load 3.7–10, output `a86434b6262c1ba2…`
+identical): peak RSS **766,444 KB mean (765,368–767,536) vs 775,000 KB (769,760–779,400), −8.6
+MB / −1.1 %**; output sizes, phases and allocations unchanged.
+
+Two variants were measured and rejected: writing the symbol table in place
+(`bytes.zero(24×(n+1))` + `bytes.with_le` per field instead of a small `Bytes` per field) and
+scoping `packed` to a block so it dies before `stamp`. Each measured within ±11 MB of baseline
+with no consistent sign (in-place +11 MB with function-scope `packed`, −11 MB with block-scope;
+block-scope `packed` +11 MB with the old encoder) — the per-binary spreads are tight (±1 MB) but
+the sign flips with unrelated code changes, i.e. allocator page placement, not a real saving.
+
+XSH-side notes (runtime, not XLD): `bytes.zero` and `bytes.concat` allocate a `Vec` then copy
+into an `Arc` (2× transient for the 42 MB image); interpreter block-scoped locals and
+`build_report`'s frames (that proc is refused for an `ExprModuleCall`, so the emit block runs
+interpreted) keep page high-water at the runtime's allocation pattern; the allocator retains
+freed pages instead of purging them. The deterministic counters already show the #1829 gain
+(execution peak 142 MB, −29 %), and further RSS work is in the runtime, not the linker source.
 
 ## Hybrid phase round: `icf.fold` compiled (`40f5e35`)
 

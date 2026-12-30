@@ -456,6 +456,32 @@ function return, `bytes.zero`/`bytes.concat` double-peak (Vec then Arc), zero-le
 `bytes.slice` returns a view pinning the backing Arc, and the allocator retains freed pages
 (mimalloc purge).
 
+**At the `72cf45b24` pin (threadripper, hybrid native-program from the 3a+3b native-lex, w1
+musl, direct exec, load 3.7–10).** Phase RSS (KB, one hybrid run with `XLD_TIMING`): enter
+75,528 (HWM 143,204) → load 183,156 → **select 531,552** (HWM 536,412) → prepass 441,288 →
+gc 524,172 → icf 528,732 → merge 523,340 → resolve 568,960 (HWM 586,284) → dynamic 606,992
+(HWM 637,912) → layout 577,300 → relocate 617,536 → pack 630,696 → **emit 772,756–780,820
+(peak)** → stamp 677,476 → publish 657,332. Peak RSS 769,760–779,400 KB over 8 runs (mean
+775,000 KB) vs mold `--no-fork` ~220 MB. The interpreted `conformance/perf.tsv` row
+(519,472 KiB) is the interpreter's module-preparation high-water at `enter` (HWM 520,048
+KB; `VmRSS` 111,724 KB by `load`; the interpreted link's own working set is 111–199 MB),
+not the link's RSS. A temporary `serialize_probe` build with marks inside `serialize` split
+the emit rise (631 → 775 MB) into `symbols.build` +59 MB, `sections.tail` +2 MB,
+`bytes.zero(41.88 MB)` +75 MB (Vec→Arc double allocation), fill loop +0 — allocator-
+resident pages, not a leak.
+
+Round `a731256` (relocated pieces die in `relocate_and_pack`'s frame; object relocation
+tables cleared before serialize unless `--z-rewrite-endbr`): peak **766,444 KB mean over 4
+runs (765,368–767,536) vs 775,000 KB over 8 (769,760–779,400) — −8.6 MB (−1.1 %)**, output
+`a86434b6262c1ba2…` identical, phases unchanged. Measured and rejected: writing the symbol
+table in place (`bytes.zero(24×(n+1))` + `bytes.with_le` per field; +11 MB with function-
+scope `packed`, −11 MB with block-scope) and block-scope `packed` so it dies before `stamp`
+(+11 MB with the old encoder) — per-binary spreads are tight but the sign flips with
+unrelated changes, allocator page placement rather than a saving. Remaining headroom is
+runtime-side: `bytes.zero`/`bytes.concat` Vec→Arc double-peak (42 MB image), interpreted
+`build_report` frames (that proc is refused for an `ExprModuleCall`), and the allocator's
+page retention.
+
 ### Workload 2: Crabc-linked static PIE binaries (x86_64 and aarch64)
 
 Products: Crabc's pinned `compat/lua` static-PIE pair (`lua`, `luac`), the static half of its
