@@ -165,6 +165,24 @@ proc read_retained(path: Str) -> Result[Retained, failure.LinkError] {
   }
 }
 
+# Relocates every chunk and packs the runs. The relocated pieces are only needed by the pack, so they die with this
+# proc's frame, before the tables and the image are built.
+proc relocate_and_pack(resolution: plan.Resolution, layout: plan.Layout, wanted: request.Request, rules: symtab.Rules, observed: timing.Clock?) -> Result[image.Packed, failure.LinkError] {
+  let relocated = image.relocate(resolution, layout, wanted.strip == request.StripAll, rules, wanted.emit_relocs)?
+  timing.mark(observed, "relocate")
+  let packed = image.pack_image(resolution, relocated, false, wanted.compress_debug_sections, wanted.oformat_binary)?
+  timing.mark(observed, "pack")
+  Ok(packed)
+}
+
+# The same objects without their relocation tables, for the stages after the last one that reads them.
+pure without_relocations(objects: List[contract.Object]) -> List[contract.Object] {
+  let empty = contract.empty_relocations()
+  var cleared: List[contract.Object] = []
+  for unit in objects { cleared += [{...unit, relocations: [empty for _ in unit.sections]}] }
+  cleared
+}
+
 proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], clock: timing.Clock? = null) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
   let observed = if clock != null { clock } else { timing.start() }
@@ -563,22 +581,22 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines, repro_files: repro_files))
   }
   var built = b""
-  {
-    let relocated = image.relocate(resolution, layout, effective.strip == request.StripAll, rules, effective.emit_relocs)?
-    timing.mark(observed, "relocate")
-    let packed = image.pack_image(resolution, relocated, false, effective.compress_debug_sections, effective.oformat_binary)?
-    timing.mark(observed, "pack")
-    built = image.serialize(resolution, packed, machine, entry, effective.strip == request.StripAll, pie, false, rules, gdb_index_bytes)?
-  }
-  if effective.z_rewrite_endbr { built = endbr.rewrite(resolution, layout, machine, effective, built)? }
-  timing.mark(observed, "emit")
-  {
-    let empty_table = contract.empty_relocations()
-    var cleared: List[contract.Object] = []
-    for unit in resolution.objects { cleared += [{...unit, relocations: [empty_table for _ in unit.sections]}] }
+  let packed = relocate_and_pack(resolution, layout, effective, rules, observed)?
+  # Relocation tables are dead once every chunk is relocated, unless --z-rewrite-endbr still reads them;
+  # they are the largest emit-era records, so drop them before the tables and the image are built.
+  if !effective.z_rewrite_endbr {
+    let cleared = without_relocations(resolution.objects)
     objects = cleared
     resolution = {...resolution, objects: cleared}
   }
+  built = image.serialize(resolution, packed, machine, entry, effective.strip == request.StripAll, pie, false, rules, gdb_index_bytes)?
+  if effective.z_rewrite_endbr {
+    built = endbr.rewrite(resolution, layout, machine, effective, built)?
+    let cleared = without_relocations(resolution.objects)
+    objects = cleared
+    resolution = {...resolution, objects: cleared}
+  }
+  timing.mark(observed, "emit")
   let stamp = digest.stamp_placement(effective.build_id, resolution, layout, built, random)?
   if stamp.at >= 0 { built = bytes.with_bytes(built, stamp.at, stamp.patch) ?? built }
   timing.mark(observed, "stamp")
