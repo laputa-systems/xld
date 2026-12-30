@@ -92,7 +92,7 @@ proc verify_output(linker: Str, output: Path, work: Path) -> Result[List[Str]] {
   if !output.exists() { return [f"check\t{target_name()}\t{linker}\tverify=missing"] }
   let out_log = work / f"verify-{linker}.stdout"
   let err_log = work / f"verify-{linker}.stderr"
-  let status = process.run(process.command_argv(XSH, ["xsh", "/xld/dev/lab/verify.xsh", "--", f"{output}"], cwd: work, stdout: out_log, stderr: err_log))?
+  let status = process.run(process.command_argv(XSH, ["xsh", "/xld/dev/lab/verify.xsh", "--", f"{output}", "--no-relro"], cwd: work, stdout: out_log, stderr: err_log))?
   let code = status.exit_code() ?? 255
   let verdict = if code == 0 { "ok" } else { "fail" }
   [f"check\t{target_name()}\t{linker}\tverify={verdict}"]

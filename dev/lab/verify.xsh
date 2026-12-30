@@ -1,9 +1,10 @@
 # Checks that a linked ELF image is one a loader can trust. Shares no code with src, so it can judge it.
-# Usage: xsh verify.xsh -- FILE. Exit 1 lists every violated rule.
+# Usage: xsh verify.xsh -- FILE [--no-relro]. Exit 1 lists every violated rule.
 # Beyond the format rules, it checks the hardening the image asks the loader for: a non-executable stack, no
 # writable-and-executable load, PT_GNU_RELRO covering every section made read-only after relocation with the
 # donor's .relro_padding zero tail (static Executables included), BIND_NOW made read-only, and a static PIE
-# that carries its .rela.dyn table.
+# that carries its .rela.dyn table. --no-relro says the link asked for -z norelro: a missing PT_GNU_RELRO is
+# then allowed (one that is present is still checked), and the BIND_NOW rule is not applied.
 
 type Load = {flags: Int, offset: Int, address: Int, file_size: Int, memory_size: Int, align: Int}
 type Section = {name: Str, kind: Int, flags: Int, address: Int, offset: Int, size: Int}
@@ -165,11 +166,11 @@ pure made_read_only(name: Str, now: Bool) -> Bool {
 
 # The hardening a loader enforces: RELRO coverage, BIND_NOW, and the static PIE relocation table. The stack and
 # load-segment rules are in segment_problems.
-pure hardening_problems(data: Bytes) -> List[Str] {
+pure hardening_problems(data: Bytes, expect_relro: Bool) -> List[Str] {
   var problems: List[Str] = []
   let kind = u(data, 16, 2)
   let sh = sections(data)
-  let now = binds_now(data, sh)
+  let now = expect_relro and binds_now(data, sh)
   let table = u(data, 32, 8)
   let count = u(data, 56, 2)
   var has_dynamic = false
@@ -200,8 +201,10 @@ pure hardening_problems(data: Bytes) -> List[Str] {
   }
   if eligible.is_empty() { return problems }
   if relros.is_empty() {
-    let names = [section.name for section in eligible]
-    problems += [f"no PT_GNU_RELRO for the sections made read-only after relocation: {names.join(" ")}"]
+    if expect_relro {
+      let names = [section.name for section in eligible]
+      problems += [f"no PT_GNU_RELRO for the sections made read-only after relocation: {names.join(" ")}"]
+    }
     return problems
   }
   if relros.len() > 1 { problems += ["more than one PT_GNU_RELRO"] }
@@ -245,11 +248,15 @@ pure hardening_problems(data: Bytes) -> List[Str] {
 }
 
 let image = fp"{args[0]}".read_bytes()?
+var expect_relro = true
+for argument in args[1..] {
+  if argument == "--no-relro" { expect_relro = false }
+}
 var problems: List[Str] = []
 if image.len() < 64 or !image.starts_with(b"\x7fELF\x02\x01\x01") {
   problems = ["not an ELF64 little-endian file"]
 } else if u(image, 16, 2) == 2 or u(image, 16, 2) == 3 {
-  problems = segment_problems(image) + section_problems(image) + hardening_problems(image)
+  problems = segment_problems(image) + section_problems(image) + hardening_problems(image, expect_relro)
 } else if u(image, 16, 2) == 1 {
   problems = section_problems(image)
 } else {

@@ -75,6 +75,10 @@ judges (ladder rungs with `XLD_VERIFY=1`, the runtime fixtures, the receipts):
 - **static PIE**: `ET_DYN` with `PT_DYNAMIC`, no `PT_INTERP` and a non-zero entry must carry a
   non-empty `.rela.dyn`.
 
+`verify.xsh -- FILE --no-relro` says the link requested `-z norelro` (the runtime fixture and
+the bald/native evaluation links do): a missing `PT_GNU_RELRO` is then allowed, one that is
+present is still checked, and the BIND_NOW rule is not applied.
+
 `dev/lab/verify-controls.sh` mutates the donor-linked `good` static Executable into each new
 failure (RELRO header removed, memory size below file size, end inside a page, start after its
 first section, `.relro_padding` removed, padding short of the page end) and requires every

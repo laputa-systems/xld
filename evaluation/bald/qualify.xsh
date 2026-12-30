@@ -117,7 +117,7 @@ proc check_output(arm: Arm, output: Path, work: Path) -> Result[List[Str]] {
   if !output.exists() { return [f"check\t{target_name()}\t{arm.label}\tverify=missing\tbehavior=missing"] }
   let vout = work / f"verify-{arm.label}.stdout"
   let verr = work / f"verify-{arm.label}.stderr"
-  let verified = process.run(process.command_argv(XSH, ["xsh", "/xld/dev/lab/verify.xsh", "--", f"{output}"], cwd: work, stdout: vout, stderr: verr))?
+  let verified = process.run(process.command_argv(XSH, ["xsh", "/xld/dev/lab/verify.xsh", "--", f"{output}", "--no-relro"], cwd: work, stdout: vout, stderr: verr))?
   let vcode = verified.exit_code() ?? 255
   let bout = work / f"behavior-{arm.label}.stdout"
   let berr = work / f"behavior-{arm.label}.stderr"

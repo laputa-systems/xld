@@ -31,6 +31,8 @@ Executable gets the same RELRO region and regular section order as the position-
 as the donor's default `-z relro` produces. `dev/lab/verify-controls.sh` mutates a good image into
 each failure to prove the verifier rejects it, and the `hardening` unit gates the `canary` unit:
 the fleet canary requires the fleet receipts to pass `verify.xsh` on both linkers' outputs.
+`verify.xsh -- FILE --no-relro` opts out for a link that asked for `-z norelro` (the runtime
+fixture and the bald/native evaluation links do).
 
 ## Admission and qualification
 
