@@ -198,7 +198,9 @@ noise), allocations 6,685,130,017 B / 27,393,065 (−2.8% / −1.5%), peak 142,3
 output identical; quality re-recorded; coverage header `091b78b`/`72cf45b24`: 1,278 functions;
 hybrid at the pin 1,368/1,465 compiled (63 sites / 31 functions) with `dynamic` 3.35 → 1.58 s
 (−53%), `gc` 180 → 120 ticks, w1 phase total 12.25 → 10.0 s and peak RSS 1.05 GB → 774 MB
-(−26%). The
+(−26%); the aarch64 perf row stays 7c7's (no quiet window: records at in-VM load 7–9 and 13–15
+were 2–3x inflated and reverted; allocations 7.082 GB / 29.0M (−3.1% / −1.7%), peak 150.0 MB
+(−29.8%), output identical). The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they

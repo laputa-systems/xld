@@ -1062,6 +1062,13 @@ Quality baseline re-recorded: search 4,714/17/4 ms (interpreter / native / Rust)
 625/34/0, wordmix 1,685/5/0, listsum 90/4/0, elfread 2,833/36/1, merge 6,493/15/5. Coverage
 header `091b78b`/`72cf45b24`: 1,278 of 1,465 functions compiled (87.24 %).
 
+The aarch64 perf row stays the 7c7 record: no quiet window was available at this pin, and two
+records under fleet load were load-inflated and reverted — at in-VM load 7.3–9.5 33.3 s / 2,718
+ticks, at in-VM load 13–15 50.5 s / 4,574 ticks, against 16.22 s / 1,504 ticks at load 4–5
+(output `f6adabb3…` identical, `verify`/`compare` ok). The deterministic allocation counters
+from those runs do move: **7,081,762,110–7,082,065,557 B / 28,991,494–29,004,123** (−3.1 % /
+−1.7 % vs 7c7) and peak **150,025,526** (−29.8 % — #1829 memory), RSS 527–530 MB (vs 568 MB).
+
 Hybrid conformance at the pin (the release carries the 3a+3b native-lex): `--hybrid` compiles
 **1,368 of 1,465** functions (63 boundary sites in 31; #1833 + #1836 admit module-binding
 captures through linked units, so `dynamicout.parts`, `assemble.linker_object`, `link.build`,
