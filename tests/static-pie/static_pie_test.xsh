@@ -305,14 +305,22 @@ test a_static_pie_with_tls_keeps_the_whole_relro_region {
   }
 }
 
-test a_static_executable_keeps_its_base_and_has_no_relro {
+test a_static_executable_keeps_its_base_and_gets_the_relro_region {
   let resolution = plan.Resolution(objects: [app()], sites: {})
   match arrange.arrange(resolution, request.Amd64, request.Limits(), request.Static) {
     Ok(layout) => {
       let first_load = (layout.segments |> where .kind == abi.PT_LOAD)[0]
       assert first_load.address == 2097152
-      assert [segment.kind for segment in layout.segments |> where .kind != abi.PT_LOAD] == [abi.PT_PHDR, abi.PT_GNU_STACK]
-      assert [chunk.name for chunk in layout.chunks] == [".text", ".data", ".data.rel.ro", ".init_array", ".bss"]
+      assert [segment.kind for segment in layout.segments |> where .kind != abi.PT_LOAD] == [abi.PT_PHDR, abi.PT_GNU_STACK, abi.PT_GNU_RELRO]
+      assert [chunk.name for chunk in layout.chunks] == [".text", ".data.rel.ro", ".init_array", ".relro_padding", ".data", ".bss"]
+      let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+      let pad = chunk_named(layout, ".relro_padding")
+      let data = chunk_named(layout, ".data")
+      assert relro.address == chunk_named(layout, ".data.rel.ro").address
+      assert relro.address + relro.memory_size == pad.address + pad.size
+      assert (relro.address + relro.memory_size) % PAGE == 0
+      assert relro.flags == abi.PF_R
+      assert pad.address < data.address and data.address < relro.address + relro.memory_size + PAGE
     }
     Err(_) => assert false
   }

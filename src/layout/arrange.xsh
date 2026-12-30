@@ -207,7 +207,7 @@ export pure dynsym_over_limit(resolution: plan.Resolution, machine: request.Mach
   let prepared = placement.prepare(settings)?
   let policy = segs.policy(machine, options)?
   let pie = relro.position_independent(kind)
-  let ordered = pie or kind == request.Exec
+  let ordered = pie or kind == request.Exec or kind == request.Static
   let chunks = gather(resolution.objects, ordered, bind_now, prepared, prepared.section_order.is_empty(), policy.binary, sort_debug)?
   if chunks.len() < abi.SHN_LORESERVE { return Ok(null) }
   let owner = resolution.objects.len() - 1
@@ -291,7 +291,10 @@ pure with_relro_padding(chunks: List[plan.Chunk], relro_enabled: Bool, bind_now:
   for index, chunk in chunks {
     if in_relro_chunk(chunk, relro_enabled, bind_now) {
       last = index
-    } else if last >= 0 and !is_tbss(chunk.kind, chunk.flags) {
+    } else if is_tbss(chunk.kind, chunk.flags) {
+      # The zero-filled thread template is in the region and takes no address space, so the padding stays after it.
+      if last >= 0 { last = index }
+    } else if last >= 0 {
       break
     }
   }
@@ -528,7 +531,7 @@ export pure arrange(resolution: plan.Resolution, machine: request.Machine, limit
   let policy = segs.policy(machine, options)?
   let page = policy.page
   let pie = relro.position_independent(kind)
-  let ordered = pie or kind == request.Exec
+  let ordered = pie or kind == request.Exec or kind == request.Static
   let base = placement.base_address(prepared, kind, page)?
   var chunks = gather(resolution.objects, ordered, bind_now, prepared, prepared.section_order.is_empty(), policy.binary, sort_debug)?
   segs.check(chunks, policy)?

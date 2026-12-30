@@ -432,6 +432,15 @@ test relro_can_be_disabled_and_openbsd_random_data_has_its_segments {
   assert openbsd.flags == RW
   let off = laid_out(sections, request.Amd64, segments.Options(relro: false), request.StaticPie)
   assert !(off.segments |> any { |segment| segment.kind == abi.PT_GNU_RELRO })
+  # A static Executable gets the same RELRO region as the position-independent kinds, and the same opt-outs.
+  let plain = laid_out(sections, request.Amd64, segments.Options(), request.Static)
+  let plain_relro = (plain.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+  assert plain_relro.address == chunk(plain, ".data.rel.ro").address
+  assert (plain_relro.address + plain_relro.memory_size) % 4096 == 0
+  let off_static = laid_out(sections, request.Amd64, segments.Options(relro: false), request.Static)
+  assert !(off_static.segments |> any { |segment| segment.kind == abi.PT_GNU_RELRO })
+  let packed_static = laid_out(sections, request.Amd64, segments.Options(nmagic: true), request.Static)
+  assert !(packed_static.segments |> any { |segment| segment.kind == abi.PT_GNU_RELRO })
 }
 
 test keep_text_section_prefix_splits_hot_unknown_and_unlikely {
