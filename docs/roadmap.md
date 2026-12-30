@@ -436,6 +436,9 @@ sections share one record.
 **Measured (threadripper, direct exec hybrid, 2 rounds):** peak RSS musl **1,186,904 /
 1,168,732 → 1,024,068 / 1,022,816 KB (−13.1 %, 11.14 → 9.68 B/input B)**; crabc **1,133,100 /
 1,088,920 → 976,096 / 975,612 KB (−12.2 %)**; fixture 291,888 → 282,888 KB (−2.7 %);
+aarch64 (re-timed 2026-12-30 at main `6053696`, arm64 containers): musl **1,127,460 /
+1,107,048 → 922,324 / 933,196 KB (−17 %)**, crabc **1,136,900 / 1,141,032 → 992,304 / 989,976 KB
+(−13–14 %)**, outputs `1c71cd28…` / `403acc81…` identical, aarch64 `layout` 2.4–3.0 → ~1.5 s;
 synthetics 27.25 / 54.50 / 108.99 / 211.45 MB: 279→243, 409→378, 661→648, 1,773→1,658 MB
 (sublinear in input bytes: ~6–9 B per input byte for object-copy workloads). Wall unchanged
 (musl 20.11/16.41 vs 19.47/17.43 s; crabc 14.46/13.55 vs 13.55/12.84). Outputs byte-identical

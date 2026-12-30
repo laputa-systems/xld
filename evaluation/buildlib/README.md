@@ -430,6 +430,22 @@ Guards: outputs byte-identical on every run (musl `3818e016…`, crabc `790dcb81
 (execution allocation bytes 7.17 → 6.79 GB, −5.3 %; count 33.84 → 31.52 M, −6.9 %; peak
 225.0 → 213.3 MB).
 
+**aarch64 memory re-time (2026-12-30 00:45-00:49Z, sentry arm64 containers `--cpus 1`, direct exec).**
+Hybrid rebuilt at main `6053696` (XSH `05cec99bc` native-lex; `compiled: 1355 of 1463`, no
+interpreted `unresolved.references`), 105,283,576 B. RSS (load-independent): musl **922,324 /
+933,196 KB** (baseline `10ad892` 1,127,460 / 1,107,048 KB → **−17 %**); crabc **992,304 /
+989,976 KB** (baseline 1,136,900 / 1,141,032 KB → **−13–14 %**). Baseline optimum was 1.13/1.14
+GB; now ~0.92–0.99 GB. Outputs byte-identical (`1c71cd28…`, `403acc81…`). Phase tables at
+`6053696` were taken at host load1 30–50 (Transfusion resumed after the lift), so wall/CPU are
+not comparable: musl r2 phase total 17.23 s with layout **1.48 s** (was 2.37–2.95 at `10ad892`),
+icf 5.50 (load-inflated; quiet baseline 2.27–2.48), gc 2.86, resolve 1.32, relocate 1.27,
+select 1.03, load 0.85, dynamic 0.60, merge 0.75; crabc r2 12.99 s total with layout **1.50 s**
+(was 2.53–2.56), icf 3.41, gc 1.84, resolve 0.83, relocate 1.45, dynamic 0.68. An earlier
+`394cd78` build at load 5–11 measured wall 12.29 s (musl r1; layout 3.02, still with the
+interpreted `references`) and 13.58–17.65 s crabc. So the memory round also halves aarch64
+`layout` (2.4–3.0 → 1.5 s); `icf` (~2.5–3.4 s) and `layout` remain the largest aarch64 timed
+phases.
+
 Remaining headroom (not done): `resolution.objects` and `layout` stay live through emit;
 emit still builds `Entry` lists per symbol; relocation tables (33 MB) stay live through
 serialize because clearing them earlier raised RSS (allocator residency); selection maps
