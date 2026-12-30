@@ -1112,6 +1112,16 @@ with no consistent sign (in-place +11 MB with function-scope `packed`, −11 MB 
 block-scope `packed` +11 MB with the old encoder) — the per-binary spreads are tight (±1 MB) but
 the sign flips with unrelated code changes, i.e. allocator page placement, not a real saving.
 
+After the static-Exec RELRO layout (`bec088b`), the runtime fixture (a static Exec linked `-z
+norelro`) takes the donor's regular section order, so its output sha changes while the size
+stays: both `conformance/perf.tsv` rows were re-recorded — x86_64 35,762 ms / 3,418 ticks (prior
+34,412 / 3,475), output sha `15be7c19…` (6,393,920 B), allocations 6,685,447,089 B / 27,404,504,
+peak 142,337,430; aarch64 in a quiet slot (load 3) 16,195 ms / 1,505 ticks (prior 1,504),
+output sha `be6a5ae5…` (6,823,728 B), allocations 7,081,718,854 B / 28,987,623, peak 150,025,718.
+`compare.xsh` now reports equivalent semantics for the fixture against mold. `verify.xsh
+--no-relro` is the opt-out for links that ask for `-z norelro` (the fixture and the bald/native
+evaluations do).
+
 XSH-side notes (runtime, not XLD): `bytes.zero` and `bytes.concat` allocate a `Vec` then copy
 into an `Arc` (2× transient for the 42 MB image); interpreter block-scoped locals and
 `build_report`'s frames (that proc is refused for an `ExprModuleCall`, so the emit block runs
