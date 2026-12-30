@@ -121,11 +121,13 @@ xld) on top of 72cf45b24. Linux assets are published and verified: xsh x86_64-li
 `4c50af9b59e6d58754498499c1b90bb3f6134306a5a1fd454dcdc226a7a015ca`. **The Darwin assets are
 missing**: release run 52843599246 failed `Package aarch64-apple-darwin` (the runner on m1-max was
 stopped mid-build during the wind-down) while the Linux pre-release published; the XSH captain
-reran the failed job (attempt 2 was queued at wind-down). Branch `origin/pin-82c` (`af71beb`) bumps
-`tools.toml`'s revision and the four Linux entries only — the two `aarch64-apple-darwin` entries
-still point at 72cf45b24, so **do not merge it until they are amended**. Its 23:11Z pin pass built
-`xld-lab:569105234f16eb75` on both hosts and both matrices ran clean (see `conformance/lab/` locks
-in the branch). Not done for 82c: Darwin digests, perf/quality/coverage re-records, docs pin section.
+reran the failed job (attempt 2 was queued at wind-down). Branch `origin/pin-82c` (`97297f2`:
+`af71beb` bumps `tools.toml`'s revision and the four Linux entries, `97297f2` records the locks)
+leaves the two `aarch64-apple-darwin` entries pointing at 72cf45b24, so **do not merge it until
+they are amended**. Its 23:11Z pin pass built `xld-lab:569105234f16eb75` on both hosts and both
+matrices ran clean at 82c0f8037 (x86_64 433/433 · 36/36 · 36/36 · 54/54 on threadripper, aarch64
+395/395 · 36/36 · 36/36 · 46/46 on sentry, ratchet no loss); the lock files are in the branch. Not
+done for 82c: Darwin digests, perf/quality/coverage re-records, docs pin section.
 
 **Resume the pin** when `release-82c0f8037…` has 19 assets: fetch the two Darwin sizes/digests, fix
 the `[targets.aarch64-apple-darwin]` and `[xsht.aarch64-apple-darwin]` entries in `tools.toml` on
@@ -144,6 +146,22 @@ lock/perf/quality/coverage commands above are in `dev/`).
 **Blocked on the owner** (`work/tickets/XLD-1.json`, `work/decisions/xld-1-held-units.json`):
 canary (now also gated on the accepted `hardening` unit), buildlib, crabc-static, crabc-dynamic,
 self-host, macho. XSH-side pending: #1849, #1852 (bytes.zero Arc-direct), #1857.
+
+**Storage after the wind-down cleanup** (bounded cleanup, sentry + threadripper; m1-max was not
+touched — XLD has nothing there). Removed: sentry `xld/` `.work` (620 MB: scratch, `.work/tools`,
+donor src, runtime fixture, pin logs/scripts) and the ctrs `xld-lab` images `f96f026113791b92`
+(72cf45b24) and `569105234f16eb75` (82c0f8037); threadripper `native-lane` (11.2 GB: lane clone,
+`xsh-*` checkouts and cargo targets, binaries), `~/fleet-link` (3.3 GB: workload 1 bundle, objects,
+xld-src), `~/w2` (2.8 GB: fleet builds), the XLD lane scratch (`icf-opt` 3.0 GB, `mem-eff` 3.8 GB,
+`perf-phases` 2.7 GB, `prof-oracle` 1.5 GB, `xsht-prof` 5.7 GB, `icf-matrix`, `fix-check`,
+`dynstr-check`, `probe-main`, `w1-sample-out`, their scripts), the `/tmp` pin/measurement scripts,
+and the four threadripper `xld-lab` images (569105234f16eb75, f96f026113791b92, cb1dd505a5154b58,
+7d510da222244a32); threadripper disk 136 → ~220 GB free. Everything removed is rebuildable from
+the repo: `.work` by `make check`/`dev/lab.sh`, the lab images by `dev/lab.sh`, the lane clone by
+`git clone` of the lane repo. Kept: the repos themselves (`~/repos/laputa-systems/xld`, `xsh` and
+the other fleet repos on sentry; the frameworks/other threads' scratch on threadripper such as
+`~/work`, `~/xsht-probe`, `~/native-trial-*`, shared `xsh-test` images, kache daemons — not
+XLD's to remove); origin branches `main` and `pin-82c`; `conformance/passing.tsv` receipts.
 
 ### Where it stands
 
