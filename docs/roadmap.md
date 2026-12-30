@@ -464,8 +464,8 @@ earlier raised RSS via allocator residency), selection maps, per-symbol emit Ent
 XSH-side notes for the runtime lane (block-scoped slots, zero-length slice views, allocator
 purge). Fleet campaign since then: workload 2 (Crabc static PIE lua/luac/rustcrabc/xsht-crabc,
 x86_64 + aarch64), workload 3 (xsht/stuff x86_64 musl, xgit ARM64) and workload 4 (jaq and
-fz CLIs, x86_64 musl: fz `compare.xsh` equivalent semantics, jaq +0.46 % merged-table bytes,
-both verified and smoke-identical) receipts in `evaluation/buildlib/README.md`; `0fec2c4` fixed the static-PIE `.dynamic` `sh_link=0`
+fz CLIs x86_64 musl: fz `compare.xsh` equivalent semantics, jaq +0.46 % merged-table bytes,
+both verified and smoke-identical; aarch64 fz static Exec matching xgit's known deltas) receipts in `evaluation/buildlib/README.md`; `0fec2c4` fixed the static-PIE `.dynamic` `sh_link=0`
 readelf warning (a static PIE now emits a one-byte `.dynstr` linking the header; make check
 966, both matrices clean). `da2fb60` closed the aarch64 Crabc static-PIE size gap: the relro
 region is padded to the page end with the donor's `.relro_padding` NOBITS section (which also

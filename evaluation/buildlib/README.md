@@ -924,15 +924,53 @@ Compatibility: `verify.xsh` exit 0 on all four outputs. `compare.xsh` on `fz` ex
 earlier `.relro_padding` section line is gone. `jaq`'s outputs are stripped (`--strip-all`,
 no `.symtab`), so `compare.xsh` refuses both ("no .symtab", "no defined `_start`/`main`
 symbol"); structural comparison is by readelf. readelf deltas (mold → xld): `jaq` program
-headers 10 → 10, sections 34 → 34, entry `0xd4ff0` → `0xd96b0`, `.rela.dyn` 0x1f9b0 → 0x1f938,
+headers 10 → 10, sections 33 → 33, entry `0xd4ff0` → `0xd96b0`, `.rela.dyn` 0x1f9b0 → 0x1f938,
 `.dynamic` 0x150 → 0x140, `.got` 0x23d0 → 0x23c8, `.text` 0x2d6535, `.data` 0x11f0, `.bss`
 0x17f0 unchanged, `.relro_padding` 0x4e8 → 0xe40 (the page skew from `.data` offset 0x3bfb20 →
-0x3c41c0), the merged tables above; `fz` program headers 10 → 10, sections 39 → 39, entry
+0x3c41c0), the merged tables above; `fz` program headers 10 → 10, sections 38 → 38, entry
 `0x1b7c0` → `0x1bfb0`, `.rela.dyn` 0x54c0 → 0x5448, `.dynamic` 0x150 → 0x140 (`sh_link` valid
-4), `.got` 0xa80 → 0xa78, `.symtab` 1,464 → 1,130 entries (0xb1c0 → 0x9270 B), `.strtab`
+4), `.got` 0xa80 → 0xa78, `.symtab` 1,896 → 1,562 entries (0xb1c0 → 0x9270 B), `.strtab`
 0x2155a → 0x1a72b, `.text` 0x633e6, `.rodata` 0x6f60, `.data` 0xb90, `.bss` 0x1770
 unchanged, `.relro_padding` 0xb50 → 0x378, `.data` offset 0x814b0 → 0x81c88 (page-skewed as
 the donor). Neither emits a readelf warning. Behavior: byte-identical stdout/stderr/exit for
 `jaq --version` (`jaq 3.2.0`), `jaq --help` (2,772 B), and four filter runs (`[.a[] * 2,
 (.b | ascii_upcase)]`, `-s add`, `-c map(.+1)`, `-n 1+2`); `fz --version`, `fz --help`
 (identical bytes), and `seq 1 10 | fz 5` filtered output. No refusals or diagnostics.
+
+#### Workload 4 follow-up: fz CLI (aarch64 Linux musl, native arm64 container)
+
+`fz` from the same source commit (`f1233c34…`) built inside the arm64
+`xsh-test:3d56101fa395572f` image with the same cargo recipe (`target
+aarch64-unknown-linux-musl`; rustc for that target passes `-static` without `-pie`, so the
+product is a static **Exec**, not a static PIE; `-m aarch64linux`; the clang-23 shim warns
+`argument unused during compilation: '-no-pie'`). 77-line argv: 42 `.o` (the 37 captured
+temp objects + 5 CRT) + 1 `.rlib` (`libc`, the one archive resolved on this target) = the
+same 9,616,788 B of direct inputs as x86_64 plus `-lunwind`/`-lc` via the image's `-L`
+paths; capture rewrite as above (this run's paths are `/w4/fz/...`). Mold 3.1.0 for arm64
+(`a74abdf1…`, `/opt/laputa/mold/bin/mold` in the arm64 image) is the oracle; the candidate is
+xld main `68ba0d3` **interpreted** (`/opt/xsh/xsh /xld/src/main.xsh`, the `xsh` from
+`xld-lab:cb1dd505a5154b58`, XSH 7c7137dd1; no arm64 hybrid native-program is built) inside
+the arm64 `xsh-test` image with `--cpus 1 --memory 6g`, host load1 1.6–2.0.
+
+| product | linker | exit | bytes | SHA-256 |
+|---|---|---|---|---|
+| `fz` | mold 3.1.0 | 0 | 2,773,328 | `28814fab2d535534c1cd2957e3c11e93c50bf0b51930d85ad8fe833aab395e6d` |
+| `fz` | xld interpreted `68ba0d3` | 0 | 2,763,288 | `476c1f9a547406f1b54736d9d29893ebf1f593bcc4053451e70da8c669281f1d` |
+
+xld is 10,040 B smaller (-0.36 %). Timing (2 alternating rounds, wait4 harness): mold
+`--no-fork` 0.05 / 0.05 s wall, 0.00 / 0.01 s user, 0.01 / 0.01 s sys, 36,840 / 36,888 KB
+RSS; xld interpreted 7.81 / 6.76 s wall, 7.26 / 6.46 s user, 0.19 / 0.06 s sys, 630,756 /
+127,848 KB RSS (the first round pays the cold start; no hybrid row on arm64).
+
+Compatibility: `verify.xsh` exit 0 on both. `compare.xsh` exits 1 with the two known
+static-Exec deltas from workload 3's xgit (and workload 1's musl static Exec): `segment
+signatures differ` (candidate lacks the trailing `PT_GNU_RELRO` group: reference `… 7:4
+1685382480:4 1685382481:6 1685382482:4` vs candidate `… 7:4 1685382480:4 1685382481:6`) and
+`section missing or different in candidate: .relro_padding:8:3` — mold applies `-z relro` to
+a static Exec, xld only to PIE/Exec outputs (recorded, not new). readelf deltas (mold → xld):
+program headers 9 → 7 (4 → 3 PT_LOAD, no PT_GNU_RELRO), sections 33 → 31 (no `.got.plt`,
+`.relro_padding`), entry `0x226430` → `0x226c10`, `.text` 0x5b548, `.rodata` 0x560a, `.data`
+0xb80, `.bss` 0x1779 unchanged, `.rodata.str1.1` 15,369 → 17,510 B (merged-table layout
+order), `.got` 0x160 → 0x170, `.symtab` 4,341 → 4,291 entries (0x196f8 → 0x19248 B),
+`.strtab` 123,235 → 112,535 B; no readelf warnings. Smoke: `fz --version`, `fz --help`
+(1,251 B) and `seq 1 10 | fz 5` byte-identical between mold and xld.
