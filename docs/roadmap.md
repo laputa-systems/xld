@@ -466,9 +466,14 @@ purge). Fleet campaign since then: workload 2 (Crabc static PIE lua/luac/rustcra
 x86_64 + aarch64) and workload 3 (xsht/stuff x86_64 musl, xgit ARM64) receipts in
 `evaluation/buildlib/README.md`; `0fec2c4` fixed the static-PIE `.dynamic` `sh_link=0`
 readelf warning (a static PIE now emits a one-byte `.dynstr` linking the header; make check
-966, both matrices clean). Remaining follow-up: aarch64 Crabc static-PIE size (+7.5–12.5 %
-vs mold: the single RW PT_LOAD materializes the `.got`→page-aligned `.data` gap as file
-padding, plus more `.symtab` entries).
+966, both matrices clean). `da2fb60` closed the aarch64 Crabc static-PIE size gap: the relro
+region is padded to the page end with the donor's `.relro_padding` NOBITS section (which also
+keeps a strip pass from cutting the segment's zero tail — the lost `donor/large-max-page-size-strip`)
+and the next chunk resumes a page past the last relro chunk, so no zero gap is written and the
+following writable section starts its own load; aarch64 lua 849,048 → 788,952 B (mold 789,712),
+luac 622,728 → 618,192 (mold 617,904), rustcrabc 483,888 → 428,728 (mold 430,080); x86_64 lua
+734,560 → 734,176 (mold 738,984), xsht-crabc 47,584,088 → 47,583,648; `compare.xsh`'s
+`.relro_padding` line is gone; make check 966, both matrices clean.
 
 ### Known gaps to carry into later units
 

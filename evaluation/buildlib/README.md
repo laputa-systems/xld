@@ -681,6 +681,17 @@ Entries `0x31688` → `0x31728` (`lua`), `0x264e8` → `0x265a8` (`luac`); progr
 `BIND_NOW STATIC_TLS`, and `sh_link=0` (the known readelf `Link field (0) should index a string
 section` warning).
 
+Later fix `da2fb60` (relro padding, after the `.dynstr` fix): the relro region is padded to the
+page end with the donor's `.relro_padding` NOBITS section and the next chunk resumes a page past
+the last relro chunk, so the gap is no longer written and the following writable section starts
+its own RW LOAD. Re-linked with xld main `da2fb60` interpreted (`xld-lab:cb1dd505a5154b58`
+`/opt/xsh/xsh`, the same argv): `lua` 788,952 B (`88e9e7c5…`, −60,096 vs the earlier xld,
+−760 vs mold), `luac` 618,192 B (`56ce0452…`, −4,536 vs earlier, +288 vs mold), `rustcrabc`
+428,728 B (`9db43c8f…`, −55,160 vs earlier, −1,352 vs mold); `verify.xsh` exit 0; `compare.xsh`
+against mold exits 1 with only the three omitted tables (`.hash`, `.gnu.hash`, `.dynsym`) — the
+earlier `.relro_padding` line is gone. `lua-gap` LOADs: R 0x21600, RX 0x6c1c4, RW 0x3cb8/0x12838
+(relro incl. `.relro_padding` 0xeb80 at 0xb1480), RW 0x1730/0xff40.
+
 Timing (2 alternating rounds, wait4 harness, `--cpus 1 --memory 6g`, host load1 0.16–0.23;
 interpreted rows one round at load1 0.23–0.42):
 
