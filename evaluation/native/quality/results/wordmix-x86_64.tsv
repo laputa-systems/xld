@@ -1,12 +1,12 @@
-# native-quality	wordmix	count=1000000	rounds=3	start_load=20.47
+# native-quality	wordmix	count=1000000	rounds=3	start_load=16.65
 # columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
-run	wordmix	1000000	interpreter	round=1	load=20.47	exit=0	wall_ms=1414	user_ms=1409	system_ms=2	max_rss_bytes=25268224	value=-8004421374612835577
-run	wordmix	1000000	xsh-native	round=1	load=20.47	exit=0	wall_ms=5	user_ms=3	system_ms=1	max_rss_bytes=27217920	value=-8004421374612835577
-run	wordmix	1000000	rust	round=1	load=20.47	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=23924736	value=-8004421374612835577
-run	wordmix	1000000	rust	round=2	load=20.47	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=23924736	value=-8004421374612835577
-run	wordmix	1000000	xsh-native	round=2	load=20.47	exit=0	wall_ms=5	user_ms=5	system_ms=0	max_rss_bytes=26951680	value=-8004421374612835577
-run	wordmix	1000000	interpreter	round=2	load=19.07	exit=0	wall_ms=1421	user_ms=1414	system_ms=3	max_rss_bytes=23924736	value=-8004421374612835577
-run	wordmix	1000000	interpreter	round=3	load=19.07	exit=0	wall_ms=1410	user_ms=1404	system_ms=1	max_rss_bytes=23924736	value=-8004421374612835577
-run	wordmix	1000000	xsh-native	round=3	load=19.07	exit=0	wall_ms=5	user_ms=3	system_ms=2	max_rss_bytes=27217920	value=-8004421374612835577
-run	wordmix	1000000	rust	round=3	load=19.07	exit=0	wall_ms=1	user_ms=0	system_ms=0	max_rss_bytes=23924736	value=-8004421374612835577
-# end_load	19.07
+run	wordmix	1000000	interpreter	round=1	load=16.65	exit=0	wall_ms=1410	user_ms=1406	system_ms=0	max_rss_bytes=23982080	value=-8004421374612835577
+run	wordmix	1000000	xsh-native	round=1	load=16.65	exit=0	wall_ms=6	user_ms=5	system_ms=0	max_rss_bytes=27205632	value=-8004421374612835577
+run	wordmix	1000000	rust	round=1	load=16.65	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=23982080	value=-8004421374612835577
+run	wordmix	1000000	rust	round=2	load=16.65	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=23982080	value=-8004421374612835577
+run	wordmix	1000000	xsh-native	round=2	load=16.65	exit=0	wall_ms=4	user_ms=4	system_ms=0	max_rss_bytes=27205632	value=-8004421374612835577
+run	wordmix	1000000	interpreter	round=2	load=15.48	exit=0	wall_ms=1418	user_ms=1408	system_ms=3	max_rss_bytes=23982080	value=-8004421374612835577
+run	wordmix	1000000	interpreter	round=3	load=15.48	exit=0	wall_ms=1402	user_ms=1397	system_ms=1	max_rss_bytes=23982080	value=-8004421374612835577
+run	wordmix	1000000	xsh-native	round=3	load=15.48	exit=0	wall_ms=17	user_ms=3	system_ms=2	max_rss_bytes=26816512	value=-8004421374612835577
+run	wordmix	1000000	rust	round=3	load=15.48	exit=0	wall_ms=2	user_ms=2	system_ms=0	max_rss_bytes=23982080	value=-8004421374612835577
+# end_load	15.48
