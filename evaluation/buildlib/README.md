@@ -37,6 +37,51 @@ its CPU remains in the process: `/usr/bin/time` user time and `XLD_TIMING`'s `en
 example `python3 -c 'import os,sys; os.execv(sys.argv[1], [sys.argv[1]]+open(sys.argv[2]).read().splitlines())' BINARY ARGVFILE`)
 adds no measurable cost; pre-`enter` CPU of the xld hybrid is 0.2-0.36 s.
 
+## Hardening gate
+
+Owner steering of 2026-12-30: hardening parity is a mandatory gate before any fleet canary. The
+real-workload receipts had recorded a static Exec delta — missing `PT_GNU_RELRO` and
+`.relro_padding` where mold honours `-z relro` — as a structural difference. It was not: mold
+applies `-z relro` and its regular section order to every output, and xld's layout did so for the
+position-independent kinds and dynamic Executables only. `bec088b` gives a static Executable the
+same path in `src/layout/arrange.xsh` (the relro-aware order key and `relro_enabled`), and moves
+the `.relro_padding` zero tail after `.tbss` when the zero-filled thread template is the last
+chunk of the region.
+
+Probe (arm64 lab, a tiny `clang -static` musl Executable): mold emits `PT_GNU_RELRO` at
+0x227768 (filesz 0x40, memsz 0x8898, R), `.relro_padding`, and orders
+`.data.rel.ro/.fini_array/.got.plt/.init_array/.got/.relro_padding/.data/.tm_clone_table/.bss`;
+xld before the fix had no `PT_GNU_RELRO`, no `.relro_padding`, and `.data` before `.data.rel.ro`.
+After the fix `compare.xsh` reports equivalent semantics (segments 9, sections 34, entry
+2167392) with the RELRO region at the same address and size (filesz 0x98 — xld folds the donor's
+`.got.plt` words into `.got`). A TLS-only static Executable gets `PT_GNU_RELRO` from `.tdata`
+through `.relro_padding`, `PT_TLS` memsz 0x20 matching mold.
+
+`dev/lab/verify.xsh` enforces the hardening the loader relies on, for every image the lab
+judges (ladder rungs with `XLD_VERIFY=1`, the runtime fixtures, the receipts):
+
+- non-executable `PT_GNU_STACK` and no writable-and-executable `PT_LOAD` (as before);
+- **RELRO**: when any writable, allocated, non-empty section the loader makes read-only after
+  relocation exists (`.data.rel.ro*`, `.copyrel.rel.ro`, `.dynamic`, `.got`, `.toc`,
+  `.openbsd.randomdata`, `.init_array`, `.fini_array`, `.preinit_array`, `.tdata`, and
+  `.got.plt` when binding now), there must be exactly one `PT_GNU_RELRO` that is read-only,
+  covers all of them, ends on the load-alignment page boundary and is covered by a `PT_LOAD`
+  that reaches its end; the zero tail beyond the last real section must be a `.relro_padding`
+  `SHT_NOBITS` section ending at the region's end. A static Executable is held to the same
+  rules as the position-independent kinds (the donor's `-z relro` default), and `-z norelro`,
+  `-z nmagic` and `-z omagic` still opt out in the layout tests;
+- **BIND_NOW**: when `.dynamic` asks for immediate binding (`DT_BIND_NOW`, `DF_BIND_NOW` or
+  `DF_1_NOW`), `.got.plt` is in the set above and so must lie inside the region;
+- **static PIE**: `ET_DYN` with `PT_DYNAMIC`, no `PT_INTERP` and a non-zero entry must carry a
+  non-empty `.rela.dyn`.
+
+`dev/lab/verify-controls.sh` mutates the donor-linked `good` static Executable into each new
+failure (RELRO header removed, memory size below file size, end inside a page, start after its
+first section, `.relro_padding` removed, padding short of the page end) and requires every
+mutation to be rejected while the good image is accepted; `make controls` runs it in the lab.
+`conformance/units.tsv` adds the `hardening` unit (`make controls`) and `canary` now depends on
+it; `docs/qualification.md` states the gate.
+
 ## Workloads
 
 Order follows the roadmap: (1) complete XSH runtime link, (2) Crabc-linked static PIE
