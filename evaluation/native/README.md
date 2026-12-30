@@ -825,12 +825,63 @@ The remaining generic items are the flat 3-6-stop spread above: `drop_glue`/`Low
 **Sampler provenance (owner direction, 2026-12-29):** runtime profiling is XSH's to own. XSH-738
 landed as XSH master `cfa54799f` (#1820): the runtime `xsht-native-profile/1` profiler samples
 interpreted, native and hybrid execution with `XSH_NATIVE_PROFILE` (SIGPROF stacks and
-per-function call/allocation/COW/boundary counters); `xsht profile` aggregation is #1821. The
-GDB/Python stop-sampler here (`evaluation/native/sample-hybrid.sh`, `sample.py`; phases and
-boundary counters come from `evaluation/native/profile-hybrid.sh`) stays the independent
-validation oracle; its per-function agreement with the runtime profiler is recorded below and in
-`evaluation/native/hybrid-profile-cfa5479.txt`. GDB and perf stay independent validation oracles
-only, not required for routine hillclimbs; `profile-hybrid.sh` still uses the GDB sampler.
+per-function call/allocation/COW/boundary counters); `xsht profile` aggregation is #1821 (both in
+`release-df05e890c`/`release-7c7137dd1`). `evaluation/native/profile-hybrid.sh` now drives
+`xsht profile --hybrid` (it builds the translator and a profiling-profile native-program, runs
+the fixture link under the sampler and writes the `xsht-profile/1` JSON report with samples,
+allocations, copy-on-write, boundary sites and the linker's `XLD_TIMING` phases); the re-taken
+attribution is below. The GDB/Python stop-sampler here (`evaluation/native/sample-hybrid.sh`,
+`sample.py`) stays the independent validation oracle; its per-function agreement with the runtime
+profiler is recorded below and in `evaluation/native/hybrid-profile-cfa5479.txt`. GDB and perf
+stay independent validation oracles only, not required for routine hillclimbs.
+
+### Hybrid self-profile with `xsht profile --hybrid` (XSH `7c7137dd1`, xld main `0fec2c4`)
+
+Re-taken with the XSH runtime profiler at the pinned release (`7c7137dd1b086b7ac280bb64c00ca0c1fb177fd1`)
+by `evaluation/native/profile-hybrid.sh 7c7` on threadripper (2026-12-30 03:17–03:32Z; first run
+builds the debug native-lex and profiling native-program into a cargo target cache, ~14 min; the
+link itself is 1.75 s). Receipt: `evaluation/native/hybrid-profile-7c7.txt` (report stdout and
+the XLD_TIMING marks). `native-lex package --hybrid src/main.xsh` compiles 1,355 of 1,463
+functions (the `5997daa` fix is in); 108 interpreted.
+
+Fixture link, report (`xsht-profile/1`): **144 samples at 100 Hz, 0 dropped, wall 1.75 s**,
+output 6,393,936 B `e710c9c1…` identical. Exclusive sample shares (10 ms per sample):
+`io/inputs.xsh.add_file` **23 (16 %)** (interpreted, 1,222 calls — the `load` phase boundary),
+`layout/merge.xsh.collect` 8, `reloc/apply.xsh.relocated` 7, `layout/merge.xsh.rewrite` 7,
+`resolve/symbols.xsh.resolve` 6, `codec/inflate.xsh.zlib` 6, `codec/inflate.xsh.decode` 5
+(667,421 calls), `elf/object.xsh.parse` 5, `resolve/symbols.xsh.definition` 4, then 3 each
+`report/paths.xsh.clean`, `symbols.merge_visibility`, `select.select_with_roots`; 2 each
+`symbols.duplicates`, `arrange.gather`, `inflate.build`, `object.read_relocation_columns`,
+`gc.collect`. (The GDB-oracle run at `cfa54799f` on main `7e1b03d` had the same flat
+distribution — `collect` 5.7 %, `relocated` 5.2 %, `decode` 4.3 %, `resolve` 3.9 % — and the
+interpreted `add_file` share was 3.3 % there; the difference is load-dependent, the fixture is
+a 1.75 s link.)
+
+**Allocations**: 7,772,189 events, **4,849,465,255 B (4.85 GB)**, peak live **203,457,573 B**;
+top by bytes: `layout/merge.xsh.collect` **3.53 GB (73 % of allocated bytes, 430k events, 12 MB
+peak)** — `Section` records built during merge — then `io/inputs.xsh.add_file` 152 MB,
+`resolve/gc.xsh.collect` 123 MB, `codec/inflate.xsh.decode` 122 MB (841k events, 64 MB peak),
+`layout/merge.xsh.rewrite` 113 MB (1.09M events), `resolve/symbols.xsh.resolve` 76 MB,
+`arrange.place_layout` 66 MB, `reloc/apply.xsh.relocated` 65 MB, `elf/object.xsh.parse` 62 MB,
+`cli/arguments.xsh.add_input` 54 MB.
+
+**Copy-on-write**: 15,019 events, 5,053,465 items, 165,425,664 B: `list-copy-on-write` 8,779
+events/113.7 MB, `list-append-copy-on-write` 2,414/47.9 MB, `bytes-copy-on-write`
+3,826/3.8 MB. Top sites: `resolve/gc.xsh.collect` 107.7 MB (5,073 events), `io/inputs.xsh.add_file`
+47.8 MB, `reloc/apply.xsh.relocated` 3.8 MB, `linker/ehframe.xsh.scan` 2.8 MB,
+`layout/merge.xsh.rewrite` 1.66 MB, `contracts/object.xsh.update_symbols` 0.92 MB,
+`linker/property.xsh.construct` 0.62 MB.
+
+**Boundary**: interpreted calls 2,459 / 260.7 ms, native calls 5,293 / 1,257.3 ms. Top inclusive
+sites: `select.select_with_roots` 301 ms (native), `inputs.load_all` 259 ms (native),
+interpreted `io/inputs.xsh.add_file` 259 ms (1,222 calls), `layout/merge.xsh.merge` 187 ms,
+`emit/image.xsh.relocate` 154 ms, `resolve/gc.xsh.collect` 69 ms, `merge_visibility` 31 ms,
+`image.serialize` 23 ms, `symbols.duplicates` 21 ms, `symbols.resolve` 21 ms.
+
+**Phases** (`XLD_TIMING`, 10 ms ticks): load 261 ms (7), select 327 (33), prepass 66 (5),
+gc 94 (9), icf 5 (0), merge 265 (26), resolve 103 (10), dynamic 49 (4), resolve2 5 (1),
+layout 49 (4), relocate 160 (16), pack 14 (0), emit 24 (2), stamp 32 (3), publish 24 (2);
+RSS 147 → 283 MB.
 
 ### Hybrid self-profile validation: runtime profiler vs GDB oracle (`cfa54799f`, #1820)
 

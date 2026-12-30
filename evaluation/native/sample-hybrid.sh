@@ -4,9 +4,9 @@
 # writing stops to $XLD_LANE/logs/sample-NAME/samples.txt. ptrace_scope=1 forbids attaching, so the
 # target is a child of gdb.
 # The GDB/Python stop-sampler is the independent validation oracle while runtime profiling is
-# XSH's to own: `xsht profile` (XSH-738) will cover interpreted, native and hybrid execution in
-# one unified report. When it lands, switch profile-hybrid.sh/sample-hybrid.sh to `xsht profile`
-# and re-take the profile attribution (evaluation/native/README.md, "Hybrid self-profile").
+# XSH's to own: `xsht profile --hybrid` (XSH-738, in XSH release-7c7137dd1) now drives
+# profile-hybrid.sh and produces the unified report; its agreement with this sampler is recorded in
+# evaluation/native/README.md ("Hybrid self-profile validation").
 # Usage: sample-hybrid.sh BINARY NAME [interval_s]   (run on the Linux lab host)
 set -u
 L=${XLD_LANE:-/home/josh/repos/laputa-systems/xld/.work/tmp/native-lane}

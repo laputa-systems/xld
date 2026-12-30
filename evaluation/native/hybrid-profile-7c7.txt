@@ -1,0 +1,114 @@
+# Hybrid self-profile with the XSH runtime profiler: `xsht profile --hybrid` on the x86_64 runtime
+# fixture (1,217 objects, full static link to a 6,393,936 B output, sha256 e710c9c1af50721bd9e6d7b393675ff9939741f558f8becace57c7c4f1417538
+# as the earlier receipts). Run by evaluation/native/profile-hybrid.sh 7c7 on threadripper
+# (2026-12-30 03:17-03:32Z, XSH checkout 7c7137dd1b086b7ac280bb64c00ca0c1fb177fd1, xld main 0fec2c4).
+# Build: xsht profile builds native-lex (debug) and native-program (profiling profile,
+# -C force-frame-pointers=yes) in a cargo target cache and packages src/main.xsh --hybrid:
+# 1,355 compiled of 1,463 functions, 108 interpreted. 144 samples at 100 Hz, 0 dropped, wall 1.75 s.
+# Sampler caveat on this static-PIE binary at this XSH revision: leaf attribution is exact (published
+# function index); unwound stack frames are unknown:<pc> (PIE slide, fixed in XSH-741 #1829).
+#
+# rc=0
+# e710c9c1af50721bd9e6
+#
+# profile.out:
+profile: mode: hybrid (1355 compiled, 108 interpreted functions)
+profile: samples: 144 at 100 Hz, dropped 0, wall 1.75s
+profile: complete: true
+profile: exclusive ns  samples  calls  site
+           230000000     23   1222  /xld/src/io/inputs.xsh.add_file /xld/src/io/inputs.xsh:123
+            80000000      8      1  /xld/src/layout/merge.xsh.collect /xld/src/layout/merge.xsh:118
+            70000000      7   5119  /xld/src/reloc/apply.xsh.relocated /xld/src/reloc/apply.xsh:265
+            70000000      7   1527  /xld/src/layout/merge.xsh.rewrite /xld/src/layout/merge.xsh:398
+            60000000      6      3  /xld/src/resolve/symbols.xsh.resolve /xld/src/resolve/symbols.xsh:23
+            60000000      6   2099  /xld/src/codec/inflate.xsh.zlib /xld/src/codec/inflate.xsh:92
+            50000000      5 667421  /xld/src/codec/inflate.xsh.decode /xld/src/codec/inflate.xsh:62
+            50000000      5   1527  /xld/src/elf/object.xsh.parse /xld/src/elf/object.xsh:357
+            40000000      4 219697  /xld/src/resolve/symbols.xsh.definition /xld/src/resolve/symbols.xsh:267
+            30000000      3  24134  /xld/src/report/paths.xsh.clean /xld/src/report/paths.xsh:26
+            30000000      3      1  /xld/src/resolve/symbols.xsh.merge_visibility /xld/src/resolve/symbols.xsh:232
+            30000000      3      1  /xld/src/resolve/select.xsh.select_with_roots /xld/src/resolve/select.xsh:175
+            20000000      2      1  /xld/src/resolve/symbols.xsh.duplicates /xld/src/resolve/symbols.xsh:65
+            20000000      2      2  /xld/src/layout/arrange.xsh.gather /xld/src/layout/arrange.xsh:143
+            20000000      2   5555  /xld/src/codec/inflate.xsh.build /xld/src/codec/inflate.xsh:44
+            20000000      2  15429  /xld/src/elf/object.xsh.read_relocation_columns /xld/src/elf/object.xsh:131
+            20000000      2      1  /xld/src/resolve/gc.xsh.collect /xld/src/resolve/gc.xsh:204
+            10000000      1  95006  /xld/src/elf/names.xsh.decode /xld/src/elf/names.xsh:47
+            10000000      1   1225  /xld/src/cli/arguments.xsh.add_input /xld/src/cli/arguments.xsh:202
+            10000000      1   1236  /xld/src/io/response_files.xsh.expand_one /xld/src/io/response_files.xsh:36
+profile: allocations: 7772189 events  4849465255 bytes  peak live 203457573 bytes
+profile: allocation bytes  count  peak  site
+          3529685027   429992 12062400  /xld/src/layout/merge.xsh.collect /xld/src/layout/merge.xsh:118
+           152414868    50315 48151200  /xld/src/io/inputs.xsh.add_file /xld/src/io/inputs.xsh:123
+           123161992   112781  7192944  /xld/src/resolve/gc.xsh.collect /xld/src/resolve/gc.xsh:204
+           122485376   841633 64072576  /xld/src/codec/inflate.xsh.decode /xld/src/codec/inflate.xsh:62
+           113363477  1093274     3480  /xld/src/layout/merge.xsh.rewrite /xld/src/layout/merge.xsh:398
+            75602378   696417 11356579  /xld/src/resolve/symbols.xsh.resolve /xld/src/resolve/symbols.xsh:23
+            66387696    69032  3078816  /xld/src/layout/arrange.xsh.place_layout /xld/src/layout/arrange.xsh:406
+            65290240   702620   503184  /xld/src/reloc/apply.xsh.relocated /xld/src/reloc/apply.xsh:265
+            62226994   346651 26879488  /xld/src/elf/object.xsh.parse /xld/src/elf/object.xsh:357
+            54449160     6110   334752  /xld/src/cli/arguments.xsh.add_input /xld/src/cli/arguments.xsh:202
+profile: cow: 15019 events  5053465 items  165425664 bytes
+profile: cow kind list-copy-on-write: 8779 events  3552349 items  113675168 bytes
+profile: cow kind list-append-copy-on-write: 2414 events  1497290 items  47913280 bytes
+profile: cow kind bytes-copy-on-write: 3826 events  3826 items  3837216 bytes
+profile: cow bytes  events  site
+           107662720     5073  /xld/src/resolve/gc.xsh.collect /xld/src/resolve/gc.xsh:204
+            47815488     2412  /xld/src/io/inputs.xsh.add_file /xld/src/io/inputs.xsh:123
+             3837216     3826  /xld/src/reloc/apply.xsh.relocated /xld/src/reloc/apply.xsh:265
+             2816352     1653  /xld/src/linker/ehframe.xsh.scan /xld/src/linker/ehframe.xsh:193
+             1656576     1136  /xld/src/layout/merge.xsh.rewrite /xld/src/layout/merge.xsh:398
+              920128      229  /xld/src/contracts/object.xsh.update_symbols /xld/src/contracts/object.xsh:428
+              619392      688  /xld/src/linker/property.xsh.construct /xld/src/linker/property.xsh:231
+profile: boundary: interpreted calls=2459 ns=260718298, native calls=5293 ns=1257348797
+profile: boundary ns  calls  kind  callee  call site
+           301127604      1  native  /xld/src/resolve/select.xsh.select_with_roots  /xld/src/link.xsh:204
+           259361023      1  native  /xld/src/io/inputs.xsh.load_all  /xld/src/link.xsh:182
+           258768212   1222  interpreted  /xld/src/io/inputs.xsh.add_file  /xld/src/io/inputs.xsh:219
+           187440575      1  native  /xld/src/layout/merge.xsh.merge  /xld/src/link.xsh:329
+           154478142      1  native  /xld/src/emit/image.xsh.relocate  /xld/src/link.xsh:568
+            69478390      1  native  /xld/src/resolve/gc.xsh.collect  /xld/src/link.xsh:304
+            30717219      1  native  /xld/src/resolve/symbols.xsh.merge_visibility  /xld/src/link.xsh:397
+            23265054      1  native  /xld/src/emit/image.xsh.serialize  /xld/src/link.xsh:572
+            21108299      1  native  /xld/src/resolve/symbols.xsh.duplicates  /xld/src/link.xsh:281
+            20896486      1  native  /xld/src/resolve/symbols.xsh.resolve  /xld/src/link.xsh:352
+            20759315      1  native  /xld/src/linker/ehframe.xsh.construct  /xld/src/link.xsh:330
+            20241579      1  native  /xld/src/resolve/symbols.xsh.resolve  /xld/src/link.xsh:298
+            19734634      1  native  /xld/src/layout/arrange.xsh.arrange  /xld/src/link.xsh:481
+            19720357      1  native  /xld/src/resolve/symbols.xsh.resolve  /xld/src/link.xsh:424
+            16706299      1  native  /xld/src/layout/arrange.xsh.dynsym_over_limit  /xld/src/link.xsh:473
+            11495822      1  native  /xld/src/cli/arguments.xsh.parse  /xld/src/main.xsh:24
+profile: phases (program timing marks)
+profile: phase load: wall 261.3 ms  cpu ticks 7  rss 120180 kB  hwm 147044 kB
+profile: phase select: wall 326.9 ms  cpu ticks 33  rss 217356 kB  hwm 217356 kB
+profile: phase prepass: wall 66.3 ms  cpu ticks 5  rss 219420 kB  hwm 219420 kB
+profile: phase gc: wall 93.8 ms  cpu ticks 9  rss 239064 kB  hwm 239064 kB
+profile: phase icf: wall 5.1 ms  cpu ticks 0  rss 239064 kB  hwm 239064 kB
+profile: phase merge: wall 265.0 ms  cpu ticks 26  rss 259528 kB  hwm 259528 kB
+profile: phase resolve: wall 102.9 ms  cpu ticks 10  rss 264336 kB  hwm 264336 kB
+profile: phase dynamic: wall 48.9 ms  cpu ticks 4  rss 264584 kB  hwm 264584 kB
+profile: phase resolve2: wall 5.1 ms  cpu ticks 1  rss 264584 kB  hwm 264584 kB
+profile: phase layout: wall 49.0 ms  cpu ticks 4  rss 266636 kB  hwm 266636 kB
+profile: phase relocate: wall 160.1 ms  cpu ticks 16  rss 267188 kB  hwm 267188 kB
+profile: phase pack: wall 13.8 ms  cpu ticks 0  rss 267904 kB  hwm 267904 kB
+profile: phase emit: wall 24.4 ms  cpu ticks 2  rss 282376 kB  hwm 282376 kB
+profile: phase stamp: wall 31.7 ms  cpu ticks 3  rss 282376 kB  hwm 282376 kB
+profile: phase publish: wall 23.9 ms  cpu ticks 2  rss 282632 kB  hwm 282632 kB
+
+# timing.tsv (XLD_TIMING marks, PHASE name monotonic_ns cpu_ticks rss_kb hwm_kb):
+PHASE	enter	60	23	147224	147224
+PHASE	load	261296206	30	120180	147044
+PHASE	select	588192770	63	217356	217356
+PHASE	prepass	654506045	68	219420	219420
+PHASE	gc	748322952	77	239064	239064
+PHASE	icf	753447145	77	239064	239064
+PHASE	merge	1018480465	103	259528	259528
+PHASE	resolve	1121411090	113	264336	264336
+PHASE	dynamic	1170316499	117	264584	264584
+PHASE	resolve2	1175427628	118	264584	264584
+PHASE	layout	1224471561	122	266636	266636
+PHASE	relocate	1384608214	138	267188	267188
+PHASE	pack	1398358778	138	267904	267904
+PHASE	emit	1422800542	140	282376	282376
+PHASE	stamp	1454467699	143	282376	282376
+PHASE	publish	1478328507	145	282632	282632
