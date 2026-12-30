@@ -21,6 +21,17 @@ Build test layers: pure checked field/range vectors; handcrafted and real assemb
 
 Security gates: hardened profile enforces no overlapping load mappings except valid documented boundary sharing, no W+X PT_LOAD, NX stack, correct RELRO/BIND_NOW for applicable dynamic links, static PIE no interpreter/dependencies, explicit sysroot/loader, no unexpected RPATH/RUNPATH, valid entry/segment ranges, safe publication, compatible GNU properties for CET/IBT and arm64 BTI/PAC where required and supported; test real loader behavior, don't just inspect flags. Keep generic GNU CLI compatibility separate from hardened fleet profile. No private data. Run adversarial test workload isolated and capped.
 
+**Hardening gate.** The security gates are checked on every image the lab judges: `dev/lab/verify.xsh`
+rejects a missing, unaligned or short `PT_GNU_RELRO` (it must cover the sections the loader makes
+read-only after relocation: `.data.rel.ro*`, `.dynamic`, `.got`, `.toc`, `.openbsd.randomdata`, the
+init/fini/preinit arrays and `.tdata`), a region without the `.relro_padding` zero tail or not
+covered by a load segment, a `BIND_NOW` request that leaves `.got.plt` outside the region, an
+executable stack, a writable-and-executable load, or a static PIE without `.rela.dyn`. A static
+Executable gets the same RELRO region and regular section order as the position-independent kinds,
+as the donor's default `-z relro` produces. `dev/lab/verify-controls.sh` mutates a good image into
+each failure to prove the verifier rejects it, and the `hardening` unit gates the `canary` unit:
+the fleet canary requires the fleet receipts to pass `verify.xsh` on both linkers' outputs.
+
 ## Admission and qualification
 
 At B0 create machine-readable manifest: case ID, donor path/revision, feature, target/output kind, required host, tool/sysroot hashes, fixture hash, expectation and exact reason for excluded cases. Freeze per gate before implementation; scope additions versioned, no removing failures to inflate score. All required cases must pass (100%) for relevant static/dynamic gate, with zero unexpected failures; missing tool/host = unqualified, not pass. Fuzz smoke and longer bounded run record seeds/counts/timeouts; no known unexplained crash/hang or invalid accepted output. Independent validator must detect deliberately corrupted relocation, segment permissions, missing archive member and malformed ELF. Native amd64 and arm64 Linux runs for each target; macOS arm64 cross-link allowed but not native execution evidence. crabc and musl cells separate. Report emulated tests separately, not substituted for native gates. Per-gate results include revision, tool receipts, command exit codes, test counts and explicit omissions. A coverage number without denominator is invalid.
