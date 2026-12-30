@@ -192,8 +192,12 @@ musl 1.38/0.61 s wall, 0.68/0.60 s user, 2.42/1.22 s sys (mold is multi-threaded
 219,652 KB RSS, `73150854…`; crabc 0.68/0.83 s wall, 0.81/0.62 s user, 2.32/1.66 s sys,
 225,592/222,904 KB RSS, `5d60fa2d…`. So the complete workload-1 link is **~10–20x wall and
 ~4.7x RSS** for xld hybrid vs mold (13.2–14.5 s vs 0.6–1.4 s; 1.02 GB vs 0.22 GB), not ~50x /
-~150x. The mold rows of workload 2/3 and the xgit receipt below use `--no-fork` where noted;
-the aarch64 `--no-fork` numbers are pending the sentry quiet window.
+~150x. The mold rows of workload 2/3 and the xgit receipt below use `--no-fork` where noted.
+aarch64 `--no-fork` (measured 2026-12-29 23:55Z, arm64 container `--cpus 1`, sentry load
+~4–5, direct exec): musl 1.54/0.82 s wall, 0.22/0.23 s user, 0.19/0.09 s sys, 207,400/213,572
+KB RSS (`1a38089c…`); crabc 1.61/0.80 s wall, 0.27/0.22 s user, 0.21/0.09 s sys,
+221,512/223,344 KB RSS (`6e94d1cd…`). So aarch64 mold RSS is ~210–223 MB and wall ~0.8–1.6 s
+(wall varies with load on the 1-cpu container); the earlier 10.8 MB rows were the fork parent.
 
 **Quiet-window x86_64 re-measure (2026-12-29 23:24-23:44Z, threadripper load1 6.4-7.2,
 direct exec, `/usr/bin/time -v`, `wait4`):** mold `--no-fork` musl 0.30/0.25 s wall,
@@ -311,8 +315,8 @@ number in the table above was measured through `run_argv.sh` and includes its ar
 (~9.6 s for 3,471 args; see the harness note in the x86_64 section). Direct exec (python
 `os.execv`, `--cpus 1`, load1 ~10): mold 1.06/1.89 s wall musl (`1a38089c…`), 1.29/1.27 s
 crabc (`6e94d1cd…`) — these mold rows and the 10.8 MB RSS in the table are the fork parent
-(see the mold fork-mode correction in the x86_64 section); `--no-fork` aarch64 numbers are
-pending; xld hybrid at main
+(see the mold fork-mode correction in the x86_64 section: `--no-fork` is 1.54/0.82 s musl
+and 1.61/0.80 s crabc, 207–223 MB RSS); xld hybrid at main
 `aa722c9`+`10ad892` (binary 105,140,704 B, 1,352 of 1,460 functions) musl 15.29/11.33 s
 wall, 12.25/10.34 s user, 0.68/0.24 s sys, 1,127,460/1,107,048 KB RSS, pre-`enter`
 0.33/0.25 s, ICF 2.48/2.27 s of 12.90/10.56 s phase total (`1c71cd28…` identical); crabc
