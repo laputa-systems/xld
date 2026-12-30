@@ -85,6 +85,66 @@ Unit `bald-frontier` independently reproduces Bald's benchmarked numbers at pin 
 
 The campaign is running. main holds the judge, the lab for both processors, a linker for static executables, static PIE with musl, static TLS, `-r`, dynamic PIE, shared libraries and `dlopen`, and the static donor pack cases.
 
+### Handoff (2026-12-30, final wind-down)
+
+**State.** main `ae3147b` (== origin/main); XSH pin `release-72cf45b24b4dbb02ef9ff7f34cef86637dbacdd2`
+(tools.toml, lab locks, perf baselines, quality, coverage). Branches: `origin/pin-82c` at `af71beb`
+(incomplete next-pin bump, below). No worktrees, no dirty checkouts. Hosts: sentry is the only
+macOS host (m1-max carries nothing of XLD); threadripper held the x86_64 build/measurement
+scratch. `.work/` is disposable and recreated by `make check` (`dev/setup.sh`) and `dev/lab.sh`
+(lab image `xld-lab:*` rebuilt on demand).
+
+**Shipped in the last session** (all on main, pushed):
+- memory round `a731256`/`f4f5cbc`: `relocate_and_pack` (relocated pieces die in its frame) and an
+  early relocation-table clear before serialize; w1 musl hybrid peak RSS 775.0 → 766.4 MB; probe
+  attribution in `evaluation/buildlib/README.md`.
+- hardening round `bec088b`…`ae3147b`: static Executables get the donor's RELRO layout (`ordered =
+  pie or Exec or Static`; `.relro_padding` after a trailing `.tbss`); `dev/lab/verify.xsh` checks
+  RELRO coverage/alignment/padding, BIND_NOW and static-PIE `.rela.dyn` (with `--no-relro` for
+  `-z norelro` links); `verify-controls.sh` 17 mutations; the `hardening` unit gates `canary`;
+  aarch64 fleet receipts for xsht, stuff, jaq, fz, xgit; fixture perf baselines re-recorded at the
+  RELRO layout (x86_64 35,762 ms / 3,418 ticks, sha `15be7c19…`; aarch64 16,195 ms / 1,505 ticks,
+  sha `be6a5ae5…`; `compare.xsh` equivalent to mold); docs/qualification.md gate paragraph,
+  docs/performance.md note.
+- earlier in the session: pin `72cf45b24` (`091b78b`…`8cef832`), relro padding `da2fb60`,
+  static-PIE dynstr `0fec2c4`, `icf.fold` compile `40f5e35`, workload 4 receipts `68ba0d3`/`aaf2ed5`.
+
+**In flight — XSH `release-82c0f8037fe2991fd9175463bff5958a47241e33`.** Carries step 3c (#1842
+`ExprModuleCall`: xld hybrid compiles 1,368 → **1,376 of 1,467**; `link.build_report`,
+`separate_debug.split`, `io/entropy.secure`, `io/files.publish_stdout`, `io/host_paths.host`,
+`io/scripts.present` compile; 15 → 0 `ExprModuleCall` refusals) and 3d (#1841 SqliteDb, unused by
+xld) on top of 72cf45b24. Linux assets are published and verified: xsh x86_64-linux-musl
+31,745,000 `7b02608ca2fb9f78ca6358ccdbb90f90fbf6dc7c1e9b417d487ee7829e90c35c`, xsh aarch64-linux-musl
+25,093,192 `b54fb9c47268224ddd02f1bba93ee4452e488ed7fe1dead96a6b57dad141aeb9`, xsht x86_64-linux-musl
+47,880,808 `ce0f829a84b180eda245dd22a8440ad6679fdcd7eb9f9553cd406500a0e41dc8`, xsht aarch64-linux-musl
+35,904,712 `63ede4af64de0112c0f0f4c636576f87dab535d955d792e9aa91a1825de3e232`, SHA256SUMS 305 B
+`4c50af9b59e6d58754498499c1b90bb3f6134306a5a1fd454dcdc226a7a015ca`. **The Darwin assets are
+missing**: release run 52843599246 failed `Package aarch64-apple-darwin` (the runner on m1-max was
+stopped mid-build during the wind-down) while the Linux pre-release published; the XSH captain
+reran the failed job (attempt 2 was queued at wind-down). Branch `origin/pin-82c` (`af71beb`) bumps
+`tools.toml`'s revision and the four Linux entries only — the two `aarch64-apple-darwin` entries
+still point at 72cf45b24, so **do not merge it until they are amended**. Its 23:11Z pin pass built
+`xld-lab:569105234f16eb75` on both hosts and both matrices ran clean (see `conformance/lab/` locks
+in the branch). Not done for 82c: Darwin digests, perf/quality/coverage re-records, docs pin section.
+
+**Resume the pin** when `release-82c0f8037…` has 19 assets: fetch the two Darwin sizes/digests, fix
+the `[targets.aarch64-apple-darwin]` and `[xsht.aarch64-apple-darwin]` entries in `tools.toml` on
+`pin-82c`, fast-forward main, then repeat the 72cf45b24 sequence (docs/performance.md "Pin
+`release-72cf45b24`", commits `091b78b`, `aa8fe84`, `07e5815`, `8c56abd`, `8cef832`): `sh
+dev/lab.sh true` (rebuilds the lab image from tools.toml), `sh dev/lab.sh sh -c "sh
+dev/lab/tools.sh write; sh dev/lab/tools.sh check"` (locks), matrices (`XLD_JOBS=8 sh dev/score.sh`
+on threadripper; `DOCKER_CONTEXT=ctrs XLD_JOBS=4 sh dev/score.sh` on sentry arm64), `sh dev/perf.sh
+--target x86_64 --rounds 3` then `--record`, `.work/tools/xsh dev/perf-report.xsh -- record
+conformance/perf.tsv .work/tmp/perf-x86_64.tsv`, `XSH_REPO=… XSH_REF=82c0f8037… QUALITY_IMAGE=…
+QUALITY_TARGET=… sh dev/quality.sh --rounds 3 --record` (x86_64), a `native-lex package --hybrid
+src/main.xsh` for the coverage header (and the hybrid compiled count), the docs section; aarch64
+perf only in a quiet slot. `bump_tools.py` is in scratch only (`.work` is disposable; the six
+lock/perf/quality/coverage commands above are in `dev/`).
+
+**Blocked on the owner** (`work/tickets/XLD-1.json`, `work/decisions/xld-1-held-units.json`):
+canary (now also gated on the accepted `hardening` unit), buildlib, crabc-static, crabc-dynamic,
+self-host, macho. XSH-side pending: #1849, #1852 (bytes.zero Arc-direct), #1857.
+
 ### Where it stands
 
 98 units: 60 accepted, 30 landed, 2 pending (`bald-frontier`, `native-coverage`) and 6 blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
