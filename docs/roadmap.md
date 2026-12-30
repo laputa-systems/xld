@@ -462,7 +462,13 @@ matrix 433/433, 36/36, 36/36, 54/54, ratchet no loss; fixture perf ratchet no re
 and layout kept through emit, relocation tables (33 MB) kept through serialize (clearing
 earlier raised RSS via allocator residency), selection maps, per-symbol emit Entry lists;
 XSH-side notes for the runtime lane (block-scoped slots, zero-length slice views, allocator
-purge). Next: continue the fleet campaign (xgit ARM64, xsht/stuff, workload 2).
+purge). Fleet campaign since then: workload 2 (Crabc static PIE lua/luac/rustcrabc/xsht-crabc,
+x86_64 + aarch64) and workload 3 (xsht/stuff x86_64 musl, xgit ARM64) receipts in
+`evaluation/buildlib/README.md`; `0fec2c4` fixed the static-PIE `.dynamic` `sh_link=0`
+readelf warning (a static PIE now emits a one-byte `.dynstr` linking the header; make check
+966, both matrices clean). Remaining follow-up: aarch64 Crabc static-PIE size (+7.5–12.5 %
+vs mold: the single RW PT_LOAD materializes the `.got`→page-aligned `.data` gap as file
+padding, plus more `.symtab` entries).
 
 ### Known gaps to carry into later units
 
