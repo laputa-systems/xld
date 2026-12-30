@@ -1,4 +1,4 @@
-# native-coverage	x86_64	xld=c7cb491	pin=df05e890c	translator=df05e890c	workload=runtime-fixture(1217 objects,35.1 MB)	profile=xsht profile --json of xsh src/main.xsh
+# native-coverage	x86_64	xld=c0e7ced	pin=7c7137dd1	translator=7c7137dd1	workload=runtime-fixture(1217 objects,35.1 MB)	profile=xsht profile --json of xsh src/main.xsh
 summary	compiled=1273	interpreted=190	compiled_percent_x100=8701	weighted_exclusive_percent_x100=8607	total_exclusive_ns=48388122720	compiled_exclusive_ns=41648347564
 hotspot	1	6887170485	142	Y	src/codec/inflate.xsh.decode	compiled
 hotspot	2	4412738728	91	n	src/reloc/apply.xsh.relocated	a call to /xld/src/reloc/apply.xsh.got_relaxation, which is not covered
