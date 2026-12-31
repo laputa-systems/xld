@@ -1149,6 +1149,39 @@ phases are `dynamic` 3.51–3.74 (`parts` still interpreted: it uses the `dynsec
 purity clean; x86_64 matrix 433/433 · 36/36 · 36/36 · 54/54 and aarch64 395/395 · 36/36 ·
 36/36 · 46/46, ratchet clean both.
 
+## Pin `release-cca95d9c2` (native-lex steps 3c/3d, utility and native-kit integration, Darwin release workflow)
+
+`2dafa05` refreshed the pinned xsh/xsht pair from `release-72cf45b24` to
+`release-cca95d9c25df1948ff1ee8a12a5005c6baa0d38c` (published 2026-12-31 17:30Z, 14 Linux assets;
+its aarch64-apple-darwin assets are built by the separate `release-darwin.yml` workflow and were
+still queued, so the Darwin pair moved from 72cf45b24 to
+`release-7090295ae036591a25176bbe95725d6a34a48955`, the newest release that carries them: xsh
+24,310,672 B `d5b330d2…`, xsht 34,106,896 B `a13adc72…`). It carries native-lex step 3c (#1842
+`ExprModuleCall`) and 3d (#1841), the utility and native-kit integration series (#1847, #1850,
+#1873–#1880, #1884–#1894) and the Darwin release split (#1884). Linux binaries: xsh
+x86_64-linux-musl 31,839,464 `d966354e…`, aarch64-linux-musl 25,181,896 `acfae7c1…`; xsht
+x86_64-linux-musl 48,075,240 `f62b9f6c…`, aarch64-linux-musl 36,083,144 `f0502c11…`. `d40af15`
+froze the locks (x86_64 `/opt/xsh/xsh d966354e…`, `xsht f62b9f6c…`; aarch64 `xsh acfae7c1…`,
+`xsht f0502c11…`); lab image `xld-lab:28cdadb915d69262`. Matrices clean at the pin: x86_64
+433/433 · 36/36 · 36/36 · 54/54 and aarch64 395/395 · 36/36 · 36/36 · 46/46, ratchet no recorded
+pass lost; `make check` on the Darwin pair 968 passed, purity clean.
+
+x86_64 perf re-recorded at host load 8–26 (`f3b4486`): xld wall **36,206 ms** (rounds 35,267 /
+36,206 / 54,410 — round 3 contended), phase CPU ticks **3,383** (round 1; 72cf45b24: 35,762 ms /
+3,418 at load 4–9), allocations **6,685,143,665 B / 27,391,862** (flat), peak **142,337,590**,
+output SHA `15be7c19…` identical, ratchet no regression. aarch64 perf re-recorded in a quiet slot
+(sentry, in-VM load 1; `57bc89b`): wall **15,713 ms**, phase CPU ticks **1,499** (was 16,195 ms /
+1,505), allocations 7,082,111,502 B / 29,003,854 and peak 150,025,558 flat, output SHA
+`be6a5ae5…` identical.
+
+Quality re-recorded at host load 18–29 (`4d91e26`): search 5,481/19/5 ms (interpreter / native /
+Rust), adler 711/36/0, wordmix 1,676/4/1, listsum 102/1/0, elfread 3,260/39/1, merge 7,268/13/5;
+checksums unchanged; the interpreter column is up ~15% (the load signal) and native stays within
+host-state noise of 72cf45b24. Coverage header `2dafa05`/`cca95d9c2` (`6ae09e6`): **1,280 of
+1,467** functions compiled (87.25%), **87.41%** of exclusive time in compiled functions (was
+1,273 of 1,463, 86.07%); 27 of the top 30 hotspots compile. Hybrid `--hybrid` compiles **1,376
+of 1,467** functions, 65 boundary sites in 30 functions (was 1,368 of 1,465, 63 sites in 31).
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of

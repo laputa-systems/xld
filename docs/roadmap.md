@@ -291,7 +291,14 @@ trailing `.tbss`), so the two static-Exec receipts (aarch64 `fz`, `xgit`) come o
 BIND_NOW and static-PIE tables on every judged image (`verify-controls.sh` mutates each rule);
 the `hardening` unit gates `canary`. aarch64 fleet rows re-run with the fix (xsht, stuff, jaq,
 fz, xgit; interpreted xld): xld −0.32 % to −2.37 % smaller on all but jaq (+0.53 %), all
-`verify.xsh` clean, smoke identical. The
+`verify.xsh` clean, smoke identical. Then `release-cca95d9c2` (native-lex steps 3c/3d, utility and
+native-kit integration, Darwin release split) at `2dafa05` (locks `d40af15`, image
+`xld-lab:28cdadb915d69262`): both matrices clean; x86_64 perf 36.21 s / 3,383 ticks at load 8–26,
+aarch64 perf 15.71 s / 1,499 ticks in a quiet slot (in-VM load 1), allocations and output
+identical; quality re-recorded at load 18–29; coverage header `2dafa05`/`cca95d9c2`: 1,280 of
+1,467 functions (87.25%, 87.41% weighted); hybrid at the pin 1,376/1,467 compiled (65 sites / 30
+functions); the Darwin pair moves to 7090295ae0 (cca95d9c2 has Linux assets only; its Darwin build
+is queued in the separate release-darwin workflow). The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they
