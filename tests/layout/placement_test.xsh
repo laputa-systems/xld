@@ -134,6 +134,28 @@ test an_unknown_section_type_is_refused_with_the_donor_wording {
   assert message == "unsupported: t.o: .my_section: unsupported section type: 0x80000000", message
 }
 
+test a_non_alloc_section_in_the_os_specific_range_is_admitted_like_the_donor {
+  # SHT_LLVM_DEPENDENT_LIBRARIES (.deplibs), non-ALLOC, OS-specific range without SHF_OS_NONCONFORMING.
+  let unit = holder([section(".deplibs", 1879002116, 0, 1, 12), section(".text", abi.SHT_PROGBITS, 6, 1, 4)])
+  let layout = laid_out(unit, placement.Settings())?
+  let names = [chunk.name for chunk in layout.chunks]
+  assert ".deplibs" in names, names.join(",")
+  assert chunk_named(layout, ".deplibs").kind == 1879002116
+}
+
+test a_non_alloc_section_in_the_user_range_is_admitted_like_the_donor {
+  let unit = holder([section(".my_user", 2147483648, 0, 1, 8), section(".text", abi.SHT_PROGBITS, 6, 1, 4)])
+  let layout = laid_out(unit, placement.Settings())?
+  let names = [chunk.name for chunk in layout.chunks]
+  assert ".my_user" in names, names.join(",")
+}
+
+test a_non_alloc_os_specific_section_marked_nonconforming_is_refused {
+  let unit = holder([section(".my_os", 1879002116, 256, 1, 4), section(".text", abi.SHT_PROGBITS, 6, 1, 4)])
+  let message = failure_text(laid_out(unit, placement.Settings()))
+  assert message == "unsupported: t.o: section .my_os of type 1879002116 that is not loaded", message
+}
+
 test text_startup_and_exit_are_their_own_output_sections {
   let unit = holder([
     section(".text", abi.SHT_PROGBITS, 6, 1, 1),

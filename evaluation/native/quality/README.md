@@ -40,6 +40,192 @@ at 1 ms granularity) — no measured codegen movement yet at ed6672896, so the r
 reports `native_vs_baseline` per kernel against this quiet baseline and the bound is 1.6x plus
 2 ms to absorb host-load differences; read the interpreter column as the load signal.
 
+## First codegen lane measured: XSH #1792 (`perf/codegen-quality`, merged as `93c3c8301`)
+
+PR #1792 inlined hot typed-op runtime helpers (R/V accessors, checked arithmetic, word ops,
+poll chain, enter/leave_call, dense-list `len`/`at`), made checkpoint/fault spans lazy, borrowed
+the while-loop call span lazily and inlined fixed-width `bytes.read_le`/`be`. `sh dev/quality.sh`
+against the branch head `659dc0a8c` on threadripper x86_64 (3 alternating rounds, load
+16.9-23.9 — not quiet: the interpreter column ran 5-36% above the quiet baseline, so the table
+gives raw and interpreter-normalised deltas; the worker's arm64 relative numbers were search
+1.93x, merge 1.96x, elfread 1.19x, adler 1.10x, wordmix/listsum 1.05x):
+
+| kernel | baseline native (ed6672896) | PR #1792 native | raw delta | interpreter delta | normalised |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `search` | 102 ms | 65 ms | -36.2% | +5.5% | ~1.66x |
+| `adler` | 39 ms | 34 ms | -12.7% | +17% | ~1.35x |
+| `wordmix` | 4 ms | 4 ms | 0% | +15% | ~1.13x (1 ms granularity) |
+| `listsum` | 4 ms | 3 ms | -24.9% | +21% | ~1.6x (1 ms floor) |
+| `elfread` | 41 ms | 45 ms | +9.8% | +26% | ~1.15x |
+| `merge` | 78 ms | 59 ms | -24.3% | +36% | ~1.79x |
+
+All checksums agreed across engines, rounds and the baseline; `ratchet: x86_64 no regression`
+(the ratchet printed `search native user CPU shrank from 102 to 65 ms` and `merge ... 78 to
+59 ms`). Native/Rust after the PR: search 16x (was 26x), merge 12x (was 20x), elfread 45x.
+The fixed-count totals include the interpreted `main` setup (~9 ms small kernels, ~30 ms
+bytes kernels on arm64), which is why the larger-count slopes below show the compute gains
+more clearly. `evaluation/native/quality/slopes.xsh` runs alternating base-native,
+candidate-native and Rust at a larger count; building the baseline (`ed6672896`) and candidate
+(`659dc0a8c`) kernel binaries and running it at load 41-47 (3 rounds, medians of user_ms,
+checksums identical across the three engines):
+
+| kernel | count | base native | PR #1792 native | Rust | speedup | candidate / Rust |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 5,000,000 | 1,064 ms | 591 ms | 56 ms | 1.80x | 10.6x |
+| `adler` | 300 | 290 ms | 134 ms | < 1 ms | 2.16x | >= 50x |
+| `wordmix` | 50,000,000 | 435 ms | 160 ms | 94 ms | 2.72x | 1.7x |
+| `listsum` | 100,000 | 507 ms | 236 ms | 13 ms | 2.15x | 18.2x |
+| `elfread` | 5,000,000 | 258 ms | 129 ms | 10 ms | 2.00x | 12.9x |
+| `merge` | 50,000 | 1,051 ms | 559 ms | 44 ms | 1.88x | 12.7x |
+
+Before the lane the same slopes were search ~19x, merge ~24x, elfread ~26x, listsum ~39x and
+wordmix ~4.6x from Rust; after it they are 1.7x (wordmix) to 18x (listsum). The whole-program
+xld gate at the PR head also passed (1,220 functions, `native-program` compiles, fixture output
+SHA identical). The ratchet baseline in `conformance/quality.tsv` stays the quiet `ed6672896`
+record until the next pin release carries the codegen lane. Raw slope rows: `slopes/<kernel>.tsv`;
+the fixed-count PR #1792 run rows are kept in the PR evidence.
+
+## Baseline re-recorded at pin `release-93c3c8301` (xld `ced3add`, threadripper load 7.3-8.6)
+
+`dev/quality.sh --record` at XSH `93c3c8301` (the pin: the ed6672896 translator plus the #1792
+codegen lane) with the `xld-lab:6c7a4a6bddd3b2da` image; kernels 9 of 10 compiled; 3 alternating
+rounds, per-kernel load 7.3-8.6 (`results/<kernel>-x86_64.tsv`):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust | vs ed6672896 native |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 5,227 ms | 76 ms | 5 ms | 69x | 15x | -25% |
+| `adler` | 678 ms | 39 ms | < 1 ms | 17x | >= 50x | 0% |
+| `wordmix` | 1,578 ms | 5 ms | 1 ms | 316x | ~5x | +25% (1 ms) |
+| `listsum` | 112 ms | 4 ms | < 1 ms | 28x | >= 10x | 0% |
+| `elfread` | 3,451 ms | 47 ms | 1 ms | 73x | 47x | +15% |
+| `merge` | 7,888 ms | 60 ms | 6 ms | 131x | 10x | -23% |
+
+The interpreter column ran 20-40% above the ed6672896 quiet record (load 4-6 then, 7.3-8.6 now;
+an earlier attempt at load 18-26 gave search 5,560/82 ms and merge 7,946/59 ms, so the large
+kernels move with host load in both columns). What changed with the codegen lane is the
+native/Rust ratio: search 26x -> 15x, merge 20x -> 10x (adler, elfread, listsum and wordmix also
+improved; the slopes table above gives the load-robust A/B, 1.80x-2.72x). The stored baseline is
+this run; the bound stays 1.6x plus 2 ms, so a quieter-window re-record would move the
+interpreter column and leave the native values comparable within noise.
+
+## Codegen round 2 measured: XSH #1798 (master `1f621b3a0`, xld `259f52d`, threadripper load 13.3-18.9)
+
+#1798 adds a poll/poll_while fast path (a per-Runtime byte caches the evaluator's local quiet
+condition behind the same SeqCst primary-signal load, slow path otherwise), boxes `Exit` so
+`Result<T, Exit>` returns in registers, hoists `IntList` views and lengths for read-only params,
+dense-first `list_int_at`/`get_int`, and a `CallSite` parameter for while-loop functions.
+`dev/quality.sh --rounds 3` at `1f621b3a0` across the pin `93c3c8301` baseline (per-kernel load
+13.3-18.9; interpreter column 3-9% below the baseline's, so comparable):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust | vs baseline native |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 4,902 ms | **15 ms** | 4 ms | 327x | **4x** | **-80.2%** |
+| `adler` | 651 ms | 35 ms | < 1 ms | 19x | >= 50x | -10.2% |
+| `wordmix` | 1,524 ms | 5 ms | 1 ms | 305x | 5x | 0% |
+| `listsum` | 107 ms | 4 ms | < 1 ms | 27x | >= 10x | 0% |
+| `elfread` | 2,709 ms | **34 ms** | 1 ms | 80x | 34x | -27.6% |
+| `merge` | 7,110 ms | **15 ms** | 5 ms | 474x | **3x** | **-74.9%** |
+
+Checksums identical across engines, rounds and baseline; `ratchet: x86_64 no regression`
+(`search` 76 -> 15 ms, `elfread` 47 -> 34 ms, `merge` 60 -> 15 ms). The worker's arm64
+verification-profile medians (setup-subtracted, base `5f61f6097`): search 1.54x, listsum 2.18x,
+merge 1.93x, adler 1.49x, elfread 1.45x, wordmix 1.01x; branch/Rust 1.73x search, 2.59x
+listsum, 2.76x merge, 2.98x elfread, 1.02x wordmix. On the whole hybrid link at the
+hybrid link at this master the fixture ratio over the interpreter is unchanged (7.27x vs 7.28x
+user CPU: native 6.85/6.74 s against interpreter 49.77/46.67 s at load 19.5-25.9; boundary
+`calls=10254 ns=6.45/6.14 s interpreted_calls=2531 interpreted_ns=0.38/0.15 s`, output SHA
+identical) — the 6.1-6.4 s inclusive inside interpreter->native calls, not the six kernels, is
+what a hybrid self-profile must attribute.
+
+Larger-count slopes A/B for #1798 (`slopes.xsh`, base kernels built at `5f61f6097`, candidate
+at `1f621b3a0`, Rust parity, 3 alternating rounds, medians of user_ms, checksums identical
+across the three engines; threadripper load 20.4-22.1; rows in `slopes-1f62/`):
+
+| kernel | count | base native (5f61f6097) | #1798 native (1f621b3a0) | Rust | speedup | candidate / Rust |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 5,000,000 | 343 ms | **66 ms** | 24 ms | **5.20x** | **2.8x** |
+| `merge` | 50,000 | 243 ms | **63 ms** | 27 ms | **3.86x** | **2.3x** |
+| `listsum` | 100,000 | 97 ms | **34 ms** | 9 ms | **2.85x** | 3.8x |
+| `adler` | 300 | 58 ms | 43 ms | < 1 ms | 1.35x | >= 50x |
+| `elfread` | 5,000,000 | 58 ms | 47 ms | 4 ms | 1.23x | 11.8x |
+| `wordmix` | 50,000,000 | 77 ms | 72 ms | 68 ms | 1.07x | 1.1x |
+
+The candidate/Rust gap after #1798 is 1.1x (wordmix), 2.3x (merge), 2.8x (search), 3.8x
+(listsum), 11.8x (elfread) — against 1.7x, 12.7x, 10.6x, 18.2x, 12.9x after #1792 on the earlier
+base. The load-robust picture agrees with the ratchet: search, merge and listsum are now within
+2-4x of Rust; byte scanning (`adler`, `elfread`) is the largest remaining gap.
+
+## Baseline re-recorded at pin `release-dab860e79` (xld `8286884`, threadripper load 14.1-25.1)
+
+`dev/quality.sh --record` at XSH `dab860e79` (the pin: #1793 hybrid toolchain + #1796 translator
+leaves; default translation) with the `xld-lab:20f569cce2034fb5` image; kernels 9 of 10 compiled;
+3 alternating rounds, per-kernel load 14.1-25.1 (`results/<kernel>-x86_64.tsv`):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust | vs 93c3c8301 native |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 4,599 ms | 67 ms | 3 ms | 69x | 22x | -12% |
+| `adler` | 595 ms | 33 ms | < 1 ms | 18x | >= 50x | -15% |
+| `wordmix` | 1,365 ms | 4 ms | 1 ms | 341x | ~4x | -20% |
+| `listsum` | 87 ms | 3 ms | < 1 ms | 29x | >= 10x | -25% |
+| `elfread` | 2,549 ms | 33 ms | 1 ms | 77x | 33x | -30% |
+| `merge` | 5,958 ms | 47 ms | 4 ms | 127x | 12x | -22% |
+
+The interpreter column ran 6-28% below the 93c3c8301 record (host load 14-25 vs 7-9 then, but on
+this run the interpreter column is lower; the native values also fell 12-30%). The stored
+baseline is this run; the bound stays 1.6x plus 2 ms. #1798's much larger ratchet/slope gains
+(search 76->15 ms, merge 60->15 ms) are recorded in the section above and will be the baseline
+once a pin release carries #1798.
+
+## Codegen round 3 measured: XSH #1806 (master `351069fe4`, xld `11e2388`, threadripper load 18.3-32.3)
+
+#1806 adds `Shape::field_list_store` (`record.field[i] = v` updates the field's list inside the
+record; in place when uniquely owned, COW kept when a snapshot shares the list) and
+`Runtime::bytes_with_handover` (`slot = bytes.with_bytes(slot, offset, patch) ?? slot` moves the
+slot's bytes out and patches in place when sole owner; shared copies; out-of-range restores).
+
+`dev/quality.sh --rounds 3` at `351069fe4` against the `dab860e79` pin baseline (per-kernel load
+18.3-32.3; interpreter column +30-55% above the baseline on this busy host, so only the
+normalised direction is meaningful):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust | vs baseline raw | normalised |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `search` | 6,356 ms | **20 ms** | 6 ms | 318x | **3x** | **-70.1%** | ~-78% |
+| `adler` | 800 ms | 44 ms | < 1 ms | 18x | >= 50x | +33.3% | ~0% |
+| `wordmix` | 2,124 ms | 5 ms | 2 ms | 425x | 3x | +25.0% | ~-20% |
+| `listsum` | 113 ms | 3 ms | < 1 ms | 38x | >= 10x | 0% | 0% |
+| `elfread` | 3,577 ms | 43 ms | 1 ms | 83x | 43x | +30.3% | ~-7% |
+| `merge` | 8,073 ms | **18 ms** | 6 ms | 449x | **3x** | **-61.6%** | ~-72% |
+
+Checksums identical across engines, rounds and baseline; `ratchet: x86_64 no regression`
+(`search` 67 -> 20 ms, `merge` 47 -> 18 ms). Note `adler`/`elfread`/`wordmix` rose by about the
+same ratio as the interpreter column (host load), so they are flat once normalised.
+
+Larger-count slopes A/B (`slopes.xsh`, base kernels at `1f621b3a0`, candidate at `351069fe4`,
+Rust parity; 3 alternating rounds; load 17.6-18.3; rows in `slopes-3510/`): candidate equals
+base on all six (0.98-1.01x) — no regression; candidate/Rust: wordmix 1.0x, merge 2.4x,
+search 2.6x, listsum 3.7x, elfread 9.3x, adler >= 50x.
+
+## Baseline re-recorded at pin `release-351069fe4` (#1806 codegen round 3; xld `34a771f`, threadripper load 11.7-23.3)
+
+`dev/quality.sh --record` at XSH `351069fe4` (the pin: #1798 + #1806 codegen rounds 2-3, #1796,
+#1800, #1803) with the `xld-lab:164cb92e1a3da0b0` image; kernels 9 of 10 compiled; 3 alternating
+rounds, per-kernel load 11.7-23.3 (`results/<kernel>-x86_64.tsv`):
+
+| kernel | interpreter | xsh-native | Rust | interp / native | native / Rust |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `search` | 4,380 ms | **11 ms** | 4 ms | 398x | **2.8x** |
+| `adler` | 585 ms | 31 ms | < 1 ms | 19x | >= 50x |
+| `wordmix` | 1,316 ms | 4 ms | 1 ms | 329x | ~4x |
+| `listsum` | 84 ms | 2 ms | < 1 ms | 42x | >= 10x |
+| `elfread` | 2,557 ms | 32 ms | 1 ms | 80x | 32x |
+| `merge` | 6,270 ms | **14 ms** | 5 ms | 448x | **2.8x** |
+
+Native/Rust is now 2.8x (search, merge), ~4x (wordmix), 32x (elfread), >= 50x (adler) — the
+round-2/3 codegen lanes cut search 76 -> 11 ms and merge 60 -> 14 ms since the 93c3c8301 record.
+The larger-count slopes A/B for #1806 (`slopes-3510/`) show no regression against `1f621b3a0`
+(0.98-1.01x on all six).
+
+## Setup
 ## Setup
 
 - xld `168df35` (unchanged source), XSH master `2797fea74` (translator same as `54171c8ed`),

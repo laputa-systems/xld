@@ -494,7 +494,44 @@ At `9b3c10150` (#1776 list concat / owned-list operations; the later `ed6672896`
 the same 1,220 functions; re-runs at `d13e1ce55`, load 10.5-15.8: interpreter 37.3/34.8 s vs
 native 9.35/8.72 s, boundary 1.12-1.17 s; at `9d61fff3f8`, load 8.0-10.6: interpreter 34.4/34.8 s
 vs native 7.92/8.26 s, boundary 0.97-1.01 s; at `eec9a304e`, load 9.4-13.3: interpreter
-40.3/33.7 s vs native 8.76/7.93 s, boundary 0.92-1.07 s) the package compiles 1,220 of 1,459
+40.3/33.7 s vs native 8.76/7.93 s, boundary 0.92-1.07 s; at `93c3c8301`, the #1792 codegen lane
+with the default translation unchanged: 1,220 functions and 83.00% weighted, load 11.8-14.4:
+interpreter 41.6/40.1 s vs native 9.81/9.63 s, RSS 421-423 -> 299-300 MB, boundary 0.99 s for
+1,168,901 calls (~844 ns/crossing) — the codegen lane's gains are measured by the quality
+ratchet and slopes at `evaluation/native/quality/README.md`; the whole-linker fixture is
+dominated by the interpreted `apply.relocated` path and by host load; at `6b6be49bfe`, #1803 (cfg-gates the
+native loop checkpoints for warning-deny release builds; carries #1798 codegen round 2), default
+translation on a quiet threadripper (load 7.7-8.3): 1,270 functions, interpreter 32.5/32.5 s wall
+(32.0/32.2 s user, RSS 450 MB) vs native 8.15/8.05 s wall (8.05/7.94 s user, RSS 303 MB) — 4.0x
+wall over the interpreter, boundary 888,615 crossings 2.49/2.46 s, byte-identical output; at
+`32007571ea`, #1799 docs on
+the #1798 codegen lane, default translation, on a quiet threadripper (load 4.4-6.2): 1,270
+functions, interpreter 30.8/31.1 s wall (30.6/30.8 s user, RSS 450-453 MB) vs native 8.11/8.20 s
+wall (8.01/8.05 s user, RSS 299-301 MB) — 3.8x wall over the interpreter, boundary 888,615
+crossings 2.59 s, byte-identical output; at `e1017cb0f`, #1793/#1794/
+#1795 with the default translation unchanged: 1,220 functions, load 13.7-17.1: interpreter
+38.9/38.0 s vs native 9.05/8.63 s, boundary 0.90-0.92 s for 1,168,901 calls with
+`interpreted_calls=0`; at `743a1b8c5`, #1797 runtime-only (idle reclamation, bound signal
+tests) on the default translation: 1,270 functions (same set as `dab860e79`), load 30-39:
+interpreter 65.0/49.8 s wall (63.8/49.3 s user) vs native 18.6/16.5 s wall (15.4/16.0 s
+user), RSS 450/419 -> 288-298 MB, byte-identical output, boundary 888,615 crossings totaling
+5.36 / 5.23 s; at `dab860e79`, #1796 translator leaves on the default translation:
+**1,270 of 1,459 functions (87.04%), profile-weighted 86.07%** (41.65 s of 48.39 s, +3.07 pp),
+load 51-66 on a busy threadripper: interpreter 63.6/71.0 s wall (56.0/57.6 s user) vs native
+26.3/21.4 s wall (17.0/16.8 s user), RSS 448 -> 287-292 MB, byte-identical output, boundary
+888,615 crossings totaling 7.63 / 6.18 s inclusive under that load; the 50 newly compiled
+functions are `cli/arguments.parse`/`add_input`/`apply`/`hash_style_named`/`icf_named`,
+`dynamic/hash.sysv`, `dynamic/plt.{arm64_entry,entries,entry,got_entry,got_plt,header}`,
+`dynamic/versions.plan`, `emit/endbr.rewrite`, `emit/image.serialize`,
+`emit/late.{got_plt_table,plt_table}`, `emit/relocatable.check_tls`,
+`emit/symbols.{build,build_emitted}`, `io/inputs.{change,kind_of}`,
+`layout/merge.{collect,merge}`, `layout/placement.{check_overlaps,validate_sections}`,
+`layout/segments.check`, `layout/thunks.{check_input,plan}` and others; the only top-25
+interpreted functions left are `apply.relocated` (blocked through `got_relaxation` by the
+demangler's recursion, 85 ms / 12 functions) and `symbols.definition` (via `demangle.shown`),
+i.e. the hybrid targets; the next default unlocks are recursion (85 ms, 12 functions),
+`ExprPathReadBytes`, `ExprSelfCall`, `Tag`-in-`List(Tag)` membership, `ExprCapture`, a `Path`
+parameter, `ExprPathReadText`, `ExprModuleCall`) the package compiles 1,220 of 1,459
 functions (83.61%, +52) and profile-weighted exclusive time jumps to **83.00%** (40.17 s of
 48.39 s, +5.87 pp). The new set covers almost everything that was refused for owned lists:
 `contracts/object.xsh.concat_symbols`, `layout/merge.xsh.rewrite` (1.01 s), `layout/arrange.xsh.gather`,
@@ -596,6 +633,410 @@ overhead and the fixture bench once it exists, and the six-kernel Rust-parity ra
 work (typed arithmetic, container access, polling) lands. No linker-specific compiler
 exceptions, PGO or safety-semantic relaxation.
 
+**Measured at XSH `5f61f6097` (#1793, `native-lex package --hybrid`, opt-in; default package
+unchanged):**
+
+- `package --hybrid src/main.xsh` compiles **1,307 of 1,459 functions (89.58%)** with
+  `boundaries: 56 sites in 39 functions`; profile-weighted exclusive time **96.33%** (46.61 s
+  of 48.39 s) against 83.00% (40.17 s) for the default package (1,220 functions; its
+  `compiled.rs` differs only by the empty `boundaries: &[]` field on each native entry).
+- Newly compiled (+87): `reloc/apply.xsh.relocated` and its whole chain — `got_relaxation`,
+  `linktime_site`, `resolve/symbols.xsh.definition`, and the demangler (`demangle.shown`,
+  `display`, `demangle_cpp`, `demangle_rust`, `cpp.xsh.demangle_cpp`, `rust.xsh.demangle_rust`,
+  `demangle_v0`) — plus `emit/late.xsh.*` (`dynsym_table`, `got_plt_table`, `plt_table`, `table`,
+  `contents`, `dynsym_over_limit`), `emit/image.xsh.*` (`relocate`, `section_bytes`,
+  `chunk_contents`, `piece_contents`), `emit/relocatable.xsh.combine`, `emit/relocs.xsh.encode_chunk`,
+  `emit/digest.xsh.note_bytes`/`stamp`, `layout/thunks.xsh.plan`, `placed_thunks.*`,
+  `thunk_layout.place`, `section_start.layout`, `layout/merge.xsh.merge`, `debug/compact.xsh.compact`/
+  `chunk_data`, `debug/index.xsh.prepare_index`, `dynamic/hash.xsh.gnu`, `linker/boundaries.xsh.part`/
+  `overridden`, `io/inputs.xsh.*`, `io/scripts.xsh.*`, `io/response_files.xsh.*`,
+  `io/files.xsh.staged_path`, `io/version_files.xsh.read`, `cli/arguments.xsh.parse`, stdlib
+  `template.*` helpers.
+- Remaining top-25 interpreted: only `layout/merge.xsh.collect` (0.37 s, a nested store). The
+  unlock list is now a checked or compound store (+0.63 s, 5 fns), a block without a value,
+  recursion (11 fns), record-target-not-key-value, a computed default, a call inside an operand.
+- Fixture (2 alternating rounds, threadripper load 13.4-16.2): interpreter wall 44.2 / 42.3 s
+  (user 43.8 / 41.9 s, RSS 419-423 MB); **hybrid native wall 5.23 / 5.22 s (user 4.79 / 4.83 s,
+  RSS 300.8 / 301.5 MB)** — **-76% wall against the interpreter (8.4x)**, exit 0, output SHA
+  `e710c9c1…` identical. The non-hybrid native fixture at `93c3c8301` (#1792 codegen lane,
+  load 11.8-14.4) was 9.81 / 9.63 s wall (9.61 / 9.48 s user): hybrid is another **1.87x**
+  faster.
+- Boundary counters (`XSH_NATIVE_BOUNDARY_STATS=1`):
+  `xsh-native-boundary calls=307395 ns=4510738289 interpreted_calls=52961 interpreted_ns=1631329236`
+  and `ns=4505529038 interpreted_ns=1573695339` in round 2. Interpreter→native crossings fell
+  from 1,168,901 in the default build to 307,395 — more of the link now runs inside native code.
+  The native→interpreted boundary is **52,961 calls taking 1.57-1.63 s (~30 µs per call)** —
+  these are the remaining interpreted functions (e.g. `merge.collect`, refused for a nested
+  store), doing real work inside; the 4.51 s inside interpreter→native calls (inclusive of
+  nested interpreted time) dominates the 5.2 s wall.
+- Whole-program gate on the default translation: 1,220 functions, unchanged set, `native-program`
+  compiles and the fixture output SHA is identical (`40da35c`); the hybrid package builds the
+  same way.
+
+**Measured at XSH `dab860e79` (#1793 + #1795 + #1796):** the default package now compiles 1,270
+functions (above), and `package --hybrid src/main.xsh` compiles **1,352 of 1,459 functions
+(92.66%, +82 over default)**, profile-weighted **98.99%**, with **`boundaries: 33 sites in 24
+functions`** (down from 56 sites in 39 functions). The +82 are the demangler (`demangle.shown`,
+`display`, `demangle_cpp`, `demangle_rust`, `cpp.xsh.demangle_cpp`, `rust.xsh.demangle_rust`,
+`demangle_v0`, the `cpp` recursion functions with boundaries), `emit/image.xsh.image`/`relocate`/
+`section_bytes`/`chunk_contents`/`piece_contents`, `emit/late.xsh.contents`/`dynsym_table`/
+`dynsym_over_limit`, `emit/digest.xsh.*`, `debug/compact.xsh.compact`/`chunk_data`,
+`debug/index.xsh.prepare_index`, `dynamic/hash.xsh.gnu`, stdlib `template.*` and
+`reloc/apply.xsh.relocated`; the remaining interpreted functions are mostly the demangler
+recursion leaves (`cpp.xsh.types_until`, `function_type`, `array_type`, `member_pointer`),
+`io/host_paths.host`/`shown` (`Path` parameters), `io/response_files.xsh.read_text`/
+`expand_one`, `debug/index.xsh.cardinality` (`Float`).
+Fixture (2 alternating rounds, threadripper load 17.9-19.1): interpreter wall 39.63 / 41.51 s
+(user 39.17 / 39.19 s, RSS 447 / 420 MB); **hybrid native wall 7.26 / 5.58 s (user 5.38 /
+5.42 s, RSS 293.1 / 295.9 MB)** — 7.2x faster than the interpreter in user CPU, exit 0, output
+SHA `e710c9c1…` identical. Against the non-hybrid build at this master (user 17.0 / 16.8 s,
+measured at load 51-66) hybrid is ~3.1x in user CPU; against the non-hybrid build at
+`5f61f6097`'s predecessor (9.61 / 9.48 s user at load 11.8-14.4) it is ~1.8x.
+Boundary counters (`XSH_NATIVE_BOUNDARY_STATS=1`):
+`xsh-native-boundary calls=10254 ns=6049324436 interpreted_calls=2531 interpreted_ns=954742709`
+(round 2: `ns=5051610887 interpreted_ns=99372293`). Interpreter→native crossings fell from
+888,615 (default build at this master) to **10,254**, and the native→interpreted boundary from
+52,961 calls (5f61f6097) to **2,531 calls** (99-955 ms on the loaded host, most of it the
+remaining demangler recursion work) — the +50 default functions absorbed most of what hybrid
+had to bridge.
+
+**At `1f621b3a0` (#1798 codegen round 2; hybrid set unchanged):** `package --hybrid` compiles the
+same 1,352 of 1,459 functions with `boundaries: 33 sites in 24 functions`; fixture (2 rounds,
+load 19.5-25.9): interpreter 50.25/47.16 s wall (49.77/46.67 s user, RSS 423/449 MB) vs hybrid
+native 7.23/6.91 s wall (6.85/6.74 s user, RSS 299/303 MB), output SHA `e710c9c1…` identical;
+boundary `calls=10254 ns=6448696214 interpreted_calls=2531 interpreted_ns=376514991` (round 2:
+`ns=6142816646`, `interpreted_ns=152097171`). The user-CPU ratio over the interpreter is
+unchanged (7.27x vs 7.28x at `dab860e79`; the interpreter also ran ~27% slower at this higher
+load). The six-kernel ratchet at this master improved sharply (search 76->15 ms, merge
+60->15 ms, `evaluation/native/quality/README.md`), so the whole-link wall is now dominated by
+the 6.1-6.4 s inclusive inside interpreter->native calls — the target of the hybrid
+self-profile.
+
+**At `351069fe4` (#1806 codegen round 3: `Shape::field_list_store` and `Runtime::bytes_with_handover`):**
+default translation 1,270 of 1,459 functions (same set), `native-program` compiles (109,446,768 B);
+hybrid `package --hybrid` 1,352 of 1,459, `boundaries: 33 sites in 24 functions` (110,681,200 B).
+Fixture (2 rounds, load 2.6-7.1): interpreter 33.94/35.75 s wall (33.64/35.40 s user, RSS 421-426
+MB) vs **hybrid native 1.73/1.78 s wall (1.60/1.65 s user, RSS 301 MB)** — **~20x wall / 21x user
+CPU over the interpreter** (7.27x at `1f621b3a0`) and 3.9x over the `1f621b3a0` hybrid (6.85 s
+user). Boundary `calls=10254 ns=1272267003 interpreted_calls=2531 interpreted_ns=91523063`
+(round 2: `ns=1311685092`, `interpreted_ns=96609157`) — the inclusive boundary time fell from
+6.45 s to 1.27 s. The default (non-hybrid) build at the same load: 5.89/5.94 s wall (5.80/5.85 s
+user, RSS 303 MB) against interpreter 30.1/29.6 s — 5.1x wall (3.8x at #1798), boundary 888,615
+crossings 0.77/0.78 s (was 2.49/2.46 s). Output SHA `e710c9c1…` identical everywhere. At
+`554579b72` (#1805 guest-memory ownership, #1804 net.wait_any, #1803 on #1806), default chain:
+1,270 of 1,459 functions; load 10.8-13.3: interpreter 42.2/37.8 s wall (41.8/37.6 s user) vs
+native 8.43/8.24 s wall (8.30/8.13 s user, RSS 301 MB), boundary 888,615 crossings 1.10-1.12 s
+inclusive, `interpreted_calls=0`, byte-identical output. (The pin target `release-554579b72` will
+carry #1800 + #1804 + #1805 + #1806 + #1803.) At `cb52a26cf` (#1808 docs on #1804/#1805): 1,270
+functions; load 8.1-9.2: interpreter 35.3/35.8 s wall (35.0/35.6 s user) vs native 6.67/6.85 s
+wall (6.56/6.73 s user, RSS 300 MB), boundary 888,615 crossings 0.88 s, `interpreted_calls=0`,
+byte-identical output. At `866a71b52` (#1810 warm prepared-cache work on 7455894643): 1,270
+functions, native-program builds; bench at load 28-42: interpreter 73.0/53.9 s wall (63.0/50.3 s
+user) vs native 10.9/10.1 s wall (10.6/9.9 s user, RSS 298 MB), boundary 888,615 crossings
+1.35-1.54 s, `interpreted_calls=0`, byte-identical output. At `0a7fcdc960` (#1812 docs on it):
+1,270 functions; load 14.4-15.5: interpreter 44.1/44.9 s wall (43.7/44.5 s user) vs native
+9.32/8.52 s wall (9.05/8.39 s user, RSS 290-294 MB), boundary 888,615 crossings 1.14-1.35 s,
+`interpreted_calls=0`, byte-identical output. At `7b8199fdc7` (#1814 secret-prompt fix on it):
+1,270 functions, native-program builds; bench at load 26-36: interpreter 53.9/47.3 s wall
+(52.0/46.9 s user) vs native 9.89/10.14 s wall (9.37/9.99 s user, RSS 290-297 MB), boundary
+888,615 crossings ~1.2 s, `interpreted_calls=0`, byte-identical output.
+Whole-program gate at `351069fe4`: default compiles and hybrid compiles (1,352 fns, boundaries
+line) and the fixture output SHA equals the interpreter's in both modes.
+
+### Hybrid self-profile (first): XSH `1f621b3a0`, x86_64
+
+The 2026-12-29 owner steering asks to profile the hybrid executable itself rather than the
+historical interpreter profile. Receipt: `evaluation/native/hybrid-profile-1f62.txt` (timing,
+boundary stats and the stop-sample summary). Method: `XLD_TIMING` gives per-phase wall/CPU ticks
+and RSS from the linker's own marks; `XSH_NATIVE_BOUNDARY_STATS=1` gives the crossing counts;
+function self-time comes from 52 gdb stop-samples (a gdb Python sampler interrupts its own child
+at ~0.12 s because `ptrace_scope=1` forbids attaching; `perf` is not in the lab image).
+
+Run: hybrid native-program at `1f621b3a0` (`package --hybrid src/main.xsh`: 1,352/1,459 functions,
+33 boundary sites in 24 functions), fixture 1,217 objects, load ~13-16: wall 6.96 s, user 6.71 s,
+max RSS 295 MB; interpreter->native `calls=10270 ns=6.16 s` inclusive, native->interpreted
+`interpreted_calls=2531 interpreted_ns=0.136 s`.
+
+Phase profile (CPU ticks, 10 ms; interpreter baseline at the pin in parentheses): `relocate`
+**1.95 s** (6.67), `resolve` **1.55 s** (1.27), `gc` **1.50 s** (1.87), `select` 0.48 (16.53),
+`merge` 0.46 (8.35), `load` 0.11 (0.10), `prepass` 0.10 (0.66), `dynamic` 0.09 (0.70), `layout`
+0.09 (1.17), `publish` 0.05 (0.04), `emit` 0.04 (0.45), total 6.81 s (37.90).
+
+Function profile (first compiled xld function per stop): `version/assign.xsh.assign` (via
+`linker/versioning.xsh.apply`, called twice per link) **20/52 stops**; `reloc/apply.xsh.relocated`
+(via `emit/image.xsh.relocate` -> `image.piece_contents`) **12/52**; then 1-2 stops each in
+`inflate.decode`, `inputs.load_all`, `elf.u32`, `symbols.resolve`, `gc.collect`, `merge.collect`,
+`xxh3.mix16`, `merge.rewrite`, `boundaries.overridden`, `place_layout`, `unresolved_weak`,
+`symbol_place_tag`, the interpreter's `FullVerifier` during interpreted calls, and
+`lowered_value_fits`/`lowered_value_matches_param` shape checks.
+
+What the leaves say, generically for XSH (no linker-specific change):
+
+1. **`Runtime::list_store` copies a whole shared list per element store.** Every `assign` sample
+   is `Runtime::list_store` -> `lowered_run::store_list_item` -> `replace_shared_list_item` ->
+   `make_mut_shared_list` -> `Arc<Vec<LoweredValue>>::make_mut` -> `clone_from_ref_in` ->
+   `Vec<LoweredValue>::clone` (12 stops) and `Arc::drop_slow` -> `drop_glue<LoweredValue>` (6 stops).
+   The `gc` + `resolve` segments (3.05 s = 45% of CPU, where the two `versioning.apply` calls live)
+   are the slowest remaining work and were *not* accelerated relative to the interpreter. If the
+   list's Arc is shared (refcount > 1) every `list[i] = x` clones the vector, so making the mutating
+   list uniquely owned on the compiled path (translator: avoid retaining a second Arc when the
+   record's list is passed/borrowed; or a dense/unboxed list store for records; or the runtime
+   dropping the other reference before `list_store`) is the highest-leverage generic fix.
+2. **`Runtime::bytes_with` memcpy per relocation patch.** All 12 `relocated` samples are
+   `xsh_693_relocated` -> `Runtime::bytes_with` -> `memcpy`: each relocation application copies
+   the field bytes. An in-place/mutable view (when the `Bytes` is uniquely owned) or a
+   `bytes_patch`/`bytes_set`-style fast path would cut `relocate` (1.95 s, the largest phase)
+   toward the compiled arithmetic.
+3. Smaller: argument shape checks (`lowered_value_fits` / `lowered_value_matches_param` /
+   `CheckedRecord::accepts_shared`, 2 stops), the interpreter's `FullVerifier` `verify_schemes`
+   during the 2,531 interpreted calls (2 stops), `symbols.resolve` BTreeMap insert via
+   `store_map_entry`/`MapKey::cmp` (1 stop), allocator page populate (1 stop). RSS peak 295 MB
+   (interpreter 423-449 MB, non-hybrid native 299-303 MB) and the two copy sites above are also
+   the allocation hot spots (vector clones and Arc drops).
+
+Caveat: 52 stops, so +-1 stop is ~2%; a repeat with more stops per phase will refine the split.
+A tighter repeat (3 runs at 0.05 s, 232 stops with a worker-thread stack; same file) gives:
+`version/assign.xsh.assign` **100 stops (43.1%)**, `reloc/apply.xsh.relocated` **60 (25.9%)** —
+the two are **69%** of samples — then `symbols.resolve` 7, `inflate.decode` 5, the interpreter's
+`FullVerifier` 4, `merge.collect` 4, and 3 each for `inputs.load_all`, `select_with_roots`,
+`gc.collect`, `merge.rewrite`, `merge_visibility`, `arrange.address_of`; leaf frames:
+`Vec<LoweredValue>::clone` 67, `memcpy` 61, `drop_glue<LoweredValue>` 24, `LoweredValue::clone`
+22 (`memcmp` 6, `verify_schemes` 4). The two copy/clone sites are 77% of leaf frames.
+
+**After codegen round 3 (`351069fe4`, #1806): both targeted sites are gone.** Hybrid
+self-profile at `351069fe4` (load ~6-7; 3 runs at 0.05 s, 40+40+39 stops, 104 with a worker
+stack): wall 2.03 s, user 1.84 s, RSS 294.5 MB; boundary `calls=10270 ns=1474611533
+interpreted_calls=2531 interpreted_ns=128819785`. Stop shares: **`version/assign.xsh.assign` 0
+of 104 (43.1% before)**, **`reloc/apply.xsh.relocated` 5 (4.8%, 25.9% before)**; the
+distribution is now flat: `inputs.load_all` 6, `merge.collect` 6, `merge.rewrite` 6,
+`inflate.decode` 5, `symbols.resolve` 5, `apply.relocated` 5, `versioning.apply` 4,
+`gc.collect` 4, then 3 each `select_with_roots`, `read_relocation_columns`, `object.parse`,
+`merge_visibility`, `definition`, `build`, `lowered_value_fits` (3), `verify_schemes` (2),
+`Shape::record` (2). Leaf frames: `drop_glue<LoweredValue>` 14, `LoweredValue::clone` 14,
+`memcmp` 10, `memcpy` 5, `Vec<LoweredValue>::clone` 4 (was 67), `lowered_value_fits` 3,
+`madvise` 3, `native_lex::push` 3. Phase CPU ticks (10 ms): load 9, select 37, prepass 7,
+**gc 19** (was 150; contains the two `versioning.apply` calls), icf 1, merge 32, **resolve 22**
+(was 155), dynamic 6, resolve2 1, layout 6, **relocate 18** (was 195), pack 0, emit 3, stamp 0,
+publish 3 — 1.64 s total (was 6.43 s; 0.29 s init/exit). Every phase is now under 0.4 s.
+The remaining generic items are the flat 3-6-stop spread above: `drop_glue`/`LoweredValue::clone`
+(list/record value cloning in `merge.collect`/`rewrite`), `lowered_value_fits` shape checks,
+`madvise` allocator page populate, `memcmp`, `verify_schemes` during interpreted calls.
+
+**Sampler provenance (owner direction, 2026-12-29):** runtime profiling is XSH's to own. XSH-738
+landed as XSH master `cfa54799f` (#1820): the runtime `xsht-native-profile/1` profiler samples
+interpreted, native and hybrid execution with `XSH_NATIVE_PROFILE` (SIGPROF stacks and
+per-function call/allocation/COW/boundary counters); `xsht profile` aggregation is #1821 (both in
+`release-df05e890c`/`release-7c7137dd1`). `evaluation/native/profile-hybrid.sh` now drives
+`xsht profile --hybrid` (it builds the translator and a profiling-profile native-program, runs
+the fixture link under the sampler and writes the `xsht-profile/1` JSON report with samples,
+allocations, copy-on-write, boundary sites and the linker's `XLD_TIMING` phases); the re-taken
+attribution is below. The GDB/Python stop-sampler here (`evaluation/native/sample-hybrid.sh`,
+`sample.py`) stays the independent validation oracle; its per-function agreement with the runtime
+profiler is recorded below and in `evaluation/native/hybrid-profile-cfa5479.txt`. GDB and perf
+stay independent validation oracles only, not required for routine hillclimbs.
+
+### Hybrid self-profile with `xsht profile --hybrid` (XSH `7c7137dd1`, xld main `0fec2c4`)
+
+Re-taken with the XSH runtime profiler at the pinned release (`7c7137dd1b086b7ac280bb64c00ca0c1fb177fd1`)
+by `evaluation/native/profile-hybrid.sh 7c7` on threadripper (2026-12-30 03:17–03:32Z; first run
+builds the debug native-lex and profiling native-program into a cargo target cache, ~14 min; the
+link itself is 1.75 s). Receipt: `evaluation/native/hybrid-profile-7c7.txt` (report stdout and
+the XLD_TIMING marks). `native-lex package --hybrid src/main.xsh` compiles 1,355 of 1,463
+functions (the `5997daa` fix is in); 108 interpreted.
+
+Fixture link, report (`xsht-profile/1`): **144 samples at 100 Hz, 0 dropped, wall 1.75 s**,
+output 6,393,936 B `e710c9c1…` identical. Exclusive sample shares (10 ms per sample):
+`io/inputs.xsh.add_file` **23 (16 %)** (interpreted, 1,222 calls — the `load` phase boundary),
+`layout/merge.xsh.collect` 8, `reloc/apply.xsh.relocated` 7, `layout/merge.xsh.rewrite` 7,
+`resolve/symbols.xsh.resolve` 6, `codec/inflate.xsh.zlib` 6, `codec/inflate.xsh.decode` 5
+(667,421 calls), `elf/object.xsh.parse` 5, `resolve/symbols.xsh.definition` 4, then 3 each
+`report/paths.xsh.clean`, `symbols.merge_visibility`, `select.select_with_roots`; 2 each
+`symbols.duplicates`, `arrange.gather`, `inflate.build`, `object.read_relocation_columns`,
+`gc.collect`. (The GDB-oracle run at `cfa54799f` on main `7e1b03d` had the same flat
+distribution — `collect` 5.7 %, `relocated` 5.2 %, `decode` 4.3 %, `resolve` 3.9 % — and the
+interpreted `add_file` share was 3.3 % there; the difference is load-dependent, the fixture is
+a 1.75 s link.)
+
+**Allocations**: 7,772,189 events, **4,849,465,255 B (4.85 GB)**, peak live **203,457,573 B**;
+top by bytes: `layout/merge.xsh.collect` **3.53 GB (73 % of allocated bytes, 430k events, 12 MB
+peak)** — `Section` records built during merge — then `io/inputs.xsh.add_file` 152 MB,
+`resolve/gc.xsh.collect` 123 MB, `codec/inflate.xsh.decode` 122 MB (841k events, 64 MB peak),
+`layout/merge.xsh.rewrite` 113 MB (1.09M events), `resolve/symbols.xsh.resolve` 76 MB,
+`arrange.place_layout` 66 MB, `reloc/apply.xsh.relocated` 65 MB, `elf/object.xsh.parse` 62 MB,
+`cli/arguments.xsh.add_input` 54 MB.
+
+**Copy-on-write**: 15,019 events, 5,053,465 items, 165,425,664 B: `list-copy-on-write` 8,779
+events/113.7 MB, `list-append-copy-on-write` 2,414/47.9 MB, `bytes-copy-on-write`
+3,826/3.8 MB. Top sites: `resolve/gc.xsh.collect` 107.7 MB (5,073 events), `io/inputs.xsh.add_file`
+47.8 MB, `reloc/apply.xsh.relocated` 3.8 MB, `linker/ehframe.xsh.scan` 2.8 MB,
+`layout/merge.xsh.rewrite` 1.66 MB, `contracts/object.xsh.update_symbols` 0.92 MB,
+`linker/property.xsh.construct` 0.62 MB.
+
+**Boundary**: interpreted calls 2,459 / 260.7 ms, native calls 5,293 / 1,257.3 ms. Top inclusive
+sites: `select.select_with_roots` 301 ms (native), `inputs.load_all` 259 ms (native),
+interpreted `io/inputs.xsh.add_file` 259 ms (1,222 calls), `layout/merge.xsh.merge` 187 ms,
+`emit/image.xsh.relocate` 154 ms, `resolve/gc.xsh.collect` 69 ms, `merge_visibility` 31 ms,
+`image.serialize` 23 ms, `symbols.duplicates` 21 ms, `symbols.resolve` 21 ms.
+
+**Phases** (`XLD_TIMING`, 10 ms ticks): load 261 ms (7), select 327 (33), prepass 66 (5),
+gc 94 (9), icf 5 (0), merge 265 (26), resolve 103 (10), dynamic 49 (4), resolve2 5 (1),
+layout 49 (4), relocate 160 (16), pack 14 (0), emit 24 (2), stamp 32 (3), publish 24 (2);
+RSS 147 → 283 MB.
+
+### Hybrid self-profile validation: runtime profiler vs GDB oracle (`cfa54799f`, #1820)
+
+Validated against XSH master `cfa54799f` on the unchanged xld linker at main `7e1b03d`
+(x86_64 threadripper, lab image `xld-lab:ba1bb90d79832760`, load 14-69 shared). The #1821 branch
+was not needed (it changes only `xsht` aggregation). `native-lex package --hybrid src/main.xsh`
+at `cfa54799f` compiles 1,354 of 1,463 functions with `boundaries: 33 sites in 24 functions`;
+the `native-program` (111,766,360 B, sha256 `d3fd505f…`) is the same binary for plain, profiled
+(`XSH_NATIVE_PROFILE=/out/prof.json`, `XSH_NATIVE_PROFILE_HZ=100`) and GDB runs. Two workloads:
+the `sample-hybrid.sh` x86_64 runtime fixture (1,217 objects, full static link; 6,393,936 B
+output sha256 `e710c9c1…` in every run) and workload 1, the complete XSH runtime link (3,446
+objects, `~/fleet-link/w1/musl/argv-flat-resolved.txt` with `-o` redirected to the output dir;
+41,880,720 B sha256 `3818e016…` identical plain/profiled/GDB and equal to fleet-link's hybrid
+output). GDB sampling: `sample.py` on the same binary and argv (`SAMPLE_INTERVAL` 0.05 s fixture,
+0.12 s workload 1); stops before the evaluation worker `Thread 2` exists are image preparation
+(`FullVerifier`/`verify_schemes`, before `native_profile::begin`) and are excluded; a stop's
+function is the first `xsh_<index>_` compiled frame on that thread, and the profiler share is
+`stacks[].count` grouped by `leaf: "xsh:<index>"` through `functions[]`.
+
+**Profiler JSON sanity.** Fixture: 210 samples at 100 Hz (0 dropped), 232 allocation functions:
+9.28M events / 4,888,572,069 B (4.553 GiB) / 206.9 MB peak live; COW 15,019 events (5.05M
+items, 165.4 MB); 78 boundary sites / 12,555 calls (top inclusive: `select_with_roots` 387 ms,
+`merge` 278 ms, `relocate` 197 ms, `gc.collect` 93 ms, `load_all` 77 ms). Workload 1: 2,184
+samples (0 dropped), 61.5M allocation events / 18.47 GB / 896.8 MB peak; COW 123,190 events
+(117.0M items, 3.77 GB); 142 boundary sites / 754,303 calls (`gc.collect` 1.70 s inclusive,
+`image.relocate` 1.33 s, `scan_objects` 552 ms over 3,886 calls, interpreted `add_file` 491 ms
+over 3,448 calls). Allocation totals vary by <0.01% across runs; COW and boundary site/call
+counts are exact across runs. The earlier XSH report on a different fixture (`xld -r`, aarch64
+1,309 objects: 78 samples, 484 sites, 8.78M events / 4.55 GB / 214 MB peak, COW 13,313, +6.1%
+overhead) matches these magnitudes (4.553 GiB is their 4.55 GB; workloads and revisions differ).
+
+Caveats found in the JSON: on this static-PIE musl binary every `stacks[].frames` entry is
+`unknown:<pc>` (the profiler's load-bias lookup did not apply the PIE slide) and 92% of chains
+have depth 1 (no frame pointers in the verification profile); per-function `leaf` attribution is
+independent of frame symbolization. A 1,000 Hz run with ASLR disabled (`personality`) and raw PCs
+symbolized with `nm -S` gave 1,776 samples, 0 dropped, identical output, and 1,208 compiled-leaf
+samples: 1,010 PCs in runtime helpers called from the leaf, 182 in the leaf function itself, 16
+(1.3%) in a callee prologue before its `profile_frame` (leaf = caller). `leaf=None` is the
+interpreted top-level entry (`main`, compiled=false) and its driver helpers: fixture 32.6% of
+samples vs 34.9% of gdb stops with no compiled frame; workload 1 44.0% vs 47.3%.
+
+**Oracle shares (ratio = profiler/gdb).** Fixture: 64 gdb runs, 2,580 run stops (292 preparation
+stops excluded; ~40 stops/run) against 3,075 samples from 15 clean profiler runs (stalled runs
+with dropped samples excluded). Workload 1: 5 gdb runs, 924 run stops against 8,716 samples from
+4 runs. Full table with every >=5-stop function in
+`evaluation/native/hybrid-profile-cfa5479.txt`.
+
+| function | fixture gdb % | profiler % | ratio | workload 1 gdb % | profiler % | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `layout/merge.xsh.collect` | 5.50% | 5.69% | 1.03 | — | — | — |
+| `reloc/apply.xsh.relocated` | 5.16% | 5.17% | 1.00 | 0.76% | 1.15% | 1.51 |
+| `codec/inflate.xsh.decode` | 3.95% | 4.26% | 1.08 | — | — | — |
+| `resolve/symbols.xsh.resolve` | 3.64% | 3.90% | 1.07 | 4.98% | 5.27% | 1.06 |
+| `layout/merge.xsh.rewrite` | 3.53% | 3.71% | 1.05 | 0.97% | 1.15% | 1.18 |
+| `codec/inflate.xsh.zlib` | 3.10% | 3.35% | 1.08 | — | — | — |
+| `elf/object.xsh.parse` | 2.64% | 2.99% | 1.14 | 0.97% | 0.98% | 1.00 |
+| `resolve/gc.xsh.collect` | 2.25% | 2.37% | 1.06 | 4.55% | 4.69% | 1.03 |
+| `resolve/symbols.xsh.merge_visibility` | 2.05% | 2.05% | 1.00 | 2.38% | 1.92% | 0.80 |
+| `linker/got.xsh.collect` | 0.81% | 0.78% | 0.96 | 4.87% | 4.59% | 0.94 |
+| `elf/object.xsh.read_relocation_columns` | 2.09% | 1.85% | 0.89 | — | — | — |
+| `resolve/symbols.xsh.duplicates` | 1.71% | 1.33% | 0.78 | 1.08% | 1.27% | 1.18 |
+| `codec/inflate.xsh.build` | 1.51% | 1.46% | 0.97 | — | — | — |
+| `resolve/symbols.xsh.definition` | 1.09% | 1.20% | 1.11 | — | — | — |
+| `linker/versioning.xsh.plain_exports` | — | — | — | 2.49% | 2.60% | 1.05 |
+| `version/names.xsh.symbol_key_at` | — | — | — | 1.73% | 1.38% | 0.80 |
+| `linker/dynamicout.xsh.scan_objects` | — | — | — | 1.41% | 2.01% | 1.43 |
+| `io/inputs.xsh.load_all` | 2.09% | 0.03% | 0.02 | 1.08% | 0.03% | 0.03 |
+| `io/inputs.xsh.add_file` (interpreted) | — | 3.25% | — | — | 1.80% | — |
+
+`—` = fewer than 5 gdb stops. **Verdict vs ±20%:** top functions agree. Fixture: every function
+with >=28 stops is within ±20% except `io/inputs.xsh.load_all` — which is the interpreted-callee
+attribution difference below — and `resolve/symbols.xsh.duplicates` at 0.78 (44 gdb vs 41
+profiler stops, z=1.6, sampling noise). Workload 1: all five functions with >=22 stops are within
+±20% (`merge_visibility` 0.80 at 22 stops, z=1.0). Mismatches beyond ±20% among the >=5-stop
+tables: fixture 32 of 61 functions, 22 with |z|<2; workload 1 9 of 27, 6 with |z|<2. At 5-15
+stops the ±20% band is 1-3 stops, smaller than binomial noise (relative SE 1/sqrt(n) = 45% at
+5, 26% at 15). Workload 1 functions beyond ±20% in the table above: `symbol_key_at` 0.80
+(16 stops, z=0.9), `scan_objects` 1.43 (13, z=-1.3), `relocated` 1.51 (7, z=-1.1), `load_all`
+(above); the remaining five are 7-5 stop functions (`apply.operand` 1.36/7, `amd64.signed`
+0.39/7 z=2.6, `got.address_of` 0.49/5, `got.key` 0.38/5 z=2.2, `type_mismatches` 0.61/5). Fixture
+functions with >=10 stops beyond ±20%: `duplicates` 0.78/44, `admitted` 0.69/23 (z=1.8),
+`ehframe.scan` 1.40/15 (z=-1.3), `add_input` 1.29/15, `tlscheck.validate` 0.36/14 (z=4.0, the one
+unexplained small-count outlier: 14 gdb stops vs 6 profiler samples here, 0 vs 14 on workload 1),
+`unresolved_weak` 0.72/14, `output_name` 0.71/13,
+`names.decode` 0.71/13, `read_symbol_columns` 0.53/11 (z=2.1), `place_indices` 0.42/10 (z=2.8),
+`address_of` 2.10/10 (z=-2.4) — small-count scatter except `tlscheck.validate`; see the evidence
+file for all 61 and 27 rows.
+
+**Systematic differences.** (1) Interpreted callees: `Runtime::call_interpreted` calls
+`enter_function(boundary.target)`, so time in interpreted `io/inputs.xsh.add_file`
+(compiled=false) is leaf=`add_file` (fixture 3.25%, workload 1 1.80%), while GDB's first compiled
+frame on those stacks is caller `io/inputs.xsh.load_all` (gdb 2.09% / 1.08%; profiler load_all
+0.03%). (2) `leaf=None` is the interpreted `main` driver (agreement above). (3) Prologue lag (1.3%
+of compiled-leaf samples in the 1,000 Hz check). (4) Call-site inlining / code layout differs per
+workload (e.g. `symbols.definition` prof 1.01% vs gdb 0.32% on workload 1, whereas fixture gdb
+1.09% vs prof 1.20%); GDB only sees non-inlined frames, the profiler counts the guard inside an
+inlined body.
+
+**Overhead (plain vs profiled, same binary, alternating 100 Hz pairs).** Fixture 8 pairs
+(load 12-26): wall median 2.28 s plain vs 2.44 s profiled (+7.0%; paired wall deltas median
++6.0%, user deltas median +1.9%), user median 2.165 s vs 2.145 s (-0.9%), max RSS 282.9 vs
+285.3 MB (+0.8%); excluding two host-stalled profiled runs (dropped 3 and 2, wall 4.90/2.93 s,
+2.6/0.6 s stalls) the six quiet pairs are 2.265 vs 2.285 s wall (+0.9%) and 2.140 vs 2.145 s
+user (+0.2%). Workload 1 4 pairs: wall median 21.51 s plain vs 23.39 s profiled (+8.7%), user
+20.69 vs 22.72 s (+9.8%), max RSS 1,024 vs 1,023 MB (-0.1%); paired user deltas +6.7%, +9.1%,
++13.5%, +24.0% (median +11.3%; pair 4 ran under load 35-69), wall deltas +4.1%, +8.6%, +14.0%,
++14.3%. All runs produced identical output hashes. 100 Hz profiling therefore costs ~1-7% wall on
+the 2 s fixture (within noise on quiet pairs) and ~+9-10% wall/user on the 20 s workload-1 link;
+consistent with XSH's +6.1% on their fixture.
+
+### Hybrid-execution conformance qualification
+
+The 2026-12-29 owner steering asks for full interpreter-versus-hybrid conformance qualification on
+AMD64 and ARM64 on the existing admitted matrix. The lane is `dev/hybrid-score.sh` with
+`XLD_LINKER=hybrid` in `dev/lab/ld.sh`: it runs the same `dev/lab/suite.xsh` cases (including the
+ladder's `verify.xsh` image check and the two-link byte-identity compare) with the
+`native-lex package --hybrid` native-program in place of the interpreter, and ratchets against
+`conformance/passing.tsv` exactly as `dev/score.sh` does.
+
+**AMD64 at XSH `351069fe4` (#1806):** the hybrid native-program rebuilt from `package --hybrid
+src/main.xsh` (1,352 of 1,459, 33 boundary sites) passes the same matrix: 433/433 dynamic
+x86_64, 36/36 ladder native, 36/36 ladder aarch64 emulated, 54/54 static, ratchet no pass lost
+(`dev/hybrid-score.sh` with a per-run output path, `0aacd79`; rows in
+`evaluation/native/hybrid-conformance-x86_64-3510.tsv` + `.txt`).
+
+**AMD64 (x86_64 host, threadripper), XSH `1f621b3a0` (#1798; hybrid binary 110.8 MB built from the
+unchanged `src/main.xsh`: 1,352 of 1,459 functions, 33 boundary sites in 24 functions):**
+`XLD_NATIVE_BIN=... XLD_JOBS=12 sh dev/hybrid-score.sh` — 684 rows
+(`evaluation/native/hybrid-conformance-x86_64.tsv`, log `.txt`):
+
+- dynamic x86_64 native: **433 of 433**; ladder x86_64 native: **36 of 36**; ladder aarch64
+  emulated: **36 of 36**; static x86_64 native: **54 of 54**; `ratchet: no recorded pass was lost,
+  0 gained` (exit 0).
+- The 8 failing rows and 77 skipped rows are the excluded donor cases (`--run`, hidden-archive,
+  lto-llvm-fat, linker-script-provide-hidden, mold-wrapper, no-object-file) that the interpreter
+  is excluded from identically.
+
+**ARM64 at XSH `351069fe4` (#1806, the pinned compiler revision):** the aarch64 native-lex
+(cross-built in the arm64 `xsh-test` image, cargo target `xld-arm64-target`) packaged the
+unchanged linker with `--hybrid`: **1,352 of 1,459 functions, `boundaries: 33 sites in 24
+functions`** (same set as x86_64); the aarch64 `native-program` (104,738,136 B) ran the admitted
+matrix on the arm64 lab image `xld-lab:164cb92e1a3da0b0` under `DOCKER_CONTEXT=ctrs`
+(`dev/hybrid-score.sh`, jobs 4):
+`evaluation/native/hybrid-conformance-aarch64.tsv` (628 rows) + `.txt`:
+- dynamic aarch64 native: **395 of 395**; ladder aarch64 native: **36 of 36**; ladder x86_64
+  emulated: **36 of 36**; static aarch64 native: **46 of 46**; `ratchet: no recorded pass was
+  lost, 0 gained` (exit 0).
+- the 10 failing and 67 skipped rows are the excluded donor cases (`--run`, hidden-archive,
+  lto-llvm-fat, mold-wrapper, no-object-file, and the aarch64-only bti-plt / long-thunk /
+  thunk-landing-pad oracle scripts) that the interpreter is excluded from identically.
+
+**Pin state:** the coarser qualification at `1f621b3a0` used a worktree-built hybrid binary and
+`xld-lab:6c7a4a6bddd3b2da`/`20f569cce2034fb5`; the board here (x86_64 at `351069fe4` and ARM64 at
+`351069fe4`) is at the pinned compiler revision in the pinned lab image.
+
 ## Whole-program build gate (`evaluation/native/wholeprogram.sh`)
 
 Several XSH translator improvements raised nominal coverage but emitted Rust that failed borrow
@@ -608,9 +1049,22 @@ fixture objects are present, runs one alternating interpreter/native round and c
 two outputs have the same SHA-256. It reuses the existing harness (`dev/runtime-fixture`,
 `evaluation/native/bench.xsh`) and runs outside the correctness gates. Inputs are environment
 variables: `XSH_REPO`, `XSH_REF` (default `origin/master`), `XLD_REPO`, `GATE_IMAGE` (an
-`xsh-test` image), `GATE_TARGET` (cargo target cache) and `GATE_WORK`. Exit 0 means the
-generated program compiles and its output matches the interpreter; anything else is a failure
-that names the first rustc errors.
+`xsh-test` image; optional `GATE_RUN_IMAGE` for the fixture run when the build image lacks
+`xsh`), `GATE_TARGET` (cargo target cache) and `GATE_WORK`. Exit 0 means the generated program
+compiles and its output matches the interpreter; anything else is a failure that names the first
+rustc errors.
+
+**Gate at XSH `dab860e79` (the pin):** default translation — `native-lex package` 1,270 of 1,459
+functions, `native-program` compiles (109,828,048 bytes), fixture interpreter 32.4 s user against
+native 7.9 s user, output SHA `e710c9c1…` identical, `native-gate: OK`. Hybrid — `package
+--hybrid` 1,352 of 1,459 functions (33 boundary sites in 24 functions), `native-program`
+compiles, fixture hybrid native 6.85 / 6.74 s user against interpreter 49.77 / 46.67 s (load
+19.5-25.9), output SHA identical. At `1f621b3a0` (#1798) the default set is the same 1,270 and
+the hybrid set the same 1,352, native-program builds both ways. **At `351069fe4` (#1806; the
+generated-code change's key guard): default gate OK (1,270 fns, 109,446,768 B) and hybrid gate OK
+(`GATE_HYBRID=1`: 1,352 fns, 33 sites in 24 functions, 110,681,200 B, fixture interpreter
+32.2 s user vs hybrid native 1.76 s user, SHA identical).** The gate is re-run on every new
+master via the lane's `chain.sh`.
 
 ## Native code quality: Rust parity kernels (`evaluation/native/quality/`)
 

@@ -165,6 +165,24 @@ proc read_retained(path: Str) -> Result[Retained, failure.LinkError] {
   }
 }
 
+# Relocates every chunk and packs the runs. The relocated pieces are only needed by the pack, so they die with this
+# proc's frame, before the tables and the image are built.
+proc relocate_and_pack(resolution: plan.Resolution, layout: plan.Layout, wanted: request.Request, rules: symtab.Rules, observed: timing.Clock?) -> Result[image.Packed, failure.LinkError] {
+  let relocated = image.relocate(resolution, layout, wanted.strip == request.StripAll, rules, wanted.emit_relocs)?
+  timing.mark(observed, "relocate")
+  let packed = image.pack_image(resolution, relocated, false, wanted.compress_debug_sections, wanted.oformat_binary)?
+  timing.mark(observed, "pack")
+  Ok(packed)
+}
+
+# The same objects without their relocation tables, for the stages after the last one that reads them.
+pure without_relocations(objects: List[contract.Object]) -> List[contract.Object] {
+  let empty = contract.empty_relocations()
+  var cleared: List[contract.Object] = []
+  for unit in objects { cleared += [{...unit, relocations: [empty for _ in unit.sections]}] }
+  cleared
+}
+
 proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], clock: timing.Clock? = null) -> Result[Built, failure.LinkError] {
   refuse_unimplemented(wanted)?
   let observed = if clock != null { clock } else { timing.start() }
@@ -179,12 +197,11 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
     retained = kept.names
     repro_files += [repro.Capture(name: path, data: kept.data)]
   }
-  let loaded = inputs.load_all(wanted)?
+  var loaded = inputs.load_all(wanted)?
   repro_files += loaded.captures
   let version_sources = version_files.read(wanted, loaded.versions)?
   timing.mark(observed, "load")
-  let sources = loaded.sources
-  if sources.is_empty() and loaded.libraries.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
+  if loaded.sources.is_empty() and loaded.libraries.is_empty() { return Err(failure.LinkError.Usage(message: "no input files")) }
   # A script's symbol assignments are `--defsym` aliases after the command line's, as the donor appends them.
   let assigned = scripts.defsyms(loaded.assignments)
   var effective = if assigned.is_empty() { wanted } else { {...wanted, defsyms: wanted.defsyms + assigned} }
@@ -200,8 +217,12 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
     }
   }
   let library_claims = needed.claims(loaded.libraries)
-  let selected = selection.select_with_roots(sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs, library_claims: library_claims)?
-  var objects = [version_names.normalize(unit) for unit in selected.objects]
+  var selection_roots: List[Bool] = []
+  var objects: List[contract.Object] = []
+  var selected = selection.select_with_roots(loaded.sources, referenced, defined_names, effective.limits, wrap: effective.wrap, globs: effective.undefined_globs, library_claims: library_claims)?
+  selection_roots = selected.roots
+  objects = [version_names.normalize(unit) for unit in selected.objects]
+  selected = selection.Selection(objects: [], roots: [])
   if objects.is_empty() and !(effective.output_kind == request.Shared and !loaded.libraries.is_empty()) {
     return Err(failure.LinkError.Usage(message: "no input files: no archive member is needed"))
   }
@@ -216,11 +237,12 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   }
   timing.mark(observed, "select")
   var trace_lines: List[Str] = []
-  if effective.trace { trace_lines += report_trace.file_lines(sources, loaded.libraries)? }
+  if effective.trace { trace_lines += report_trace.file_lines(loaded.sources, loaded.libraries)? }
   if !effective.trace_symbols.is_empty() {
     let rooted = [effective.entry] + defsym.references(effective) + effective.require_defined
-    trace_lines += report_trace.symbol_lines(objects, selected.roots, effective.trace_symbols, rooted, loaded.libraries)
+    trace_lines += report_trace.symbol_lines(objects, selection_roots, effective.trace_symbols, rooted, loaded.libraries)
   }
+  loaded = {...loaded, sources: [], captures: []}
   if effective.output_kind == request.Relocatable {
     var relocatable_objects = objects
     if effective.gdb_index { relocatable_objects = debug_inputs.scan(relocatable_objects)?.objects }
@@ -259,7 +281,6 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   }
   objects = defsym.override(comdat.deduplicate(objects), defined_names)
   let chosen_provides = provides.choose(loaded.provides, objects, effective)
-  let provided = provides.part(chosen_provides)
   let execstack_needed = segs.needs_executable_stack(objects)
   var shaping = segs.for_request(effective, execstack_needed)
   if !effective.section_order.is_empty() and shaping.separate_code == request.PagesOverlap {
@@ -292,33 +313,39 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   var removed: List[Str] = []
   var marked: Map[Bool]? = null
   if effective.gc_sections {
-    let initial = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?
-    let decided = versioning.apply(objects, initial.sites, loaded.libraries, effective, version_sources)?
+    var initial = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?
+    var decided = versioning.apply(objects, initial.sites, loaded.libraries, effective, version_sources)?
     var exported: Map[Bool] = {}
     for {key: name, value: on} in decided.exported {
       if on { exported[name] = true }
     }
-    let collected = gc.collect(initial, {...effective, undefined: defsym.references(effective)}, exported)?
+    var collected = gc.collect(initial, {...effective, undefined: defsym.references(effective)}, exported)?
     objects = collected.objects
-    removed = collected.removed
+    removed = if effective.print_gc_sections != null { collected.removed } else { [] }
     marked = collected.marked
+    collected = gc.Collected(objects: [], removed: [])
+    decided = versioning.nothing()
+    exported = {}
+    initial = plan.Resolution(objects: [], sites: {})
   }
   timing.mark(observed, "gc")
   var groups: List[icf.Group] = []
   if effective.icf != request.IcfOff {
     var applied: versioning.Applied? = null
+    let icf_resolution = symbols.resolve(objects, allow_multiple: multiple)?
     if effective.output_kind is request.Pie or effective.output_kind is request.Shared or effective.output_kind is request.Exec {
-      let sites = symbols.resolve(objects, allow_multiple: multiple)?.sites
-      applied = versioning.apply(objects, sites, loaded.libraries, effective, version_sources)?
+      applied = versioning.apply(objects, icf_resolution.sites, loaded.libraries, effective, version_sources)?
     }
-    let folded = icf.fold(objects, effective, applied: applied)?
+    var folded = icf.fold(objects, effective, icf_resolution, applied: applied)?
     objects = folded.objects
-    groups = folded.groups
+    groups = if effective.print_icf_sections != null { folded.groups } else { [] }
+    folded = icf.Folded(objects: [], groups: [])
+    applied = null
   }
   timing.mark(observed, "icf")
-  let merged = merge.merge(objects, merge.COMMENT_VERSION, sort_debug)?
-  let framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
-  let properties = property.construct(framed.objects, machine, effective, [input.library for input in loaded.libraries])
+  var merged = merge.merge(objects, merge.COMMENT_VERSION, sort_debug)?
+  var framed = ehframe.construct(merged.objects, machine, effective.eh_frame_hdr ?? true)?
+  var properties = property.construct(framed.objects, machine, effective, [input.library for input in loaded.libraries])
   objects = properties.objects
   for diagnostic in properties.diagnostics {
     if diagnostic.warning {
@@ -334,10 +361,17 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   placement.validate_sections(objects, machine, effective.discard_sections)?
   objects = boundaries.overridden(objects, effective.physical_image_base != null, effective.start_stop)
   timing.mark(observed, "merge")
-  let object_sites = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?.sites
-  let import_index = versioning.import_index(loaded.libraries, objects)
-  let kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, marked, import_index)
+  var kept_libraries: List[inputs.DynamicInput] = []
   var imports: Map[Bool] = {}
+  var plt_bti = false
+  var plt_endbr: Map[Bool] = {}
+  var resolution: plan.Resolution = plan.Resolution(objects: [], sites: {})
+  var resolved_input = symbols.resolve(objects, allow_multiple: multiple, demangle_enabled: effective.demangle)?
+  var object_sites = resolved_input.sites
+  resolved_input = plan.Resolution(objects: [], sites: {})
+  var import_index: versioning.ImportIndex? = null
+  if !loaded.libraries.is_empty() { import_index = versioning.import_index(loaded.libraries, objects) }
+  kept_libraries = needed.select_needed(objects, object_sites, loaded.libraries, marked, import_index)
   if dynamic_output { imports = dynamicout.external_names(objects, kept_libraries, effective.output_kind, dynamicout.promotes_weak(effective, effective.output_kind), marked) }
   var seen_shlibs: Map[Bool] = {}
   var shlibs: List[unresolved.ShlibFile] = []
@@ -373,6 +407,9 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
       warnings += type_warnings
     }
   }
+  shlibs = []
+  type_foreign = []
+  seen_shlibs = {}
   objects = tlsrelax.relax(objects, object_sites, imports, machine, effective.output_kind, effective.relax, effective.z_dlopen)
   objects = symbols.merge_visibility(objects)
   var no_objects: List[contract.Object] = []
@@ -380,7 +417,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
   if dynamic_output { foreign = dynamicout.external_names(no_objects, kept_libraries, effective.output_kind) }
   let discarded = unresolved.discarded_comdat(objects, object_sites, foreign, effective)
   if !discarded.is_empty() { return Err(failure.LinkError.Report(lines: discarded)) }
-  let applied = versioning.apply(objects, object_sites, loaded.libraries, effective, version_sources)?
+  var applied = versioning.apply(objects, object_sites, loaded.libraries, effective, version_sources)?
   if !applied.warnings.is_empty() {
     if effective.no_warnings {
       ()
@@ -391,9 +428,9 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
     }
   }
   timing.mark(observed, "resolve")
+  let provided = provides.part(chosen_provides)
   let dynamic_slots = got.slots(objects, machine, dynamic_output, got.relaxes_tlsld(machine, effective.output_kind, effective.relax))
-  let plt_bti = machine is request.Arm64 and property.arm64_bti(properties.entries)
-  var plt_endbr: Map[Bool] = {}
+  plt_bti = machine is request.Arm64 and property.arm64_bti(properties.entries)
   if dynamic_output {
     var provided_map: Map[contract.Symbol] = {}
     for symbol in provided.symbols { provided_map[symbol.name] = symbol }
@@ -401,7 +438,7 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
     for name in cie.keys { plt_endbr[name] = true }
   }
   let linker_object = assemble.linker_object(objects, object_sites, machine, merged.part, framed.part, properties.part, effective, kept_libraries, dynamic_slots, applied, provided, plt_bti, effective.z_pac_plt, marked, import_index)?
-  let resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
+  var resolved = symbols.resolve(objects + [linker_object], allow_multiple: multiple, imports: imports, demangle_enabled: effective.demangle)?
   timing.mark(observed, "dynamic")
   tlscheck.validate(objects, resolved.sites, imports, machine, effective.output_kind)?
   timing.mark(observed, "resolve2")
@@ -423,7 +460,14 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
       plt_sites[linker_table.names[index]] = plan.Site(object: linker_index, symbol: index)
     }
   }
-  var resolution = {...resolved, slots: dynamic_slots, imports: imports, plt: plt_sites, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized, relax: effective.relax}
+  resolution = {...resolved, slots: dynamic_slots, imports: imports, plt: plt_sites, output_kind: effective.output_kind, allow_undefined: tolerate, localized: applied.localized, relax: effective.relax}
+  object_sites = {}
+  import_index = null
+  applied = versioning.nothing()
+  resolved = plan.Resolution(objects: [], sites: {})
+  merged = merge.Merged(objects: [], part: linker.Part(sections: [], symbols: [], relocations: []))
+  framed = ehframe.Built(objects: [], part: linker.Part(sections: [], symbols: [], relocations: []))
+  properties = property.Built(objects: [], part: linker.Part(sections: [], symbols: [], relocations: []), diagnostics: [])
   let bind_now = effective.z_now ?? false
   let warn_textrel = effective.warn_textrel or (effective.output_kind == request.Shared and effective.warn_shared_textrel)
   if warn_textrel and !effective.z_text {
@@ -536,16 +580,27 @@ proc build_report(wanted: request.Request, captured: List[repro.Capture] = [], c
     timing.mark(observed, "stamp")
     return Ok(Built(image: split.main, removed: removed, groups: groups, debug: split.debug, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines, repro_files: repro_files))
   }
-  let relocated = image.relocate(resolution, layout, effective.strip == request.StripAll, rules, effective.emit_relocs)?
-  timing.mark(observed, "relocate")
-  let packed = image.pack_image(resolution, relocated, false, effective.compress_debug_sections, effective.oformat_binary)?
-  timing.mark(observed, "pack")
-  var built = image.serialize(resolution, packed, machine, entry, effective.strip == request.StripAll, pie, false, rules, gdb_index_bytes)?
-  if effective.z_rewrite_endbr { built = endbr.rewrite(resolution, layout, machine, effective, built)? }
+  var built = b""
+  let packed = relocate_and_pack(resolution, layout, effective, rules, observed)?
+  # Relocation tables are dead once every chunk is relocated, unless --z-rewrite-endbr still reads them;
+  # they are the largest emit-era records, so drop them before the tables and the image are built.
+  if !effective.z_rewrite_endbr {
+    let cleared = without_relocations(resolution.objects)
+    objects = cleared
+    resolution = {...resolution, objects: cleared}
+  }
+  built = image.serialize(resolution, packed, machine, entry, effective.strip == request.StripAll, pie, false, rules, gdb_index_bytes)?
+  if effective.z_rewrite_endbr {
+    built = endbr.rewrite(resolution, layout, machine, effective, built)?
+    let cleared = without_relocations(resolution.objects)
+    objects = cleared
+    resolution = {...resolution, objects: cleared}
+  }
   timing.mark(observed, "emit")
-  let stamped = digest.stamp(effective.build_id, resolution, layout, built, random)?
+  let stamp = digest.stamp_placement(effective.build_id, resolution, layout, built, random)?
+  if stamp.at >= 0 { built = bytes.with_bytes(built, stamp.at, stamp.patch) ?? built }
   timing.mark(observed, "stamp")
-  Ok(Built(image: stamped, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines, repro_files: repro_files))
+  Ok(Built(image: built, removed: removed, groups: groups, warnings: warnings, trace_lines: trace_lines, unresolved_lines: unresolved_lines, dependency_lines: dependency_lines, dependency_file_lines: dependency_file_lines, map_lines: map_lines, repro_files: repro_files))
 }
 
 ## Links in memory and returns the output file's bytes. The same request and input contents give the same bytes.

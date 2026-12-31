@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "XLD-1/held-units",
+  "repo": "laputa-systems/xld",
+  "question": "Which of the held xld steps may start: Crabc artifacts, a fleet canary, self-hosting, Mach-O, production substitution or graduation?",
+  "kind": "hold",
+  "options": [
+    {
+      "id": "hold",
+      "label": "Keep all of them blocked"
+    },
+    {
+      "id": "crabc",
+      "label": "Name a Crabc sysroot release and allow its qualification; keep the rest blocked"
+    },
+    {
+      "id": "macho",
+      "label": "Start the Mach-O arm64 track; keep the rest blocked"
+    }
+  ],
+  "reason": "All 60 accepted and 30 landed units cover ELF output. The Crabc units need a sysroot the owner names. The canary and self-hosting follow from Crabc, Buildlib integration and the performance gate. A fleet canary is additionally gated on the hardening unit: hardening parity (dev/lab/verify.xsh RELRO, BIND_NOW, NX and static-PIE checks, with dev/lab/verify-controls.sh mutations and the fleet receipts) must pass before a canary is proposed.",
+  "risk": "Starting early spends effort on targets the linker is not qualified for. A canary or substitution changes how other repositories link.",
+  "recommendation": "hold",
+  "blocked": [
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-1"
+    }
+  ],
+  "evidence": [
+    {
+      "ref": "docs/roadmap.md:497-500",
+      "revision": "aaf2ed57063c436909f78ba2175e54f3edfc6daf",
+      "status": "ready"
+    }
+  ],
+  "prerequisites": [],
+  "answers": [],
+  "fulfillment": []
+}

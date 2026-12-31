@@ -1,0 +1,12 @@
+# native-quality-slopes	search	count=5000000	rounds=3	start_load=38.77
+# columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
+slope	search	5000000	base-native	round=1	load=40.95	exit=0	wall_ms=1154	user_ms=1099	system_ms=2	max_rss_bytes=27058176	value=637499960
+slope	search	5000000	candidate-native	round=1	load=40.95	exit=0	wall_ms=602	user_ms=597	system_ms=1	max_rss_bytes=25108480	value=637499960
+slope	search	5000000	rust	round=1	load=40.95	exit=0	wall_ms=62	user_ms=56	system_ms=0	max_rss_bytes=25108480	value=637499960
+slope	search	5000000	rust	round=2	load=40.95	exit=0	wall_ms=71	user_ms=57	system_ms=0	max_rss_bytes=25108480	value=637499960
+slope	search	5000000	candidate-native	round=2	load=40.95	exit=0	wall_ms=620	user_ms=579	system_ms=8	max_rss_bytes=25108480	value=637499960
+slope	search	5000000	base-native	round=2	load=40.95	exit=0	wall_ms=1097	user_ms=1063	system_ms=4	max_rss_bytes=27222016	value=637499960
+slope	search	5000000	base-native	round=3	load=40.95	exit=0	wall_ms=1096	user_ms=1064	system_ms=5	max_rss_bytes=27222016	value=637499960
+slope	search	5000000	candidate-native	round=3	load=40.95	exit=0	wall_ms=659	user_ms=591	system_ms=2	max_rss_bytes=25108480	value=637499960
+slope	search	5000000	rust	round=3	load=40.95	exit=0	wall_ms=101	user_ms=55	system_ms=1	max_rss_bytes=25108480	value=637499960
+# end_load	40.95

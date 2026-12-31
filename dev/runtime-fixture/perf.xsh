@@ -133,7 +133,7 @@ proc run_command(target: Str, argv: List[Str], work: Path, label: Str) -> Result
 }
 
 proc check_linker(target: Str, label: Str, output: Path, work: Path) -> Result[List[Str]] {
-  let verified = run_command(XSH, ["xsh", "/xld/dev/lab/verify.xsh", "--", f"{output}"], work, f"{label}_verify")?
+  let verified = run_command(XSH, ["xsh", "/xld/dev/lab/verify.xsh", "--", f"{output}", "--no-relro"], work, f"{label}_verify")?
   if verified.code != 0 { fail f"{label}: verify failed: {verified.stderr}" }
   let outcome = run_command(f"{output}", ["runtime-fixture"], work, f"{label}_run")?
   if outcome.code != 0 { fail f"{label}: run exited {outcome.code}: {outcome.stderr}" }

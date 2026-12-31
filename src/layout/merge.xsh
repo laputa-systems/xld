@@ -38,9 +38,9 @@ type Entries = {
   near: List[Bool],
 }
 
-# The distance from a PC-relative field's address to the end of the instruction, which the compiler folds into the
-# addend. It is subtracted before an entry is picked and added back afterwards. Kept here so as not to touch the
-# processor modules, which other units own.
+# The distance from a PC-relative field's address to the end of the instruction, which the compiler folds into an
+# addend naming an offset before the section start; the fallback reading adds it to pick an entry. Kept here so as not
+# to touch the processor modules, which other units own.
 pure pc_bias(machine: request.Machine, kind: Int) -> Int {
   match machine {
     request.Amd64 => {
@@ -394,7 +394,7 @@ pure refusal(unit: object.Object, what: Str) -> failure.LinkError {
 }
 
 # Rewrites one object. A symbol in a merged section moves to its entry. A relocation against a section symbol picks
-# its entry by symbol value, addend and PC bias, then refers to a new section symbol of the merged section.
+# the entry holding the offset its addend names, then refers to a new section symbol of the merged section.
 pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries, offsets: List[Int]) -> Result[object.Object, failure.LinkError] {
   let object_splits = found.splits[object_index]
   var merged: List[Int] = []
@@ -464,17 +464,24 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
       let target = section_target[symbol_index]
       if target >= 0 {
         if let Ok(split) = object_splits.get(target) {
-          var bias = biases.get(kind) ?? -1
-          if bias < 0 {
-            bias = pc_bias(unit.machine, kind)
-            biases[kind] = bias
+          let value = table_values[symbol_index] + addend
+          # Like the donor, pick the entry holding the offset the addend names: the distance to the instruction end is not
+          # part of it (an end pointer names the fragment's last byte, a switch table entry its target). A PC-relative
+          # addend that names an offset before the section start is read with that distance added.
+          let size = unit.sections[target].size
+          var found_entry = locate(split, size, value)
+          if found_entry < 0 {
+            var bias = biases.get(kind) ?? -1
+            if bias < 0 {
+              bias = pc_bias(unit.machine, kind)
+              biases[kind] = bias
+            }
+            found_entry = if bias > 0 { locate(split, size, value + bias) } else { -1 }
           }
-          let wanted = table_values[symbol_index] + addend + bias
-          let found_entry = locate(split, unit.sections[target].size, wanted)
           if found_entry < 0 { return Err(refusal(unit, f"a relocation in {unit.sections[index].name} lies outside section {unit.sections[target].name}")) }
           let start = offsets[split.entries[found_entry]]
           rewritten_symbols[entry_index] = fresh[split.group] ?? 0
-          rewritten_addends[entry_index] = start + wanted - split.starts[found_entry] - bias
+          rewritten_addends[entry_index] = start + value - split.starts[found_entry]
           changed = true
           continue
         }
@@ -489,7 +496,7 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
 
   var sections = unit.sections
   for index in merged {
-    sections[index] = {...sections[index], kind: abi.SHT_NULL, size: 0, data: b""}
+    sections[index] = object.discarded_section()
   }
   for index in range(sections.len()) {
     let section = sections[index]

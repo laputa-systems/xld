@@ -94,6 +94,7 @@ native-coverage	coordinator	performance	pending	+evaluation/,+dev/,+docs/,+confo
 crabc-static	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
 crabc-dynamic	coordinator	dynamic-gate,crabc-static	blocked	+src/,+tests/,+docs/	make score
 buildlib	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
-canary	coordinator	buildlib,performance,crabc-static	blocked	+src/,+tests/,+docs/	make score
+hardening	coordinator	dynamic-gate	accepted	+dev/,+src/,+tests/,+docs/	make controls
+canary	coordinator	buildlib,performance,crabc-static,hardening	blocked	+src/,+tests/,+docs/	make score
 self-host	coordinator	canary	blocked	+src/,+tests/,+docs/	make score
 macho	coordinator	dynamic-gate	blocked	+src/,+tests/,+docs/	make score

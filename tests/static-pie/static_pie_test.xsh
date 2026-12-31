@@ -6,6 +6,7 @@ use src.contracts.request
 use src.layout.arrange
 use src.linker.dynamic
 use src.linker.relative
+use src.linker.staticpie
 
 const R_X86_64_64 = 1
 const R_X86_64_32 = 10
@@ -230,7 +231,7 @@ test a_static_pie_is_laid_out_from_zero_with_the_relro_region_first_and_page_ali
   let resolution = plan.Resolution(objects: [app(), linker_sections()], sites: {})
   match arrange.arrange(resolution, request.Amd64, request.Limits(), request.StaticPie) {
     Ok(layout) => {
-      assert [chunk.name for chunk in layout.chunks] == [".rela.dyn", ".text", ".data.rel.ro", ".dynamic", ".init_array", ".got", ".data", ".bss"]
+      assert [chunk.name for chunk in layout.chunks] == [".rela.dyn", ".text", ".data.rel.ro", ".dynamic", ".init_array", ".got", ".relro_padding", ".data", ".bss"]
       assert layout.segments[0].kind == abi.PT_PHDR
       assert layout.segments[1].kind == abi.PT_LOAD
       assert layout.segments[1].address == 0
@@ -248,7 +249,15 @@ test a_static_pie_is_laid_out_from_zero_with_the_relro_region_first_and_page_ali
       assert dynamic.address >= relro.address
       assert (relro.address + relro.memory_size) % PAGE == 0
       assert got.address + got.size <= relro.address + relro.memory_size
-      assert plain.address == relro.address + relro.memory_size
+      # The donor pads the read-only region to the page end and advances a full page from the last relro
+      # chunk's end, so the next writable section keeps its place in the page and its file offset in step.
+      let closed = got.address + got.size
+      let pad = chunk_named(layout, ".relro_padding")
+      assert pad.kind == abi.SHT_NOBITS
+      assert pad.address == closed
+      assert pad.address + pad.size == relro.address + relro.memory_size
+      assert plain.address == arrange.align_up(arrange.align_up(closed, PAGE) + closed % PAGE, plain.align)
+      assert plain.address >= relro.address + relro.memory_size
       assert plain.offset % PAGE == plain.address % PAGE
       assert chunk_named(layout, ".rela.dyn").entry_size == 24
       assert dynamic.entry_size == 16
@@ -257,14 +266,61 @@ test a_static_pie_is_laid_out_from_zero_with_the_relro_region_first_and_page_ali
   }
 }
 
-test a_static_executable_keeps_its_base_and_has_no_relro {
+test a_static_pie_with_tls_keeps_the_whole_relro_region {
+  let tls = abi.SHF_TLS
+  let sections = [
+    null_section(),
+    section(".text", abi.SHT_PROGBITS, abi.SHF_ALLOC + abi.SHF_EXECINSTR, 16),
+    section(".tdata", abi.SHT_PROGBITS, writable() + tls, 16),
+    section(".tbss", abi.SHT_NOBITS, writable() + tls, 16),
+    data(".data.rel.ro.local", 24),
+    data(".data", 16),
+    section(".bss", abi.SHT_NOBITS, writable(), 8),
+    section(".init_array", abi.SHT_INIT_ARRAY, writable(), 8),
+  ]
+  let app = object.Object(name: "tls.o",  machine: request.Amd64,  sections: sections,  symbols: object.columns_of_symbols([symbol("", abi.STB_LOCAL, object.Absolute, 0)]),  first_global: 1,  relocations: object.columns_of_relocation_sections([[] for _ in sections]))
+  let resolution = plan.Resolution(objects: [app, linker_sections()], sites: {})
+  match arrange.arrange(resolution, request.Amd64, request.Limits(), request.StaticPie) {
+    Ok(layout) => {
+      let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+      let got = chunk_named(layout, ".got")
+      let dynamic = chunk_named(layout, ".dynamic")
+      let first = chunk_named(layout, ".tdata")
+      assert relro.address == first.address
+      assert relro.file_size <= relro.memory_size, f"{relro.file_size} > {relro.memory_size}"
+      assert dynamic.address >= relro.address
+      assert got.address + got.size <= relro.address + relro.memory_size
+      assert (relro.address + relro.memory_size) % PAGE == 0
+      let plain = chunk_named(layout, ".data")
+      var closed = relro.address
+      for index in range(layout.chunks.len()) {
+        if layout.chunks[index].name == ".data" and index > 1 and layout.chunks[index - 1].name == ".relro_padding" {
+          let before = layout.chunks[index - 2]
+          closed = before.address + before.size
+        }
+      }
+      assert plain.address == arrange.align_up(arrange.align_up(closed, PAGE) + closed % PAGE, plain.align)
+    }
+    Err(_) => assert false
+  }
+}
+
+test a_static_executable_keeps_its_base_and_gets_the_relro_region {
   let resolution = plan.Resolution(objects: [app()], sites: {})
   match arrange.arrange(resolution, request.Amd64, request.Limits(), request.Static) {
     Ok(layout) => {
       let first_load = (layout.segments |> where .kind == abi.PT_LOAD)[0]
       assert first_load.address == 2097152
-      assert [segment.kind for segment in layout.segments |> where .kind != abi.PT_LOAD] == [abi.PT_PHDR, abi.PT_GNU_STACK]
-      assert [chunk.name for chunk in layout.chunks] == [".text", ".data", ".data.rel.ro", ".init_array", ".bss"]
+      assert [segment.kind for segment in layout.segments |> where .kind != abi.PT_LOAD] == [abi.PT_PHDR, abi.PT_GNU_STACK, abi.PT_GNU_RELRO]
+      assert [chunk.name for chunk in layout.chunks] == [".text", ".data.rel.ro", ".init_array", ".relro_padding", ".data", ".bss"]
+      let relro = (layout.segments |> where .kind == abi.PT_GNU_RELRO)[0]
+      let pad = chunk_named(layout, ".relro_padding")
+      let data = chunk_named(layout, ".data")
+      assert relro.address == chunk_named(layout, ".data.rel.ro").address
+      assert relro.address + relro.memory_size == pad.address + pad.size
+      assert (relro.address + relro.memory_size) % PAGE == 0
+      assert relro.flags == abi.PF_R
+      assert pad.address < data.address and data.address < relro.address + relro.memory_size + PAGE
     }
     Err(_) => assert false
   }
@@ -306,6 +362,23 @@ test link_entries_carry_rpath_soname_audit_auxiliary_and_filter {
     dynamic.Constant(10), dynamic.Constant(20), dynamic.Constant(40), dynamic.Constant(30),
     dynamic.Constant(50), dynamic.Constant(60), dynamic.Constant(70), dynamic.Constant(80),
   ]
+}
+
+test a_static_pie_gives_the_dynamic_section_a_dynstr_table_to_link {
+  let wanted = request.Request(inputs: [], limits: request.Limits(), output_kind: request.StaticPie)
+  match staticpie.parts([], no_parts(), {}, request.Amd64, wanted) {
+    Ok(parts) => {
+      assert parts.len() == 3
+      assert parts[2].sections.len() == 1
+      let dynstr = parts[2].sections[0]
+      assert dynstr.name == ".dynstr"
+      assert dynstr.kind == abi.SHT_STRTAB
+      assert dynstr.flags == abi.SHF_ALLOC
+      assert dynstr.data == b"\0"
+      assert parts[2].relocations.len() == 1
+    }
+    Err(_) => assert false
+  }
 }
 
 test a_read_only_dynamic_section_has_no_write_flag {

@@ -8,11 +8,14 @@ use src.contracts.failure
 use src.contracts.object
 use src.contracts.plan
 use src.contracts.request
+use src.reloc.tls as tls
 use src.version.pattern
 use src.version.names as symnames
 use src.demangle.demangle as spelled
 
 const MAX_ERRORS = 3
+const AMD64_TLSGD = 19
+const AMD64_TLSLD = 20
 const STT_FUNC = 2
 const STT_FILE = 4
 const STV_INTERNAL = 1
@@ -245,7 +248,30 @@ export pure references(resolution: plan.Resolution, wanted: request.Request, kin
       let section = unit.sections[section_index]
       let entry_symbols = entries.symbols
       let entry_offsets = entries.offsets
-      for entry_index in range(count) {
+      let entry_kinds = entries.kinds
+      # Only a rewritten general-dynamic or local-dynamic sequence absorbs the call after it (an Amd64 TLSGD or TLSLD
+      # pair), so a reference that call makes (to __tls_get_addr) is not one this link has to satisfy; the pair is
+      # read in offset order, as the donor scans. Sections without such a kind keep input order.
+      var amd64_tls_pair = false
+      if unit.machine is request.Amd64 {
+        for kind in entry_kinds {
+          if kind == AMD64_TLSGD or kind == AMD64_TLSLD { amd64_tls_pair = true }
+        }
+      }
+      var sorted = [entry_index for entry_index in range(count)]
+      if amd64_tls_pair and count > 1 { sorted = sorted |> sort-by { |entry_index| entry_offsets[entry_index] } }
+      var position = 0
+      while position < count {
+        let entry_index = sorted[position]
+        if amd64_tls_pair {
+          let entry_kind = entry_kinds[entry_index]
+          let dynamic_pair = entry_kind == AMD64_TLSGD or entry_kind == AMD64_TLSLD
+          if dynamic_pair and tls.rewritten(unit.machine, wanted.output_kind, wanted.relax, section.data, entry_kind, entry_offsets[entry_index]) {
+            position += 2
+            continue
+          }
+        }
+        position += 1
         let index = entry_symbols[entry_index]
         if index == 0 or index < unit.first_global or index >= symbol_count { continue }
         let tag = object.symbol_place_tag(table, index)

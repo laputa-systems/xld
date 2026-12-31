@@ -347,7 +347,13 @@ export pure expand(name: Str, section_name: Str, header: Header, contents: Bytes
   Ok(Expanded(data: data, align: if align == 0 { 1 } else { align }))
 }
 
-## Parses one object. name is only used in messages. Nothing in data is trusted.
+# Whether the reader turns the section's bytes into columns or names, which no later pass reads again.
+pure table_section(kind: Int) -> Bool {
+  kind == abi.SHT_SYMTAB or kind == abi.SHT_STRTAB or kind == abi.SHT_RELA or kind == abi.SHT_GROUP or kind == abi.SHT_SYMTAB_SHNDX or kind == SHT_CREL
+}
+
+## Parses one object. name is only used in messages. Nothing in data is trusted. A table section's bytes are left
+## empty in the result; every other section owns its bytes, so the parsed object does not keep data alive.
 export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[object.Object, failure.LinkError] {
   let machine = machine_of(name, data)?
   let table_offset = fields.u64(name, data, 40)?
@@ -385,7 +391,8 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
     if header.kind == abi.SHT_SYMTAB and header.size / SYMBOL_SIZE > limits.symbols { return Err(failure.LinkError.Limit(limit: "symbols", message: f"{name}: too many symbols")) }
     # Section 0 carries the extended counts, and nothing else of it is used.
     let null_section = index == 0
-    var contents = if null_section or header.kind == abi.SHT_NOBITS or header.kind == abi.SHT_NULL { b"" } else { slice_of(name, data, header.offset, header.size, f"section {index}")? }
+    let raw = if null_section or header.kind == abi.SHT_NOBITS or header.kind == abi.SHT_NULL { b"" } else { slice_of(name, data, header.offset, header.size, f"section {index}")? }
+    var contents = if raw.is_empty() { b"" } else { raw }
     var flags = header.flags
     var align = if header.align == 0 { 1 } else { header.align }
     var size = if null_section { 0 } else { header.size }
@@ -395,6 +402,9 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
       flags = flags.word_xor(abi.SHF_COMPRESSED)
       align = plain.align
       size = plain.data.len()
+    } else if !contents.is_empty() and !table_section(header.kind) {
+      # A view would keep the whole input file alive through every pass.
+      contents = bytes.with_bytes(contents, 0, b"") ?? contents
     }
     sections += [object.Section(
       name: section_name,
@@ -449,5 +459,11 @@ export pure parse(name: Str, data: Bytes, limits: request.Limits) -> Result[obje
     relocations[section.info] = if object.relocation_count(relocations[section.info]) == 0 { table_columns } else { object.concat_relocations(relocations[section.info], table_columns) }
   }
   let is_rust = [section for section in sections if section.name == ".comment" and section.data.starts_with(b"rustc ")].len() > 0
+  for index in range(sections.len()) {
+    let section = sections[index]
+    if section.kind != abi.SHT_NULL and table_section(section.kind) and !section.data.is_empty() {
+      sections[index] = {...section, data: b""}
+    }
+  }
   Ok(object.Object(name: name, machine: machine, sections: sections, symbols: symbols, first_global: first_global, relocations: relocations, groups: groups, is_rust: is_rust))
 }

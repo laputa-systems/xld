@@ -237,7 +237,7 @@ export pure construct(objects: List[object.Object], machine: request.Machine, wa
     var relocations = unit.relocations
     for index, section in unit.sections {
       if section.name == SECTION {
-        sections[index] = {...section, kind: abi.SHT_NULL, size: 0, data: b""}
+        sections[index] = object.discarded_section()
         if index < relocations.len() { relocations[index] = object.empty_relocations() }
       }
     }

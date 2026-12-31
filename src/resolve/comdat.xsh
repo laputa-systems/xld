@@ -28,10 +28,6 @@ pure losers(unit: object.Object, earlier: Map[Int], object_index: Int) -> Found 
   Found(dropped: dropped, seen: seen, owners: owners)
 }
 
-pure discarded_section(section: object.Section) -> object.Section {
-  {...section, kind: abi.SHT_NULL, size: 0, data: b""}
-}
-
 # Debug sections and .eh_frame tolerate a reference to a section that is gone: it becomes a reference to the null symbol.
 pure tolerant(section: object.Section) -> Bool {
   section.flags.word_and(abi.SHF_ALLOC) == 0 or section.name == ".eh_frame"
@@ -43,7 +39,7 @@ pure drop(unit: object.Object, dropped: List[Bool], owners: List[Int], object_in
   for index, section in unit.sections {
     let follows = section.kind == abi.SHT_RELA and section.info < dropped.len() and dropped[section.info]
     gone += [dropped[index] or follows or section.kind == abi.SHT_GROUP]
-    sections += [if gone[index] { discarded_section(section) } else { section }]
+    sections += [if gone[index] { object.discarded_section() } else { section }]
   }
   let symbol_table = unit.symbols
   let table_sections = symbol_table.sections
@@ -118,7 +114,7 @@ pure without_ignored(unit: object.Object) -> object.Object {
   if !any { return unit }
   var sections: List[object.Section] = []
   for index, section in unit.sections {
-    sections += [if gone[index] { discarded_section(section) } else { section }]
+    sections += [if gone[index] { object.discarded_section() } else { section }]
   }
   let symbol_table = unit.symbols
   let table_sections = symbol_table.sections

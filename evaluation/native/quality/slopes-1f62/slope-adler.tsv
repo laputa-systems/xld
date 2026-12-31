@@ -1,0 +1,12 @@
+# native-quality-slopes	adler	count=300	rounds=3	start_load=22.06
+# columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
+slope	adler	300	base-native	round=1	load=22.06	exit=0	wall_ms=59	user_ms=59	system_ms=0	max_rss_bytes=29794304	value=180427671600
+slope	adler	300	candidate-native	round=1	load=22.06	exit=0	wall_ms=47	user_ms=40	system_ms=5	max_rss_bytes=25292800	value=180427671600
+slope	adler	300	rust	round=1	load=22.06	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=22605824	value=180427671600
+slope	adler	300	rust	round=2	load=22.06	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=22605824	value=180427671600
+slope	adler	300	candidate-native	round=2	load=22.06	exit=0	wall_ms=46	user_ms=45	system_ms=1	max_rss_bytes=25530368	value=180427671600
+slope	adler	300	base-native	round=2	load=22.06	exit=0	wall_ms=58	user_ms=56	system_ms=2	max_rss_bytes=29990912	value=180427671600
+slope	adler	300	base-native	round=3	load=22.06	exit=0	wall_ms=59	user_ms=58	system_ms=0	max_rss_bytes=30056448	value=180427671600
+slope	adler	300	candidate-native	round=3	load=22.06	exit=0	wall_ms=45	user_ms=43	system_ms=1	max_rss_bytes=25792512	value=180427671600
+slope	adler	300	rust	round=3	load=22.06	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=22605824	value=180427671600
+# end_load	22.06

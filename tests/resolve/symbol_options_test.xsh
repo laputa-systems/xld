@@ -205,6 +205,27 @@ test weak_and_defined_references_are_not_reported {
   assert finding.errors.is_empty() and finding.warnings.is_empty()
 }
 
+test a_relaxed_local_dynamic_sequence_does_not_report_its_tls_get_addr_call {
+  # lea 0(%rip), %rdi ; R_X86_64_TLSLD at 3, call __tls_get_addr ; R_X86_64_PLT32 at 8
+  let lea_call = bytes.from_ints([72, 141, 61, 0, 0, 0, 0, 232, 0, 0, 0, 0]) ?? b""
+  let text = object.Section(name: ".text", kind: abi.SHT_PROGBITS, flags: TEXT, align: 16, entry_size: 0, size: 12, link: 0, info: 0, data: lea_call)
+  let api = symbol("__tls_get_addr", abi.STB_GLOBAL, 0, 0, object.Undefined, 0)
+  let relocations = [
+    object.Relocation(offset: 3, kind: 20, symbol: 0, addend: 0),
+    object.Relocation(offset: 8, kind: 4, symbol: 1, addend: -4),
+  ]
+  let obj = object.Object(name: "tls.o", machine: request.Amd64, sections: [null_section(), text],
+    symbols: object.columns_of_symbols([null_symbol(), api]), first_global: 1,
+    relocations: object.columns_of_relocation_sections([[], relocations]))
+  let resolution = symbols.resolve([obj])?
+  let static_link = unresolved.references(resolution, plain_request(), unresolved.MissingError)
+  assert static_link.errors.is_empty(), static_link.errors.join(" | ")
+  # A shared output keeps the call, so the reference is reported there.
+  let shared = unresolved.references(resolution, {...plain_request(), output_kind: request.Shared}, unresolved.MissingError)
+  assert shared.errors.len() == 1
+  assert shared.errors[0].starts_with("undefined symbol: __tls_get_addr")
+}
+
 test ignore_skips_non_hidden_unresolved_symbols_but_warn_reports_them {
   let unit = source_unit("a.o", true)
   let resolution = symbols.resolve([unit])?

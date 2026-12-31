@@ -35,7 +35,7 @@ type Walk = {
 
 ## What a read of the inputs gives: the files, the shared libraries, what linker scripts among them carry besides
 ## files, and the paths of the top-level files opened (`--dependency-file` lists them; archive members are not
-## separate files).
+## separate files). captures holds the file bytes for `--repro`, and is empty otherwise.
 export type Loaded = {
   sources: List[selection.Source],
   provides: List[scripts.Provision],
@@ -124,7 +124,7 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, search
   var next = walk
   next.opened += [path]
   let data = read_file(path, next, wanted.limits)?
-  next.captures += [repro.Capture(name: path, data: data)]
+  if wanted.repro { next.captures += [repro.Capture(name: path, data: data)] }
   next.total += data.len()
   match kind_of(path, data) {
     SharedObject => {
@@ -152,7 +152,7 @@ proc add_file(walk: Walk, path: Str, wanted: request.Request, depth: Int, search
       let at = if member.name.starts_with("/") { rooting.under(chroot, member.name) } else { host_paths.join(base, member.name) }
       next.opened += [at]
       let contents = read_file(at, next, wanted.limits)?
-      next.captures += [repro.Capture(name: at, data: contents)]
+      if wanted.repro { next.captures += [repro.Capture(name: at, data: contents)] }
       next.total += contents.len()
       external[member.name] = contents
     }

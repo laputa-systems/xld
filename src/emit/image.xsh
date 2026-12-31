@@ -254,22 +254,28 @@ export pure serialize(resolution: plan.Resolution, packed: Packed, machine: requ
   if !packed.binary {
     let tail = sections.tail(sized, tables, packed.content_end, rules.headers, gdb_index)?
     trailer = tail.data
+    tables = null
     let segment_count = if debug_file { 0 } else { sized.segments.len() }
     runs += [Run(offset: 0, data: file_header(machine, entry, segment_count, tail, pie, sized.phdr_offset)?)]
   }
   let sorted = runs |> sort-by { |item| item.offset }
-  var parts: List[Bytes] = []
   var cursor = 0
   for block in sorted {
     if block.offset < cursor { return Err(failure.LinkError.Limit(limit: "output_bytes", message: "output sections overlap")) }
-    if block.offset > cursor { parts += [pack.padding(block.offset - cursor)?] }
-    parts += [block.data]
     cursor = block.offset + block.data.len()
   }
-  if packed.binary { return Ok(bytes.concat(parts)) }
-  parts += [pack.padding(packed.content_end - cursor)?]
-  parts += [trailer]
-  Ok(bytes.concat(parts))
+  var total = cursor
+  if !packed.binary {
+    if cursor > packed.content_end { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"cannot allocate {packed.content_end - cursor} bytes")) }
+    total = packed.content_end + trailer.len()
+  }
+  var image = match bytes.zero(total) {
+    Ok(blank) => blank
+    Err(_) => { return Err(failure.LinkError.Limit(limit: "output_bytes", message: f"cannot allocate {total} bytes")) }
+  }
+  for block in sorted { image = bytes.with_bytes(image, block.offset, block.data) ?? image }
+  if !packed.binary { image = bytes.with_bytes(image, packed.content_end, trailer) ?? image }
+  Ok(image)
 }
 
 ## Builds the whole output file in one call: relocate, pack and serialize. entry is the address of the first instruction.

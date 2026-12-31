@@ -1,0 +1,5 @@
+score: dynamic x86_64 native: 433 of 433
+score: ladder aarch64 emulated: 36 of 36
+score: ladder x86_64 native: 36 of 36
+score: static x86_64 native: 54 of 54
+ratchet: no recorded pass was lost, 0 gained

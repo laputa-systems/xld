@@ -115,6 +115,16 @@ export pure rewrites(machine: request.Machine, data: Bytes, kind: Int, offset: I
   }
 }
 
+## Whether the sequence a relocation starts is rewritten in place for an output of this kind: every kind but a
+## dynamic output rewrites a sequence it recognizes, and a position-independent or dynamic executable with link-time
+## relaxation rewrites its local-dynamic sequence.
+export pure rewritten(machine: request.Machine, output_kind: request.OutputKind, relax: Bool, data: Bytes, kind: Int, offset: Int) -> Bool {
+  if !rewrites(machine, data, kind, offset) { return false }
+  let dynamic = output_kind is request.Pie or output_kind is request.Shared or output_kind is request.Exec
+  if !dynamic { return true }
+  machine == request.Amd64 and kind == AMD64_TLSLD and relax and (output_kind is request.Pie or output_kind is request.Exec)
+}
+
 # mov or lea of a RIP-relative operand into a register: REX, opcode, ModRM. The same register gets the immediate.
 pure immediate_move(data: Bytes, start: Int, opcode: Int) -> List[Int]? {
   let modrm = at(data, start + 2)

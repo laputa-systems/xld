@@ -801,6 +801,354 @@ with a 15-minute average of 11 gave 40.4 s / 3,769 ticks; the re-run at load 3-6
 1.3 s, dynamic 0.7 s, total 33.6 s; mold 235 ms). Both re-runs also ratcheted clean against the
 previous baseline before being recorded.
 
+## Pin `release-93c3c8301` (#1792 codegen lane)
+
+`4dd4baa` pinned `release-93c3c8301446b4137618ece5aa8d296d49145a2a` (18 assets; Test and Lint
+green): #1792, the first codegen-quality lane (inline hot typed-op runtime helpers — R/V
+accessors, checked arithmetic, word ops, poll chain, enter/leave_call, dense-list `len`/`at`;
+checkpoint/fault spans built only on failure; lazily borrowed while-loop call span; inline
+fixed-width `bytes.read_le`/`be`), plus docs/TODO/CI commits (#1784, #1786, #1787). xsh/xsht
+sha256: aarch64-apple-darwin `9961e76f…`/`45647864…`, aarch64-linux-musl
+`3a500537…`/`b6eb108a…`, x86_64-linux-musl `20d03004…`/`9cecbc1d…`. `57840c3` refroze the lab
+locks for image `xld-lab:6c7a4a6bddd3b2da`: x86_64 from a full lab rebuild on threadripper; the
+arm64 image assembled from the previous lab image plus the release's verified aarch64-linux
+binaries (permissions and entrypoint restored as before); `/opt/xsh` digests match `tools.toml`
+and `dev/lab/tools.sh check` passes.
+
+Matrices at the pin are clean on both architectures: x86_64 dynamic 433/433, ladder 36/36
+native and 36/36 emulated, static 54/54, no recorded pass lost; aarch64 dynamic 395/395,
+ladder 36/36 and 36/36 emulated, static 46/46, no recorded pass lost. The translator at this
+pin compiles 1,220 of 1,459 functions (83.00% profile-weighted; the codegen lane changes
+generated code quality, not coverage — the six-kernel ratchet and slopes in
+`evaluation/native/quality/README.md` record search 102->65 ms, merge 78->59 ms at the ratchet
+counts and 1.80x-2.72x at larger counts).
+
+Runtime-only deltas against the previous pin `release-ed6672896` (main `98f34d0` rows):
+
+| pin `93c3c8301` vs `ed6672896` | aarch64 (host load 5-6; a second run at 3.6-6 gave 16.5 s) | x86_64 (load 9-12) |
+| --- | --- | --- |
+| wall | 15,507 ms (was 15,108, +2.6%) | 36,727 ms (was 36,614, +0.3%) |
+| user + system | 15,400 ms (was 15,000, +2.7%) | 36,569 ms (was 36,470, +0.3%) |
+| phase CPU ticks | 1,525 (was 1,436, +6.2%) | 3,790 (was 3,341, +13.4%) |
+| execution allocation bytes | 7,604,416,086 (was 7,604,173,686, +0.003%) | 7,196,365,964 (was 7,196,326,931, +0.0005%) |
+| allocation count | 35,370,855 (was 35,360,755, +0.029%) | 33,963,775 (was 33,962,150, +0.005%) |
+| execution peak | 251,037,982 B | 226,638,422 B |
+| max RSS | 425.8 MB (was 426.4 MB) | 426.0 MB (was 424.3 MB) |
+| output SHA-256 | `f6adabb3…` unchanged | `e710c9c1…` unchanged |
+
+The wall and CPU-tick rows are higher than the previous pin's record, uniformly across phases
+(select +2-6%, merge +5-8%, relocate +7-10%, emit +10-14%) and not in one phase: three aarch64
+runs at host load ~10-13, 5-6 and 3.6-6 gave 18.5 s / 1,591, 15.5 s / 1,525 and 16.5 s / 1,540
+ticks, so that band is host clock/state noise rather than a code change (the only interpreter
+side edits in #1792 are inline hints in `src/runtime/eval.rs`, `process.rs` and `source.rs`);
+the deterministic rows (allocations, peak, output identity) are unchanged and both runs
+ratcheted clean against the previous baseline. The previous `ed6672896` rows were recorded at
+host load ~5, so read wall/ticks at this pin as +-5-10% context only.
+
+## Pin `release-dab860e79` (#1793 hybrid toolchain, #1796 translator leaves)
+
+`5cebcc0` pinned `release-dab860e792f35a7572ea62bf17bb08c4e81aa46e` (18 assets; #1793 generic
+native-to-interpreted boundaries behind the opt-in `--hybrid` flag, #1796 translator leaves:
++50 default functions to 1,270/1,459 at 86.07% profile-weighted, hybrid 1,352/1,459 at 98.99%;
+it does not carry #1798/#1803/#1800). sha256: aarch64-apple-darwin
+`9dfc1d41…`/`8e4f8dd4…`, aarch64-linux-musl `ec02b302…`/`02a460a8…`, x86_64-linux-musl
+`eb00eaca…`/`7d9ccff2…`. `595527e` refroze the lab locks for image
+`xld-lab:20f569cce2034fb5`: x86_64 from a full lab rebuild on threadripper; the arm64 image
+assembled from the previous lab image plus the release's verified aarch64-linux binaries;
+`dev/lab/tools.sh check` passes.
+
+Matrices at the pin are clean on both architectures: x86_64 dynamic 433/433, ladder 36/36 native
+and 36/36 emulated, static 54/54, no recorded pass lost (`8286884`); aarch64 dynamic 395/395,
+ladder 36/36 and 36/36 emulated, static 46/46, no recorded pass lost.
+
+Runtime-only delta, x86_64 (quiet window, load 4.7-6.1) vs the previous pin `93c3c8301`:
+
+| pin `dab860e79` vs `93c3c8301` (x86_64) | record | previous |
+| --- | ---: | ---: |
+| wall | 32,293 ms | 36,727 ms (-12.1%) |
+| user + system | 32,097 ms | 36,569 ms (-12.2%) |
+| phase CPU ticks | 3,074 | 3,790 (-18.9%) |
+| execution allocation bytes | 7,196,540,898 | 7,196,365,964 (+0.002%) |
+| allocation count | 33,971,066 | 33,963,775 (+0.02%) |
+| execution peak | 226,638,102 B | 226,638,422 B |
+| max RSS | 451.3 MB | 426.0 MB |
+| output SHA-256 | `e710c9c1…` unchanged | unchanged |
+
+The x86_64 interpreter-side runtime changes between the two pins (the #1793 `call_interpreted`
+runtime, #1796's runtime additions) brought wall and CPU ticks down 12-19% with allocations and
+output identical; phases select 13.5 s (was 16.6), merge 6.8 s (was 7.5), relocate 5.15 s (was
+5.4), resolve 1.19 s (was 1.27), gc 1.52 s (was 1.89), layout 1.04 s (was 1.2). The aarch64 perf rows at this pin were not recorded: the mac host was
+in exclusive windows through the interval and the next pin `release-351069fe4` superseded it (its
+aarch64 rows are in the next section).
+
+## Pin `release-351069fe4` (#1798 + #1806 codegen rounds 2-3, #1800, #1803)
+
+`34a771f` pinned `release-351069fe4d2ffecf65c3eb77b41d8d5cde040b80` (18 assets): #1798 (typed-op
+helper inlining, lazy checkpoint/fault spans, inline bytes reads), #1806 (`Shape::field_list_store`
+and `Runtime::bytes_with_handover`), #1796 translator leaves, #1800 SharedMap u16, #1803 cfg-gate
+fix. The review of that release in `tools.toml` verifies the digests; the lab image is
+`xld-lab:164cb92e1a3da0b0` (`dev/lab/tools.sh check` passes on x86_64).
+
+Matrix at the pin: x86_64 dynamic 433/433, ladder 36/36 native and 36/36 emulated, static 54/54,
+no recorded pass lost. The default translation stays at 1,270 of 1,459 functions (86.07%
+profile-weighted; `evaluation/native/coverage.tsv`); the native-execution gains are in the
+generated code: six-kernel ratchet search 76 -> 11 ms, merge 60 -> 14 ms, and the hybrid-compiled
+linker at this master runs the fixture in 1.73/1.78 s wall against 33.9/35.8 s interpreted
+(`evaluation/native/README.md`, #1806 section).
+
+Runtime-only delta, x86_64 (load 8-10) vs the previous pin `dab860e79`:
+
+| pin `351069fe4` vs `dab860e79` (x86_64) | record | previous |
+| --- | ---: | ---: |
+| wall | 30,081 ms | 32,293 ms (-6.8%) |
+| user + system | 29,936 ms | 32,097 ms (-6.7%) |
+| phase CPU ticks | 3,050 | 3,074 (-0.8%) |
+| execution allocation bytes | 7,196,474,723 | 7,196,540,898 (-0.0009%) |
+| allocation count | 33,968,308 | 33,971,066 (-0.008%) |
+| execution peak | 226,638,222 B | 226,638,102 B |
+| max RSS | 424.3 MB | 451.3 MB |
+| output SHA-256 | `e710c9c1…` unchanged | unchanged |
+
+Phases (round 1): select 13.3 s, merge 6.6 s, relocate 5.3 s, gc 1.55 s, resolve 1.23 s, layout
+1.03 s, dynamic 0.65 s, prepass 0.37 s, emit 0.36 s.
+
+aarch64 at the pin (matrix 395/395, 36/36, 36/36, 46/46, no pass lost): wall 18,502 ms / 1,740
+ticks, execution allocation bytes 7,604,325,102 (was 7,604,416,086, -0.001%), count 35,367,064
+(was 35,370,855, -0.01%), peak 251,037,942 B unchanged, output SHA `f6adabb3…` unchanged,
+ratchet clean. **The aarch64 wall/ticks rows were taken while the shared mac host was busy
+(host load 11-33 during the run; round 3 of the same run took 27.9 s) and sit +19% / +14% above
+the dab860e79 record (15.5 s / 1,525 ticks at host load ~5) — read them as load-inflated context
+only; a quiet-window re-record is queued. The deterministic rows are load-insensitive.** The
+instrumented full-link
+speedups from the codegen rounds are measured directly by the native translator harness
+(`evaluation/native/README.md`): default native 5.89 s wall vs interpreter 30.1 s at `351069fe4`
+(5.1x), hybrid 1.73 s vs 33.9 s (~20x).
+
+## Pin `release-7455894643` (#1804 net.wait_any, #1805 guest-memory ownership)
+
+`1eb9447` pinned `release-7455894643bc47e87b0b9a108772652d0dbc5203` (18 assets): #1804
+`net.wait_any`, #1805 guest-memory ownership (XSH-731), on top of the previous pin's #1798/#1806
+codegen rounds and #1800/#1803 (`351069fe4`), plus the docs commits #1808/#1809. Lab image
+`xld-lab:ba1bb90d79832760`; the x86_64 rebuild and lock are recorded (`4f677ec`), the aarch64
+lock at `17b5cac`.
+
+x86_64 at the pin: matrix 433/433 dynamic, 36/36 ladder native, 36/36 emulated, 54/54 static, no
+recorded pass lost. Perf at load 5.3-9.5: **wall 32,221 ms / 3,125 ticks**
+(`select` 1,400, `merge` 664, `relocate` 535, `gc` 153, `resolve` 111, `layout` 104, `dynamic` 63),
+vs 30,081 / 3,050 at `351069fe4` (+7.1% wall, +2.5% ticks — spread a few percent across every
+phase with host load ~9 at the start of the run; the gate passed and allocations and output are
+unchanged: 7,196,511,491 B / 33,969,840 count (+0.0005% / +0.004% vs the previous pin), peak
+226,638,054 B, output SHA `e710c9c1…` identical). Quality baseline at the pin (load 17.9-30):
+search 5,518/18/6 ms, adler 705/35/<1, wordmix 1,475/4/1, listsum 92/2/<1, elfread 2,860/33/1,
+merge 6,597/14/5 — the interpreter column ran +13-28% above the `351069fe4` record because the
+host was busy, so the native values are noisy context only (search 11 -> 18 ms is load, not a
+regression: the same binary's ratio to Rust stayed 3x). `coverage.tsv` at the pin: 1,270 of 1,459
+(86.07% weighted). The default chain at `7455894643` is the `cb52a26cf`-class result (1,270
+functions).
+
+aarch64 at the pin: matrix 395/395 dynamic, 36/36 ladder native, 36/36 emulated, 46/46 static,
+no recorded pass lost. The aarch64 perf row was re-recorded in a quiet slot (host load 4.7-5.1,
+in-VM 0.22-0.53): **wall 15,551 ms / 1,472 ticks** (`select` 2,381, `merge` 4,353, `relocate`
+4,287, `gc` 975, `resolve` 742, `layout` 750, `dynamic` 371, `prepass` 232, `emit` 521), vs the
+load-caveat `351069fe4` record 18,502 / 1,740 and `dab860e79` 15,507 / 1,525; allocations
+7,604,524,629 B / 35,375,379 count (+0.0026% / +0.02% vs `351069fe4`), peak 251,037,974 B,
+output SHA `f6adabb3…` identical, verify/behavior/compare ok, ratchet clean. This row supersedes
+the load-caveat `351069fe4` aarch64 record.
+
+## Pin `release-866a71b52` (#1810 warm prepared cache, #1812 docs)
+
+`931fddc` pinned `release-866a71b5236e0be59e059eba16abb8e79a5d4c27` (18 assets): #1810 warm
+prepared-cache work (seal/proof digest reuse, bulk scalar column decode, first-call cuts in
+`indexed/full/*`; no codegen or native-lex runtime change) and #1812 docs, on top of
+`7455894643`. Lab image `xld-lab:a8529767156a9a89`; both locks refrozen in `639064f` (x86_64
+xsh `6c091cb5…` xsht `8858c381…`, aarch64 xsh `4f289937…` xsht `8dcaf442…`).
+
+x86_64 at the pin: matrix 433/433 dynamic, 36/36 ladder native, 36/36 emulated, 54/54 static,
+no recorded pass lost. Perf at host load 3.2-4.6 (in-VM 3.6-4.6, 3 rounds 32,572 / 32,556 /
+33,410 ms): **wall 32,572 ms / 3,129 ticks** (`select` 1,367, `merge` 682, `relocate` 539,
+`gc` 161, `resolve` 114, `layout` 105, `dynamic` 64), within host-state noise of `7455894643`
+(32,221 / 3,125 at load 5-9); allocations **7,170,659,356 B / 33,844,094 count** (-0.36% /
+-0.37%), peak 225,038,982 (-0.71%), output SHA `e710c9c1…` identical, ratchet clean. Quality
+baseline re-recorded at the pin (in-VM load 9-18): search 4,747/14/5 ms, adler 617/31/0,
+wordmix 1,409/3/1, listsum 88/3/0, elfread 2,747/34/1, merge 6,621/12/5 (interpreter / native /
+Rust; the interpreter column matches or beats `7455894643`'s 5,518/705/1,475/92/2,860/6,597, so
+the record is not load-inflated; native within the 1.6x bound on every kernel).
+
+aarch64 at the pin: matrix 395/395 dynamic, 36/36 ladder native, 36/36 emulated, 46/46 static,
+no recorded pass lost. The perf row was re-recorded in a short slot once Transfusion's run-c
+finished (host load 3.61→2.86, in-VM load 0.43/0.5; a first attempt at load 4.56 while run-c
+was still running gave 16,684 / 1,562 and was overwritten): **wall 15,886 ms / 1,493 ticks**
+(rounds 15,880 / 15,886 / 15,930 ms; `select` 2,427, `merge` 4,366, `relocate` 4,350, `gc`
+984, `resolve` 749, `layout` 759, `dynamic` 375, `prepass` 232, `emit` 563, total 14,933 ms),
+vs 15,551 / 1,472 at `7455894643` (+2.2% wall / +1.4% ticks, host noise); allocations
+**7,585,309,952 B / 35,307,441** (-0.25% / -0.19%), peak 249,425,510 (-0.64%), output SHA
+`f6adabb3…` identical, verify/behavior/compare ok, ratchet clean.
+
+`coverage.tsv` header at the pin (`xld=4f9759c pin=866a71b52 translator=7b8199fdc`): 1,270 of
+1,459 functions compiled (86.07% weighted), same compile set. Whole-program/hybrid gates were
+last run at `351069fe4` and `554579b72`; the intervening compiler changes are runtime-only.
+
+## Pin `release-df05e890c` (#1815 signal relay, #1820/#1821 runtime profiler, #1813 Crabc 68c0a7d5 pin, #1822)
+
+`c7cb491` pinned `release-df05e890cc1d518343944e3108c311a11b852ac7` (18 assets): XSH-738's
+in-runtime native/hybrid profiler (#1820 sampling + `XSH_NATIVE_PROFILE`, #1821 `xsht
+profile`; validated against the GDB stop-sampler in `evaluation/native/README.md`), #1815
+signal relay, #1813 the Crabc `68c0a7d5` pin and #1822. `release-7c7137dd1…` (adds #1819
+record construction) published later and is the next incremental bump. Lab image
+`xld-lab:7d510da222244a32`; both locks refrozen in `a456528` (x86_64 xsh `3ceef778…` xsht
+`b9e92bad…`, aarch64 xsh `97d93e15…` xsht `d00df57e…`).
+
+x86_64 at the pin: matrix 433/433 dynamic, 36/36 ladder native, 36/36 emulated, 54/54 static,
+no recorded pass lost. Perf at max host load 8 (in-VM load 8, 3 rounds 29,183 ms): **wall
+29,183 ms / 2,889 ticks** (`select` 1,348, `merge` 636, `relocate` 502, `layout` 116,
+`gc` 98, `dynamic` 51, `resolve` 43, `prepass` 37, `emit` 36; mold 124 ms, 39.6 MiB);
+allocations **6,800,964,726 B / 31,593,740** (-5.2% / -6.7% vs `866a71b52`), peak 213,282,638
+(-5.2%), output SHA `e710c9c1…` identical, ratchet clean. Quality baseline re-recorded at
+host load 2.06: search 4,655/17/4 ms, adler 588/31/0, wordmix 1,406/4/1, listsum 82/4/0,
+elfread 2,542/32/1, merge 6,187/12/4 (interpreter / native / Rust; native within the 1.6x
+bound on every kernel).
+
+aarch64 at the pin: matrix 395/395 dynamic, 36/36 ladder native, 36/36 emulated, 46/46
+static, no recorded pass lost. The aarch64 perf row stays the `866a71b52` record for now:
+every slot at this pin ran under Transfusion's VM load (host load 10-20; a record gave
+27,298 ms / 2,726 ticks, ~1.8x inflated across all phases and was reverted), so it is
+re-recorded in the next quiet slot.
+
+`coverage.tsv` header at the pin (`xld=c7cb491 pin=df05e890c translator=df05e890c`):
+`native-lex package` compiles 1,273 of 1,463 functions (87.01%); the profile-derived
+weighted columns remain from the `866a71b52` profile run.
+
+### `release-7c7137dd1` (#1819 record construction) — incremental bump at `c0e7ced`
+
+`c0e7ced` bumped the pin to `release-7c7137dd1b086b7ac280bb64c00ca0c1fb177fd1` (adds #1819
+record construction on top of `df05e890c`; the xld tree is identical, only `tools.toml`
+changed). Locks refrozen at `0f3c642` (x86_64 xsh `9772d223…` xsht `cb7b27b1…`, aarch64 xsh
+`f901af9c…` xsht `2c12fae5…`); lab image `xld-lab:cb1dd505a5154b58`. Matrices clean at the
+pin: x86_64 433/433 · 36/36 · 36/36 · 54/54 and aarch64 395/395 · 36/36 · 36/36 · 46/46, no
+recorded pass lost. x86_64 perf re-recorded at host load ~4–9 (`da458dd`): wall **32,956 ms
+/ 3,157 ticks** (`select` 1,488, `merge` 677, `relocate` 558, `layout` 125, `gc` 107,
+`dynamic` 52, `resolve` 47, `prepass` 39, `emit` 40; +9% ticks vs the df05 record at load 8,
+within host noise), allocations **6,875,498,142 B / 27,805,750**, peak 199,653,734: #1819
+trades 3.8M fewer allocation events (−12% count) for +1.1% bytes; output SHA `e710c9c1…`
+identical. Quality baseline re-recorded at the pin (search 4,601/16/4, adler 598/29/0, wordmix
+1,430/4/1, listsum 79/2/0, elfread 2,587/33/1, merge 6,613/14/5 ms). Coverage header
+`c0e7ced`/`7c7137dd1`: 1,273 of 1,463 functions compiled (87.01%). The aarch64 perf row was
+re-recorded in a short quiet slot (in-VM load 4–5; host load ~5 at start, rising):
+wall **16,220 ms / 1,504 ticks** (rounds 3; `merge` 460, `relocate` 464, `select` 269,
+`layout` 86, `gc` 67, `emit` 58, `dynamic` 33, `resolve` 31, `prepass` 24; vs 15,886 ms /
+1,493 ticks at `866a71b52`, +2.1% wall / +0.7% ticks — host noise), allocations
+**7,307,183,747 B / 29,486,257** (−3.7% bytes / −16.5% count; the memory round and #1819),
+peak 213,611,718 (−14.4%), output SHA `f6adabb3…` identical, mold 108 ms / 37.6 MB, ratchet
+clean.
+
+## Pin `release-72cf45b24` (#1829 XSH-741 memory, #1835 wall fix, #1833/#1836 native-lex, #1831/#1832/#1834)
+
+`091b78b` bumped the pin to `release-72cf45b24b4dbb02ef9ff7f34cef86637dbacdd2` (19 assets;
+#1829 XSH-741 memory — alloc bytes −54 % / COW −82 % on the hybrid link, #1835 Ground-check
+wide-record fix — tinyspy parse 814 → 428 ms, #1833 step 3a + #1836 step 3b native-lex
+(module-binding captures via linked units), #1832 macOS fd fix, #1831, #1834; Crabc
+release-9e3b3d6c). `aa8fe84` froze the locks (x86_64 `/opt/xsh/xsh a0a332d4…`, `xsht
+3c94380c…`; aarch64 `xsh 5522a8d7…`, `xsht d4b7d73f…`) and the quality baseline; lab image
+`xld-lab:f96f026113791b92`. Matrices clean at the pin: x86_64 433/433 · 36/36 · 36/36 ·
+54/54 and aarch64 395/395 · 36/36 · 36/36 · 46/46, no recorded pass lost.
+
+x86_64 perf re-recorded at max host load 12 (`07e5815`): wall **34,412 ms / 3,475 ticks**
+(`select` 1,661, `merge` 756, `relocate` 588, `layout` 136, `gc` 117, `dynamic` 58,
+`resolve` 50, `prepass` 44, `emit` 41; +4.4 % wall / +10 % ticks vs 7c7 recorded at load
+4–9 — host-load noise), allocations **6,685,130,017 B / 27,393,065** (−2.8 % bytes /
+−1.5 % count vs 7c7), peak **142,337,262** (−28.7 %: the #1829 memory work), output SHA
+`e710c9c1…` identical, ratchet no regression. The 519,472 KiB (`max_rss_bytes` 531,939,328)
+reported for this interpreted row is **not the link's working set**: it is the interpreter's
+module-preparation high-water at `enter` (`VmRSS`/`VmHWM` 520,048 KB before any link phase,
+`VmRSS` 111,724 KB by `load`); the interpreted link itself runs at 111–199 MB. The
+hybrid native-program on the same argv has `enter` at 77 MB RSS (HWM 144 MB) and its real peak
+is **774 MB at `emit`** — the phase RSS table and the memory round are in
+[`evaluation/buildlib/README.md`](../evaluation/buildlib/README.md) and below.
+Quality baseline re-recorded: search 4,714/17/4 ms (interpreter / native / Rust), adler
+625/34/0, wordmix 1,685/5/0, listsum 90/4/0, elfread 2,833/36/1, merge 6,493/15/5. Coverage
+header `091b78b`/`72cf45b24`: 1,278 of 1,465 functions compiled (87.24 %).
+
+The aarch64 perf row stays the 7c7 record: no quiet window was available at this pin, and two
+records under fleet load were load-inflated and reverted — at in-VM load 7.3–9.5 33.3 s / 2,718
+ticks, at in-VM load 13–15 50.5 s / 4,574 ticks, against 16.22 s / 1,504 ticks at load 4–5
+(output `f6adabb3…` identical, `verify`/`compare` ok). The deterministic allocation counters
+from those runs do move: **7,081,762,110–7,082,065,557 B / 28,991,494–29,004,123** (−3.1 % /
+−1.7 % vs 7c7) and peak **150,025,526** (−29.8 % — #1829 memory), RSS 527–530 MB (vs 568 MB).
+
+Hybrid conformance at the pin (the release carries the 3a+3b native-lex): `--hybrid` compiles
+**1,368 of 1,465** functions (63 boundary sites in 31; #1833 + #1836 admit module-binding
+captures through linked units, so `dynamicout.parts`, `assemble.linker_object`, `link.build`,
+`link.link_here`, `link.resolve_pre` and four more compile) and the hybrid matrix is clean
+(433/433 · 36/36 · 36/36 · 54/54). On the w1 musl bundle (3-way A/B, 2 rounds, output
+`a86434b6262c1ba2…` identical): `dynamic` **3.345 / 3.341 → 1.575 / 1.531 s** (−53 / −54 %;
+3b-only 2.105 / 2.134), `gc` 180 / 171 → **125 / 120 ticks**, phase total 12.248 / 12.085 →
+**10.664 / 9.976 s**, wall 21.21 / 20.47 → 19.62 / 18.76 s, user CPU 20.15 / 19.71 →
+18.31 / 18.01 s, peak RSS 1,049,648 / 1,051,712 → **773,556 / 773,764 KB (−26 %)**; `icf`
+unchanged (1.42 / 1.43 s).
+
+## Memory round at `release-72cf45b24`: emit temporaries (`a731256`)
+
+The hybrid working set at the pin peaks in `emit` (774 MB on the w1 musl bundle; RSS by phase in
+[`evaluation/buildlib/README.md`](../evaluation/buildlib/README.md)): `pack` ends at 631 MB and
+`serialize` lifts it by ~145 MB, then the relocation clear drops it back to 677 MB. A temporary
+`serialize_probe` build with `XLD_TIMING` marks inside `serialize` split that +145 MB into
+`symbols.build` +59 MB (symbol/strtab structures), `sections.tail` +2 MB and `bytes.zero(41.88
+MB)` +75 MB (the Vec→Arc double allocation in the runtime), with the in-place `with_bytes` fill
+loop at +0 — so the peak is allocator-resident pages rather than a leak, and the runtime
+allocation pattern (zero/concat double-peak) sets the floor.
+
+`a731256` releases what is dead before the tables and the image exist: `relocate` and `pack` run
+in one `relocate_and_pack` proc so the relocated pieces (~33 MB of content plus their lists) die
+with its frame, and the object relocation tables (~96 MB) are cleared before `serialize` unless
+`--z-rewrite-endbr` is set (that path still reads them and clears after the rewrite, as before).
+On the w1 musl hybrid (4 runs vs 8 baseline runs at load 3.7–10, output `a86434b6262c1ba2…`
+identical): peak RSS **766,444 KB mean (765,368–767,536) vs 775,000 KB (769,760–779,400), −8.6
+MB / −1.1 %**; output sizes, phases and allocations unchanged.
+
+Two variants were measured and rejected: writing the symbol table in place
+(`bytes.zero(24×(n+1))` + `bytes.with_le` per field instead of a small `Bytes` per field) and
+scoping `packed` to a block so it dies before `stamp`. Each measured within ±11 MB of baseline
+with no consistent sign (in-place +11 MB with function-scope `packed`, −11 MB with block-scope;
+block-scope `packed` +11 MB with the old encoder) — the per-binary spreads are tight (±1 MB) but
+the sign flips with unrelated code changes, i.e. allocator page placement, not a real saving.
+
+After the static-Exec RELRO layout (`bec088b`), the runtime fixture (a static Exec linked `-z
+norelro`) takes the donor's regular section order, so its output sha changes while the size
+stays: both `conformance/perf.tsv` rows were re-recorded — x86_64 35,762 ms / 3,418 ticks (prior
+34,412 / 3,475), output sha `15be7c19…` (6,393,920 B), allocations 6,685,447,089 B / 27,404,504,
+peak 142,337,430; aarch64 in a quiet slot (load 3) 16,195 ms / 1,505 ticks (prior 1,504),
+output sha `be6a5ae5…` (6,823,728 B), allocations 7,081,718,854 B / 28,987,623, peak 150,025,718.
+`compare.xsh` now reports equivalent semantics for the fixture against mold. `verify.xsh
+--no-relro` is the opt-out for links that ask for `-z norelro` (the fixture and the bald/native
+evaluations do).
+
+XSH-side notes (runtime, not XLD): `bytes.zero` and `bytes.concat` allocate a `Vec` then copy
+into an `Arc` (2× transient for the 42 MB image); interpreter block-scoped locals and
+`build_report`'s frames (that proc is refused for an `ExprModuleCall`, so the emit block runs
+interpreted) keep page high-water at the runtime's allocation pattern; the allocator retains
+freed pages instead of purging them. The deterministic counters already show the #1829 gain
+(execution peak 142 MB, −29 %), and further RSS work is in the runtime, not the linker source.
+
+## Hybrid phase round: `icf.fold` compiled (`40f5e35`)
+
+`icf.fold` was the largest interpreted function on the complete XSH link's hot path: it
+called `symbols.resolve` (a module call the native-lex translator refuses as "the captured
+variable symbols") and `Bytes.md5` (a method it does not translate). `40f5e35` has `link.xsh`
+pass the resolution it already computes for `versioning.apply` into `icf.fold`, and moves
+the content bucket hash into a small `content_key` helper that stays interpreted and is
+entered through a verified boundary, leaving the bucket keys unchanged. `--hybrid` now
+compiles 1,357 of 1,465 functions (was 1,356 of 1,464), 34 boundary sites in 25 functions.
+
+Measured on threadripper (2 alternating rounds, hybrid native-program at `40f5e35` vs
+`1c6bf64`, the w1 musl bundle argv, 3,480 args, output `a86434b6262c1ba2…` / 41,877,368 B
+identical): `icf` **4.056 / 3.938 → 1.370 / 1.481 s**, phase total **15.689 / 15.458 →
+12.754 / 12.694 s**, user CPU 24.46 / 23.82 → 20.99 / 21.06 s (wall 25.55 / 24.70 →
+21.83 / 21.91 s at host load 7–9; RSS 1,023–1,024 → 1,057–1,060 MB). The remaining largest
+phases are `dynamic` 3.51–3.74 (`parts` still interpreted: it uses the `dynsec` module),
+`gc` 1.76–1.83, `relocate` 1.54, `icf` 1.37–1.48, `resolve` 1.22–1.24. `make check` 966,
+purity clean; x86_64 matrix 433/433 · 36/36 · 36/36 · 54/54 and aarch64 395/395 · 36/36 ·
+36/36 · 46/46, ratchet clean both.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
@@ -830,6 +1178,8 @@ combined run with `conformance/quality.tsv`:
   codegen improvements and regressions are visible per run).
 
 `--record` (or `make quality-record`) rewrites the target's baseline rows and the raw kernel TSVs
-under `evaluation/native/quality/results/`. The current x86_64 baseline is the run at XSH
-`2797fea74` recorded in the README there: native is 14-253x faster than the interpreter and
-1.3-50x slower than Rust (the word-mix loop is closest, the byte loop and field reader furthest).
+under `evaluation/native/quality/results/`. The current x86_64 baseline is the run at the
+`93c3c8301` pin (the first codegen lane, #1792; threadripper load 7.3-8.6) recorded in the README
+there: native is 17-316x faster than the interpreter and 5-50x slower than Rust (word-mix ~5x,
+merge 10x, search 15x, elfread 47x; the codegen lane took search from 26x and merge from 20x,
+and the larger-count slopes A/B is 1.80x-2.72x).

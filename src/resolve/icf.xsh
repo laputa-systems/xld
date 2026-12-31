@@ -16,7 +16,6 @@ use src.linker.dynamicout
 use src.linker.ehframe
 use src.linker.versioning
 use src.report.paths
-use src.resolve.symbols
 use src.version.names as symnames
 
 const SHT_LLVM_ADDRSIG = 1879002115
@@ -57,33 +56,12 @@ pure nothing_ref() -> Ref {
   Ref(object: -1, section: -1)
 }
 
-pure is_loaded(section: object.Section) -> Bool {
-  section.kind != abi.SHT_NULL and section.flags.word_and(abi.SHF_ALLOC) != 0
-}
-
 pure is_exec(section: object.Section) -> Bool {
   section.flags.word_and(abi.SHF_EXECINSTR) != 0
 }
 
 pure is_gcc_except_table(name: Str) -> Bool {
   name == GCC_EXCEPT_TABLE or name.starts_with(".gcc_except_table.")
-}
-
-pure is_eligible(unit: object.Object, index: Int) -> Bool {
-  let section = unit.sections[index]
-  if section.kind == abi.SHT_NULL or !is_loaded(section) or section.size == 0 { return false }
-  if section.kind == abi.SHT_NOBITS or section.name == EH_FRAME or boundaries.is_identifier(section.name) { return false }
-  if merge.is_mergeable(unit, index) { return false }
-  if is_exec(section) { return section.name != ".init" and section.name != ".fini" }
-  let readonly = section.flags.word_and(abi.SHF_WRITE) == 0
-  readonly or section.name.starts_with(".data.rel.ro") or is_gcc_except_table(section.name)
-}
-
-pure is_func_call(machine: request.Machine, kind: Int) -> Bool {
-  match machine {
-    request.Amd64 => kind == R_X86_64_PLT32 or kind == R_X86_64_PLTOFF64
-    request.Arm64 => kind == R_AARCH64_JUMP26 or kind == R_AARCH64_CALL26
-  }
 }
 
 pure place_ref(object_index: Int, table: object.SymbolColumns, index: Int) -> Ref? {
@@ -173,11 +151,48 @@ pure target_of(objects: List[object.Object], resolution: plan.Resolution, visibl
   }
 }
 
-pure reference_of(objects: List[object.Object], target: Target, addend: Int, self_index: Int, index_of: Map[Int], uniques: List[Bool]) -> Reference {
+pure place_slot(objects: List[object.Object], offsets: List[Int], object_index: Int, table: object.SymbolColumns, index: Int) -> Int {
+  let tag = object.symbol_place_tag(table, index)
+  if tag == object.PLACE_IN_SECTION {
+    let section = table.sections[index]
+    if section >= 0 and section < objects[object_index].sections.len() { return offsets[object_index] + section }
+    return -1
+  }
+  if tag == object.PLACE_IN_OBJECT {
+    let owner = table.sections[index]
+    let subsections = table.subsections
+    let section = if subsections != null { subsections[index] } else { -1 }
+    if owner >= 0 and owner < objects.len() and section >= 0 and section < objects[owner].sections.len() {
+      return offsets[owner] + section
+    }
+    return -1
+  }
+  -1
+}
+
+pure target_slot_of(objects: List[object.Object], resolution: plan.Resolution, offsets: List[Int], object_index: Int, index: Int) -> Int {
+  let unit = objects[object_index]
+  let table = unit.symbols
+  if index <= 0 or index >= object.symbol_count(table) { return -1 }
+  if index < unit.first_global { return place_slot(objects, offsets, object_index, table, index) }
+  let name = symnames.symbol_key_at(table, index)
+  match resolution.sites.get(name) {
+    Ok(site) => place_slot(objects, offsets, site.object, objects[site.object].symbols, site.symbol)
+    Err(_) => -1
+  }
+}
+
+pure candidate_index(objects: List[object.Object], offsets: List[Int], candidate_of: List[Int], found: Ref) -> Int {
+  if found.object < 0 or found.object >= offsets.len() { return -1 }
+  if found.section < 0 or found.section >= objects[found.object].sections.len() { return -1 }
+  candidate_of[offsets[found.object] + found.section]
+}
+
+pure reference_of(objects: List[object.Object], target: Target, addend: Int, self_index: Int, offsets: List[Int], candidate_of: List[Int], uniques: List[Bool]) -> Reference {
   if let imported = target.imported {
     var edge = -1
     if let found = target.ref {
-      let candidate = index_of.get(ref_key(found)) ?? -1
+      let candidate = candidate_index(objects, offsets, candidate_of, found)
       if candidate >= 0 and (candidate == self_index or !uniques[candidate]) { edge = candidate }
     }
     return Reference(edge: edge, text: f"I {imported} v {target.value} a {addend}")
@@ -188,22 +203,13 @@ pure reference_of(objects: List[object.Object], target: Target, addend: Int, sel
       let offset = if target.section_symbol { fragment.offset } else { fragment.offset + addend }
       return Reference(edge: -1, text: f"F {fragment.key} o {offset}")
     }
-    let candidate = index_of.get(ref_key(found)) ?? -1
+    let candidate = candidate_index(objects, offsets, candidate_of, found)
     if candidate >= 0 and (candidate == self_index or !uniques[candidate]) {
       return Reference(edge: candidate, text: f"v {target.value} a {addend}")
     }
     return Reference(edge: -1, text: f"S {found.object} {found.section} v {target.value} a {addend}")
   }
   Reference(edge: -1, text: f"X {target.identity} v {target.value} a {addend}")
-}
-
-pure mark(taken: Map[Bool], r: Ref?) -> Map[Bool] {
-  if let found = r {
-    var next = taken
-    next[ref_key(found)] = true
-    return next
-  }
-  taken
 }
 
 pure uleb_indices(data: Bytes) -> List[Int] {
@@ -225,16 +231,18 @@ pure uleb_indices(data: Bytes) -> List[Int] {
   values
 }
 
-pure compute_taken(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, wanted: request.Request) -> Map[Bool] {
-  var taken: Map[Bool] = {}
+pure compute_taken(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, wanted: request.Request, offsets: List[Int], section_total: Int, section_exec: List[Bool]) -> List[Int] {
+  var taken = [0 for _ in range(section_total)]
   for name in [wanted.entry, wanted.init ?? "_init", wanted.fini ?? "_fini"] {
     if let Ok(site) = resolution.sites.get(name) {
-      taken = mark(taken, place_ref(site.object, objects[site.object].symbols, site.symbol))
+      let slot = place_slot(objects, offsets, site.object, objects[site.object].symbols, site.symbol)
+      if slot >= 0 { taken[slot] = 1 }
     }
   }
   for {key: name, value: _} in visible.exported {
     if let Ok(site) = resolution.sites.get(name) {
-      taken = mark(taken, place_ref(site.object, objects[site.object].symbols, site.symbol))
+      let slot = place_slot(objects, offsets, site.object, objects[site.object].symbols, site.symbol)
+      if slot >= 0 { taken[slot] = 1 }
     }
   }
   for object_index, unit in objects {
@@ -246,25 +254,36 @@ pure compute_taken(objects: List[object.Object], resolution: plan.Resolution, vi
       let symbol_count = object.symbol_count(unit.symbols)
       for index in uleb_indices(sig.data) {
         if index < 0 or index >= symbol_count { continue }
-        let target = target_of(objects, resolution, visible, object_index, index)
-        taken = mark(taken, target.ref)
+        let slot = target_slot_of(objects, resolution, offsets, object_index, index)
+        if slot >= 0 { taken[slot] = 1 }
       }
-    } else {
-      for section_index, section in unit.sections {
-        if section.kind == abi.SHT_NULL or !is_loaded(section) or section.name == EH_FRAME { continue }
-        let target_section = Ref(object: object_index, section: section_index)
-        if !is_exec(section) { taken = mark(taken, target_section) }
-        let relocations = unit.relocations[section_index]
-        let entry_symbols = relocations.symbols
-        let entry_kinds = relocations.kinds
-        for entry_index in range(object.relocation_count(relocations)) {
-          let target = target_of(objects, resolution, visible, object_index, entry_symbols[entry_index])
-          if let found = target.ref {
-            let dst = objects[found.object].sections[found.section]
-            if !is_exec(dst) or !is_func_call(unit.machine, entry_kinds[entry_index]) {
-              taken = mark(taken, found)
-            }
+      continue
+    }
+    let amd64 = unit.machine == request.Amd64
+    let symbol_count = object.symbol_count(unit.symbols)
+    var cache: List[Int] = [-2 for _ in range(symbol_count)]
+    for section_index, section in unit.sections {
+      if section.kind == abi.SHT_NULL or section.flags.word_and(abi.SHF_ALLOC) == 0 or section.name == EH_FRAME { continue }
+      let own_slot = offsets[object_index] + section_index
+      if !section_exec[own_slot] { taken[own_slot] = 1 }
+      let relocations = unit.relocations[section_index]
+      let entry_symbols = relocations.symbols
+      let entry_kinds = relocations.kinds
+      for entry_index in range(object.relocation_count(relocations)) {
+        let symbol_index = entry_symbols[entry_index]
+        var slot = -1
+        if symbol_index >= 0 and symbol_index < symbol_count {
+          slot = cache[symbol_index]
+          if slot == -2 {
+            slot = target_slot_of(objects, resolution, offsets, object_index, symbol_index)
+            cache[symbol_index] = slot
           }
+        }
+        if slot >= 0 {
+          let dst_exec = section_exec[slot]
+          let kind = entry_kinds[entry_index]
+          let call = if amd64 { kind == R_X86_64_PLT32 or kind == R_X86_64_PLTOFF64 } else { kind == R_AARCH64_JUMP26 or kind == R_AARCH64_CALL26 }
+          if !dst_exec or !call { taken[slot] = 1 }
         }
       }
     }
@@ -341,18 +360,16 @@ pure collect_fdes(objects: List[object.Object], resolution: plan.Resolution, vis
   Ok(by_ref)
 }
 
-pure key_of(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, fdes: Map[List[RawFde]], r: Ref, index: Int, index_of: Map[Int], uniques: List[Bool]) -> BuiltKey {
+pure key_of(objects: List[object.Object], resolution: plan.Resolution, visible: Visible, fdes: Map[List[RawFde]], r: Ref, index: Int, offsets: List[Int], candidate_of: List[Int], uniques: List[Bool]) -> BuiltKey {
   let unit = objects[r.object]
-  let section = unit.sections[r.section]
-  var fixed = f"C {section.data.hex()} {section.flags}"
-  var edges: List[Int] = []
   let records = fdes.get(ref_key(r)) ?? []
-  fixed += f" fdes {records.len()}"
+  var fixed = f"fdes {records.len()}"
+  var edges: List[Int] = []
   for record in records {
     fixed += f" fde {record.cie} {record.body} n={record.relocations.len()}"
     for entry in record.relocations {
       let target = target_of(objects, resolution, visible, record.object, entry.symbol)
-      let found = reference_of(objects, target, entry.addend, index, index_of, uniques)
+      let found = reference_of(objects, target, entry.addend, index, offsets, candidate_of, uniques)
       if found.edge >= 0 { edges += [found.edge] }
       fixed += f" o {entry.offset} k {entry.kind} {found.text}"
     }
@@ -366,59 +383,92 @@ pure key_of(objects: List[object.Object], resolution: plan.Resolution, visible: 
   let entry_addends = entries.addends
   for entry_index in range(entry_count) {
     let target = target_of(objects, resolution, visible, r.object, entry_symbols[entry_index])
-    let found = reference_of(objects, target, entry_addends[entry_index], index, index_of, uniques)
+    let found = reference_of(objects, target, entry_addends[entry_index], index, offsets, candidate_of, uniques)
     if found.edge >= 0 { edges += [found.edge] }
     fixed += f" o {entry_offsets[entry_index]} k {entry_kinds[entry_index]} {found.text}"
   }
   BuiltKey(fixed: fixed, edges: edges)
 }
 
-pure intern_keys(keys: List[Str]) -> List[Int] {
-  var table: Map[Int] = {}
-  var colors: List[Int] = []
-  var next = 0
-  for key in keys {
-    match table.get(key) {
-      Ok(id) => { colors += [id] }
-      Err(_) => {
-        table[key] = next
-        colors += [next]
-        next += 1
-      }
-    }
-  }
-  colors
+pure mix_hash(hash: Int, value: Int) -> Int {
+  var mixed = hash.word_xor(value)
+  mixed = mixed.word_xor(mixed.word_shr(33))
+  mixed = mixed.word_shl(27).word_or(mixed.word_shr(37))
+  mixed.word_xor(mixed.word_shr(29))
 }
 
-pure refine(keys: List[Str], edges: List[List[Int]]) -> List[Int] {
-  var colors = intern_keys(keys)
-  var count = 0
-  for color in colors {
-    if color + 1 > count { count = color + 1 }
+pure signature_hash(colors: List[Int], edges: List[List[Int]], index: Int) -> Int {
+  let neighbors = edges[index]
+  var hash = mix_hash(colors[index], neighbors.len())
+  for neighbor in neighbors {
+    hash = mix_hash(hash, colors[neighbor])
   }
+  hash
+}
+
+pure same_signature(colors: List[Int], edges: List[List[Int]], left: Int, right: Int) -> Bool {
+  if left == right { return true }
+  if colors[left] != colors[right] { return false }
+  let left_edges = edges[left]
+  let right_edges = edges[right]
+  if left_edges.len() != right_edges.len() { return false }
+  for index in range(left_edges.len()) {
+    if colors[left_edges[index]] != colors[right_edges[index]] { return false }
+  }
+  true
+}
+
+pure refine_classes(classes_in: List[List[Int]], colors_in: List[Int], edges: List[List[Int]]) -> List[List[Int]] {
+  var colors = colors_in
+  var classes = classes_in
+  var next_color = 0
+  for color in colors {
+    if color + 1 > next_color { next_color = color + 1 }
+  }
+  var changed = true
   var rounds = 0
-  while count < keys.len() and rounds <= keys.len() {
-    var table: Map[Int] = {}
-    var updated: List[Int] = []
-    var next = 0
-    for i in range(keys.len()) {
-      var key = f"{colors[i]}"
-      for neighbor in edges[i] { key += f" {colors[neighbor]}" }
-      match table.get(key) {
-        Ok(id) => { updated += [id] }
-        Err(_) => {
-          table[key] = next
-          updated += [next]
-          next += 1
+  while changed and !classes.is_empty() and rounds <= colors.len() {
+    changed = false
+    var next_classes: List[List[Int]] = []
+    for members in classes {
+      let old_color = colors[members[0]]
+      var buckets: Map[List[Int]] = {}
+      var groups: List[List[Int]] = []
+      for index in members {
+        let hash = signature_hash(colors, edges, index)
+        let key = f"{hash}"
+        let bucket = buckets.get(key) ?? []
+        var found = -1
+        for group_index in bucket {
+          if same_signature(colors, edges, groups[group_index][0], index) {
+            found = group_index
+            break
+          }
+        }
+        if found < 0 {
+          found = groups.len()
+          groups += [[index]]
+          buckets[key] = bucket + [found]
+        } else {
+          groups[found] += [index]
         }
       }
+      if groups.len() == 1 {
+        next_classes += [members]
+      } else {
+        changed = true
+        for group_index, group in groups {
+          let color = if group_index == 0 { old_color } else { next_color + group_index - 1 }
+          for index in group { colors[index] = color }
+          if group.len() >= 2 { next_classes += [group] }
+        }
+        next_color += groups.len() - 1
+      }
     }
-    colors = updated
-    if next == count { break }
-    count = next
+    classes = next_classes
     rounds += 1
   }
-  colors
+  classes
 }
 
 pure display(objects: List[object.Object], r: Ref) -> Str {
@@ -426,54 +476,124 @@ pure display(objects: List[object.Object], r: Ref) -> Str {
   f"{paths.label(unit.name)}:({unit.sections[r.section].name})"
 }
 
+# The content hash that buckets identical-looking sections. It stays interpreted (the native-lex
+# translator does not cover Bytes.md5) and is called through a verified boundary from fold.
+pure content_key(data: Bytes) -> Str {
+  data.md5().hex()
+}
+
 ## Folds identical sections of objects according to wanted.icf. The leader of each group is the first in input order
 ## that must keep a unique address, or else the first in input order.
-export pure fold(objects: List[object.Object], wanted: request.Request, applied: versioning.Applied? = null) -> Result[Folded, failure.LinkError] {
+export pure fold(objects: List[object.Object], wanted: request.Request, resolution: plan.Resolution, applied: versioning.Applied? = null) -> Result[Folded, failure.LinkError] {
   if wanted.icf == request.IcfOff { return Ok(Folded(objects: objects, groups: [])) }
-  let resolution = symbols.resolve(objects, allow_multiple: wanted.allow_multiple_definition or wanted.noinhibit_exec)?
   let visible = visibility_of(objects, resolution, wanted, applied)
   var candidates: List[Ref] = []
-  var index_of: Map[Int] = {}
+  var offsets: List[Int] = []
+  var section_exec: List[Bool] = []
+  var candidate_of: List[Int] = []
+  var section_total = 0
   for object_index, unit in objects {
-    for section_index, _ in unit.sections {
-      if !is_eligible(unit, section_index) { continue }
-      let r = Ref(object: object_index, section: section_index)
-      index_of[ref_key(r)] = candidates.len()
-      candidates += [r]
+    offsets += [section_total]
+    section_total += unit.sections.len()
+    for section_index, section in unit.sections {
+      let executable = section.flags.word_and(abi.SHF_EXECINSTR) != 0
+      section_exec += [executable]
+      var eligible = false
+      if section.kind != abi.SHT_NULL and section.flags.word_and(abi.SHF_ALLOC) != 0 and section.size > 0 and section.kind != abi.SHT_NOBITS and section.name != EH_FRAME {
+        let name = section.name
+        let first = name.byte_at(0) ?? 0
+        let looks_identifier = (first >= 65 and first <= 90) or (first >= 97 and first <= 122) or first == 95
+        if !(looks_identifier and boundaries.is_identifier(name)) {
+          if section.flags.word_and(abi.SHF_MERGE) == 0 or !merge.is_mergeable(unit, section_index) {
+            if executable {
+              eligible = name != ".init" and name != ".fini"
+            } else {
+              eligible = section.flags.word_and(abi.SHF_WRITE) == 0 or name.starts_with(".data.rel.ro") or name == GCC_EXCEPT_TABLE or name.starts_with(".gcc_except_table.")
+            }
+          }
+        }
+      }
+      if !eligible { candidate_of += [-1]; continue }
+      candidate_of += [candidates.len()]
+      candidates += [Ref(object: object_index, section: section_index)]
     }
   }
   if candidates.len() < 2 { return Ok(Folded(objects: objects, groups: [])) }
-  let taken = compute_taken(objects, resolution, visible, wanted)
+  let taken = compute_taken(objects, resolution, visible, wanted, offsets, section_total, section_exec)
   var uniques: List[Bool] = []
   for r in candidates {
     let section = objects[r.object].sections[r.section]
-    uniques += [needs_unique(section, taken.get(ref_key(r)) ?? false, wanted)]
+    uniques += [needs_unique(section, taken[offsets[r.object] + r.section] != 0, wanted)]
   }
   let fdes = collect_fdes(objects, resolution, visible)?
-  var keys: List[Str] = []
-  var edges: List[List[Int]] = []
+  let n = candidates.len()
+  var content_buckets: Map[List[Int]] = {}
+  var content_reps: List[Ref] = []
+  var content_sizes: List[Int] = []
+  var content_of: List[Int] = [-1 for _ in range(n)]
   for index, r in candidates {
-    let built = key_of(objects, resolution, visible, fdes, r, index, index_of, uniques)
-    keys += [built.fixed]
-    edges += [built.edges]
-  }
-  let colors = refine(keys, edges)
-  var class_order: List[Int] = []
-  var members_of: Map[List[Int]] = {}
-  for index in range(candidates.len()) {
-    let color = colors[index]
-    match members_of.get(f"{color}") {
-      Ok(members) => { members_of[f"{color}"] = members + [index] }
-      Err(_) => {
-        members_of[f"{color}"] = [index]
-        class_order += [color]
+    let section = objects[r.object].sections[r.section]
+    let data = section.data
+    let bucket_key = f"{section.flags} {data.len()} {content_key(data)}"
+    let bucket = content_buckets.get(bucket_key) ?? []
+    var found = -1
+    for group in bucket {
+      let rep = content_reps[group]
+      if data == objects[rep.object].sections[rep.section].data {
+        found = group
+        break
       }
     }
+    if found < 0 {
+      found = content_reps.len()
+      content_reps += [r]
+      content_sizes += [0]
+      content_buckets[bucket_key] = bucket + [found]
+    }
+    content_sizes[found] = content_sizes[found] + 1
+    content_of[index] = found
   }
+  var group_members: List[List[Int]] = [[] for _ in range(content_reps.len())]
+  for index in range(n) {
+    let group = content_of[index]
+    if content_sizes[group] >= 2 { group_members[group] += [index] }
+  }
+  var colors: List[Int] = [-1 for _ in range(n)]
+  var edges: List[List[Int]] = [[] for _ in range(n)]
+  var next_color = 0
+  for index in range(n) {
+    if content_sizes[content_of[index]] < 2 {
+      colors[index] = next_color
+      next_color += 1
+    }
+  }
+  var active: List[List[Int]] = []
+  for group_index in range(content_reps.len()) {
+    if content_sizes[group_index] < 2 { continue }
+    var table: Map[Int] = {}
+    var subclasses: List[List[Int]] = []
+    for index in group_members[group_index] {
+      let built = key_of(objects, resolution, visible, fdes, candidates[index], index, offsets, candidate_of, uniques)
+      edges[index] = built.edges
+      match table.get(built.fixed) {
+        Ok(sid) => { subclasses[sid] += [index] }
+        Err(_) => {
+          table[built.fixed] = subclasses.len()
+          subclasses += [[index]]
+        }
+      }
+    }
+    for members in subclasses {
+      let color = next_color
+      next_color += 1
+      for index in members { colors[index] = color }
+      if members.len() >= 2 { active += [members] }
+    }
+  }
+  let ordered = refine_classes(active, colors, edges) |> sort-by { |members| members[0] }
   var fold_leader: Map[Int] = {}
   var tagged: List[Tagged] = []
-  for color in class_order {
-    let members = members_of.get(f"{color}") ?? []
+  for members in ordered {
     var leader = members[0]
     for member in members {
       if uniques[member] {
@@ -497,29 +617,48 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
   if fold_leader.is_empty() { return Ok(Folded(objects: objects, groups: [])) }
   var folded_to: Map[Ref] = {}
   var leader_alignment: Map[Int] = {}
-  var dropped_relocs: Map[Bool] = {}
+  var dropped_by_section: Map[List[Int]] = {}
+  var has_dropped = false
+  var affected: List[Bool] = [false for _ in range(objects.len())]
   for member in range(candidates.len()) {
     if let Ok(leader) = fold_leader.get(f"{member}") {
       let member_ref = candidates[member]
       let leader_ref = candidates[leader]
       folded_to[ref_key(member_ref)] = leader_ref
+      affected[member_ref.object] = true
+      affected[leader_ref.object] = true
       let member_align = objects[member_ref.object].sections[member_ref.section].align
       let known_align = leader_alignment.get(ref_key(leader_ref)) ?? objects[leader_ref.object].sections[leader_ref.section].align
       if member_align > known_align { leader_alignment[ref_key(leader_ref)] = member_align }
       let raw_list = fdes.get(ref_key(member_ref)) ?? []
       for record in raw_list {
-        dropped_relocs[f"{record.drop_object} {record.drop_section} {record.drop_index}"] = true
+        let drop_key = f"{record.drop_object} {record.drop_section}"
+        let drops = dropped_by_section.get(drop_key) ?? []
+        dropped_by_section[drop_key] = drops + [record.drop_index]
+        affected[record.drop_object] = true
+        has_dropped = true
       }
     }
   }
   var result: List[object.Object] = []
   for object_index, unit in objects {
+    if !affected[object_index] {
+      result += [unit]
+      continue
+    }
+    let section_count = unit.sections.len()
+    var folded_here: List[Ref?] = [null for _ in range(section_count)]
+    var any_folded = false
     var sections: List[object.Section] = []
     for section_index, section in unit.sections {
       let key = f"{object_index} {section_index}"
       var updated = section
       match folded_to.get(key) {
-        Ok(_) => { updated = {...section, kind: abi.SHT_NULL, size: 0, data: b""} }
+        Ok(leader) => {
+          folded_here[section_index] = leader
+          any_folded = true
+          updated = object.discarded_section()
+        }
         Err(_) => {
           match leader_alignment.get(key) {
             Ok(align) => { updated = {...section, align: align} }
@@ -530,50 +669,68 @@ export pure fold(objects: List[object.Object], wanted: request.Request, applied:
       sections += [updated]
     }
     let symbol_table = unit.symbols
-    var symbol_edits: List[object.SymbolEdit] = []
-    for index in range(object.symbol_count(symbol_table)) {
-      let tag = object.symbol_place_tag(symbol_table, index)
-      if tag == object.PLACE_IN_SECTION {
-        let local_section = symbol_table.sections[index]
-        match folded_to.get(f"{object_index} {local_section}") {
-          Ok(leader) => {
-            let place = if leader.object == object_index { object.InSection(leader.section) } else { object.InObject(leader.object, leader.section) }
-            symbol_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: place})]
-          }
-          Err(_) => ()
-        }
-        continue
-      }
-      if tag == object.PLACE_IN_OBJECT {
-        let owner = symbol_table.sections[index]
-        let subsections = symbol_table.subsections
-        let section = if subsections != null { subsections[index] } else { -1 }
-        match folded_to.get(f"{owner} {section}") {
-          Ok(leader) => { symbol_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: object.InObject(leader.object, leader.section)})] }
-          Err(_) => ()
-        }
-      }
-    }
-    let moved_symbols = object.update_symbols(symbol_table, symbol_edits)
-    var moved_relocations: List[object.RelocationColumns] = []
-    for section_index, entries in unit.relocations {
-      let key = f"{object_index} {section_index}"
-      match folded_to.get(key) {
-        Ok(_) => moved_relocations += [object.empty_relocations()]
-        Err(_) => {
-          let entry_symbols = entries.symbols
-          var rewritten_symbols = entry_symbols
-          var changed = false
-          for entry_index in range(object.relocation_count(entries)) {
-            let drop_key = f"{object_index} {section_index} {entry_index}"
-            if drop_key in dropped_relocs {
-              rewritten_symbols[entry_index] = 0
-              changed = true
+    var moved_symbols = symbol_table
+    if any_folded or symbol_table.subsections != null {
+      var symbol_edits: List[object.SymbolEdit] = []
+      for index in range(object.symbol_count(symbol_table)) {
+        let tag = object.symbol_place_tag(symbol_table, index)
+        if tag == object.PLACE_IN_SECTION {
+          let local_section = symbol_table.sections[index]
+          if local_section >= 0 and local_section < section_count {
+            if let leader = folded_here[local_section] {
+              let place = if leader.object == object_index { object.InSection(leader.section) } else { object.InObject(leader.object, leader.section) }
+              symbol_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: place})]
             }
           }
-          moved_relocations += [if changed { {...entries, symbols: rewritten_symbols} } else { entries }]
+          continue
+        }
+        if tag == object.PLACE_IN_OBJECT {
+          let owner = symbol_table.sections[index]
+          let subsections = symbol_table.subsections
+          let section = if subsections != null { subsections[index] } else { -1 }
+          var leader: Ref? = null
+          if owner == object_index {
+            if section >= 0 and section < section_count { leader = folded_here[section] }
+          } else {
+            match folded_to.get(f"{owner} {section}") {
+              Ok(found) => { leader = found }
+              Err(_) => ()
+            }
+          }
+          if let found = leader {
+            symbol_edits += [object.SymbolEdit(index: index, entry: {...object.symbol_at(symbol_table, index), place: object.InObject(found.object, found.section)})]
+          }
         }
       }
+      moved_symbols = object.update_symbols(symbol_table, symbol_edits)
+    }
+    var moved_relocations = unit.relocations
+    if any_folded or has_dropped {
+      var rewritten_relocations: List[object.RelocationColumns] = []
+      for section_index, entries in unit.relocations {
+        var replaced = false
+        if section_index < section_count {
+          if let folded = folded_here[section_index] {
+            let _ = folded
+            rewritten_relocations += [object.empty_relocations()]
+            replaced = true
+          }
+        }
+        if replaced { continue }
+        if !has_dropped {
+          rewritten_relocations += [entries]
+          continue
+        }
+        match dropped_by_section.get(f"{object_index} {section_index}") {
+          Ok(drops) => {
+            var rewritten_symbols = entries.symbols
+            for drop in drops { rewritten_symbols[drop] = 0 }
+            rewritten_relocations += [{...entries, symbols: rewritten_symbols}]
+          }
+          Err(_) => rewritten_relocations += [entries]
+        }
+      }
+      moved_relocations = rewritten_relocations
     }
     result += [{...unit, sections: sections, symbols: moved_symbols, relocations: moved_relocations}]
   }

@@ -46,6 +46,15 @@ test reads_the_sample_object {
   assert object.relocations_of(unit.relocations[1]) == [object.Relocation(offset: 4, kind: 4, symbol: 3, addend: -4)]
 }
 
+test a_parse_owns_section_bytes_and_leaves_table_bytes_empty {
+  let unit = parse(build.file(build.sample_spec(false)))?
+  assert unit.sections[1].data.len() == 16
+  assert unit.sections[3].data == b"\x01\x02\x03\x04\x05\x06\x07\x08"
+  for index in [2, 4, 5, 6, 7] {
+    assert unit.sections[index].data.is_empty()
+  }
+}
+
 test a_comment_starting_with_rustc_marks_a_rust_object {
   let spec = build.sample_spec(false)
   assert !(parse(build.file(spec))?.is_rust)

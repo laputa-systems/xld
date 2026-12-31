@@ -1,7 +1,10 @@
 ##! Compares two statically linked ELF64 AArch64 executables for structural and semantic integrity.
+##! Static exec (ET_EXEC, no PT_DYNAMIC) and static PIE (ET_DYN with PT_DYNAMIC and .rela.dyn)
+##! are both accepted; the two files must be the same kind.
 ##! Usage: xsh compare.xsh -- REFERENCE CANDIDATE. Exit 1 lists every difference.
 
 const ET_EXEC = 2
+const ET_DYN = 3
 const EM_AARCH64 = 183
 const PT_LOAD = 1
 const PT_DYNAMIC = 2
@@ -173,7 +176,8 @@ pure segment_signature(elf: Elf) -> List[Str] {
 
 pure common_problems(label: Str, elf: Elf, em: Int, arch: Str) -> List[Str] {
   var problems: List[Str] = []
-  if elf.kind != ET_EXEC { problems += [f"{label}: ELF type is {elf.kind}, not ET_EXEC"] }
+  let static_pie = elf.kind == ET_DYN
+  if elf.kind != ET_EXEC and elf.kind != ET_DYN { problems += [f"{label}: ELF type is {elf.kind}, not ET_EXEC or ET_DYN"] }
   if elf.machine != em { problems += [f"{label}: machine is {elf.machine}, not {arch}"] }
   if elf.entry <= 0 { problems += [f"{label}: entry is zero"] }
   if !in_executable(elf, elf.entry) { problems += [f"{label}: entry {elf.entry} is outside executable file contents"] }
@@ -198,10 +202,17 @@ pure common_problems(label: Str, elf: Elf, em: Int, arch: Str) -> List[Str] {
   }
   if stack < 0 { problems += [f"{label}: no PT_GNU_STACK"] } else if stack.word_and(PF_X) != 0 { problems += [f"{label}: executable stack"] }
   if loads == 0 { problems += [f"{label}: no PT_LOAD"] }
-  if dynamic_segment { problems += [f"{label}: static executable has PT_DYNAMIC"] }
+  if static_pie {
+    if !dynamic_segment { problems += [f"{label}: static PIE has no PT_DYNAMIC"] }
+  } else {
+    if dynamic_segment { problems += [f"{label}: static executable has PT_DYNAMIC"] }
+  }
   if interp_segment { problems += [f"{label}: static executable has PT_INTERP"] }
   for index, section in elf.sections {
-    if section.kind == SHT_RELA or section.kind == SHT_REL { problems += [f"{label}: relocation section {section.name} remains in output"] }
+    if section.kind == SHT_RELA or section.kind == SHT_REL {
+      let dynamic_relocs = static_pie and (section.name == ".rela.dyn" or section.name == ".rela.plt" or section.name == ".rel.dyn" or section.name == ".rel.plt")
+      if !dynamic_relocs { problems += [f"{label}: relocation section {section.name} remains in output"] }
+    }
     if section.kind == SHT_GROUP or section.kind == SHT_SYMTAB_SHNDX { problems += [f"{label}: input-only section {section.name} remains in output"] }
     if section.kind != SHT_NULL and section.kind != SHT_NOBITS and section.kind != SHT_SYMTAB_SHNDX and section.size > 0 {
       if section.offset < 0 or section.offset + section.size > elf.data.len() {
@@ -264,6 +275,9 @@ pure compare_files(reference: Elf, candidate: Elf, em: Int, arch: Str) -> List[S
   var problems: List[Str] = []
   problems += common_problems("reference", reference, em, arch)
   problems += common_problems("candidate", candidate, em, arch)
+  if reference.kind != candidate.kind {
+    problems += [f"ELF types differ: reference {reference.kind} candidate {candidate.kind}"]
+  }
   let expected_segments = segment_signature(reference)
   let actual_segments = segment_signature(candidate)
   if expected_segments != actual_segments {

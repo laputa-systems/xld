@@ -1,0 +1,12 @@
+# native-quality-slopes	wordmix	count=50000000	rounds=3	start_load=22.06
+# columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
+slope	wordmix	50000000	base-native	round=1	load=22.06	exit=0	wall_ms=79	user_ms=78	system_ms=1	max_rss_bytes=27369472	value=6749897647916413073
+slope	wordmix	50000000	candidate-native	round=1	load=20.45	exit=0	wall_ms=74	user_ms=72	system_ms=2	max_rss_bytes=22753280	value=6749897647916413073
+slope	wordmix	50000000	rust	round=1	load=20.45	exit=0	wall_ms=69	user_ms=68	system_ms=0	max_rss_bytes=22753280	value=6749897647916413073
+slope	wordmix	50000000	rust	round=2	load=20.45	exit=0	wall_ms=68	user_ms=68	system_ms=0	max_rss_bytes=22753280	value=6749897647916413073
+slope	wordmix	50000000	candidate-native	round=2	load=20.45	exit=0	wall_ms=73	user_ms=71	system_ms=2	max_rss_bytes=22753280	value=6749897647916413073
+slope	wordmix	50000000	base-native	round=2	load=20.45	exit=0	wall_ms=77	user_ms=77	system_ms=0	max_rss_bytes=27369472	value=6749897647916413073
+slope	wordmix	50000000	base-native	round=3	load=20.45	exit=0	wall_ms=78	user_ms=76	system_ms=2	max_rss_bytes=27172864	value=6749897647916413073
+slope	wordmix	50000000	candidate-native	round=3	load=20.45	exit=0	wall_ms=75	user_ms=73	system_ms=1	max_rss_bytes=22753280	value=6749897647916413073
+slope	wordmix	50000000	rust	round=3	load=20.45	exit=0	wall_ms=70	user_ms=70	system_ms=0	max_rss_bytes=22753280	value=6749897647916413073
+# end_load	20.45

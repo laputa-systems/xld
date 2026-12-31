@@ -16,6 +16,7 @@ done
 invoke() {
     case "$XLD_LINKER" in
         xld) xsh /xld/src/main.xsh -- "$@" ;;
+        hybrid) "${XLD_NATIVE_BIN:-/xld/.work/tmp/hybrid/xld-native}" "$@" ;;
         donor) /opt/donor/mold "$@" ;;
         reject) echo "mold: error: rejected" >&2; return 1 ;;
         hollow) printf '#!/bin/sh\nexit 0\n' >"$output"; chmod 755 "$output" ;;

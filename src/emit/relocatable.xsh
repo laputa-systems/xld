@@ -684,14 +684,18 @@ export pure combine(objects: List[object.Object], machine: request.Machine, limi
     sections += [Final(name: ".symtab_shndx", kind: abi.SHT_SYMTAB_SHNDX, flags: 0, align: 4, link: symtab_index, info: 0, entry_size: 4, size: data.len(), data: data)]
   }
   sections += [Final(name: ".strtab", kind: abi.SHT_STRTAB, flags: 0, align: 1, link: 0, info: 0, entry_size: 0, size: strings.data.len(), data: strings.data)]
-  let image = write(machine, sections, limits)?
+  var image = write(machine, sections, limits)?
   if build_id == request.NoId { return Ok(image) }
   match build_id {
     request.Hex(_) => Ok(image)
     else => {
       let start = prefix_offset(prefix, buildid.SECTION)
       if start < 0 { return Err(failure.LinkError.Limit(limit: "build_id", message: "the build ID note was not laid out")) }
-      digest.place(image, start + buildid.HEADER_SIZE, digest.note_bytes(build_id, image, random)?)
+      let at = start + buildid.HEADER_SIZE
+      let patch = digest.note_bytes(build_id, image, random)?
+      if at < 0 or at + patch.len() > image.len() { return Err(failure.LinkError.Limit(limit: "build_id", message: "the build ID note is outside the output")) }
+      image = bytes.with_bytes(image, at, patch) ?? image
+      Ok(image)
     }
   }
 }

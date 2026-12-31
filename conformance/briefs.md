@@ -747,9 +747,13 @@ Qualify crabc's loader and CRT. Blocked on the owner's upstream qualification.
 
 Opt-in buildlib integration on disposable builds. Blocked: it changes another repository, which needs the owner.
 
+## hardening
+
+Hardening parity is a gate before any fleet canary. `dev/lab/verify.xsh` rejects an image whose `PT_GNU_RELRO` is missing, is not page aligned at its end, does not cover the sections the loader makes read-only after relocation (`.data.rel.ro*`, `.dynamic`, `.got`, `.got.plt` under BIND_NOW, `.toc`, `.openbsd.randomdata`, the init/fini/preinit arrays, `.tdata`), is not covered by a load segment or lacks the `.relro_padding` zero tail, whose BIND_NOW request leaves `.got.plt` outside the region, or whose static PIE has no `.rela.dyn`; `dev/lab/verify-controls.sh` mutates a good image into each failure. A static Executable gets the same RELRO region and section order as the position-independent kinds, as the donor's default `-z relro` produces.
+
 ## canary
 
-Isolated fleet canary. Blocked: needs the owner.
+Isolated fleet canary. Blocked: needs the owner, and gated on the hardening unit: `verify.xsh`'s RELRO, BIND_NOW, NX and static-PIE checks and the fleet receipts must pass on the candidate outputs before a canary is proposed.
 
 ## self-host
 

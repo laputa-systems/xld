@@ -40,15 +40,18 @@ export pure note_bytes(id: request.BuildId, image: Bytes, random: Bytes) -> Resu
     request.NoId => Ok(b"")
     request.Hex(fixed) => Ok(fixed)
     request.Uuid => uuid_of(random)
-    else => of_image(id, image)
+    else => of_image(id, image)?
   }
 }
 
-## Writes the identifier into the note of a finished image. The image holds zeros there, so the digest does not depend on its own result.
-## The digest is MD5, SHA-1 or SHA-256 of the whole file, cut to the size the option names; the identifier is opaque, so it need not
-## match the donor's hash, only change with the contents. random is the entropy for `uuid` and is not read otherwise.
-export pure stamp(id: request.BuildId, resolution: plan.Resolution, layout: plan.Layout, image: Bytes, random: Bytes) -> Result[Bytes, failure.LinkError] {
-  if id == request.NoId { return Ok(image) }
+## Where the identifier goes and the bytes that fill it; at is -1 when the image keeps its note.
+export type Placement = {at: Int = -1, patch: Bytes = b""}
+
+## Where the note's identifier lies and the bytes that replace it, with at -1 when the image keeps its note.
+## A digest is cut to the size the option names; the identifier is opaque, so it need not match the donor's hash,
+## only change with the contents. random is the entropy for `uuid` and is not read otherwise.
+export pure stamp_placement(id: request.BuildId, resolution: plan.Resolution, layout: plan.Layout, image: Bytes, random: Bytes) -> Result[Placement, failure.LinkError] {
+  if id == request.NoId { return Ok(Placement()) }
   var offset: Int? = null
   for chunk in layout.chunks {
     for piece in chunk.pieces {
@@ -57,10 +60,21 @@ export pure stamp(id: request.BuildId, resolution: plan.Resolution, layout: plan
     }
   }
   if offset == null { return Err(failure.LinkError.Limit(limit: "build_id", message: "the build ID note was not laid out")) }
+  if id is request.Hex(_) { return Ok(Placement()) }
   let at = offset ?? 0
-  match id {
-    request.Hex(_) => Ok(image)
-    request.Uuid => place(image, at, uuid_of(random)?)
-    else => place(image, at, of_image(id, image)?)
+  let patch = match id {
+    request.Uuid => uuid_of(random)?
+    else => of_image(id, image)?
   }
+  if at < 0 or at + patch.len() > image.len() { return Err(failure.LinkError.Limit(limit: "build_id", message: "the build ID note is outside the output")) }
+  Ok(Placement(at: at, patch: patch))
+}
+
+## Writes the identifier into the note of a finished image. The image holds zeros there, so the digest does not depend on its own result.
+## The digest is MD5, SHA-1 or SHA-256 of the whole file, cut to the size the option names; the identifier is opaque, so it need not
+## match the donor's hash, only change with the contents. random is the entropy for `uuid` and is not read otherwise.
+export pure stamp(id: request.BuildId, resolution: plan.Resolution, layout: plan.Layout, image: Bytes, random: Bytes) -> Result[Bytes, failure.LinkError] {
+  let placement = stamp_placement(id, resolution, layout, image, random)?
+  if placement.at < 0 { return Ok(image) }
+  place(image, placement.at, placement.patch)
 }

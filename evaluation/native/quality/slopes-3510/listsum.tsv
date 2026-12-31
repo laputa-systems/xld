@@ -1,0 +1,12 @@
+# native-quality-slopes	listsum	count=100000	rounds=3	start_load=17.63
+# columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
+slope	listsum	100000	base-native	round=1	load=17.63	exit=0	wall_ms=43	user_ms=42	system_ms=1	max_rss_bytes=24059904	value=153408000000
+slope	listsum	100000	candidate-native	round=1	load=17.63	exit=0	wall_ms=43	user_ms=41	system_ms=1	max_rss_bytes=26116096	value=153408000000
+slope	listsum	100000	rust	round=1	load=17.63	exit=0	wall_ms=11	user_ms=11	system_ms=0	max_rss_bytes=24059904	value=153408000000
+slope	listsum	100000	rust	round=2	load=17.63	exit=0	wall_ms=11	user_ms=11	system_ms=0	max_rss_bytes=24059904	value=153408000000
+slope	listsum	100000	candidate-native	round=2	load=17.63	exit=0	wall_ms=42	user_ms=40	system_ms=2	max_rss_bytes=26312704	value=153408000000
+slope	listsum	100000	base-native	round=2	load=17.63	exit=0	wall_ms=43	user_ms=41	system_ms=2	max_rss_bytes=24059904	value=153408000000
+slope	listsum	100000	base-native	round=3	load=17.63	exit=0	wall_ms=43	user_ms=41	system_ms=2	max_rss_bytes=24059904	value=153408000000
+slope	listsum	100000	candidate-native	round=3	load=17.63	exit=0	wall_ms=43	user_ms=41	system_ms=1	max_rss_bytes=26312704	value=153408000000
+slope	listsum	100000	rust	round=3	load=17.63	exit=0	wall_ms=11	user_ms=11	system_ms=0	max_rss_bytes=24059904	value=153408000000
+# end_load	17.63

@@ -1,0 +1,74 @@
+# Hybrid self-profile at XSH 1f621b3a0 (#1798), x86_64 threadripper, runtime-fixture link
+# (1,217 objects, 35.1 MB). Binary: native_program built from `native-lex package --hybrid src/main.xsh`
+# (1,352 of 1,459 functions, boundaries: 33 sites in 24 functions), 110.8 MB static x86_64 ELF.
+# One run, load ~13-16: /usr/bin/time -v: wall 6.96 s, user 6.71 s, sys 0.12 s, max RSS 295,340 kB.
+# XSH_NATIVE_BOUNDARY_STATS=1: xsh-native-boundary calls=10270 ns=6159172320 interpreted_calls=2531 interpreted_ns=136086384
+# (interpreter->native crossings 10,270, inclusive ns 6.16 s; native->interpreted 2,531 calls, 0.136 s self)
+
+# Phase table from the linker's own XLD_TIMING marks (10 ms CPU ticks; interp = interpreter baseline
+# at pin 93c3c8301, x86_64 conformance/perf.tsv phase_cpu_ticks):
+# phase     wall_ms   cpu_s  ticks  interp_ticks
+load         105.7    0.11     11            10
+select       488.6    0.48     48          1653
+prepass      107.4    0.10     10            66
+gc          1508.3    1.50    150           187
+icf           11.6    0.00      0             0
+merge        464.6    0.46     46           835
+resolve     1570.0    1.55    155           127
+dynamic      111.9    0.09      9            70
+resolve2      18.0    0.01      1             6
+layout        83.1    0.09      9           117
+relocate    1963.4    1.95    195           667
+pack          12.8    0.00      0             3
+emit          44.8    0.04      4            45
+stamp          1.4    0.00      0             0
+publish       53.4    0.05      5             4
+total       6545+    6.43+   643+          3790
+(+38 ticks before the first mark and ~0.4 s exit after publish -> 681 ticks / 6.81 s CPU of 6.96 s wall)
+The `gc` segment contains symbols.resolve + versioning.apply + gc.collect; the `resolve` segment
+contains symbols.resolve(demangle) + import/needed/shlib/type checks + a second versioning.apply
+(src/link.xsh). `relocate` is emit/image.relocate and the relocation application.
+
+# gdb stop-samples (52 stops, ~0.12 s interval; gdb Python sampler interrupting its own child
+# because ptrace_scope=1 forbids attaching); first compiled xld function on the worker thread:
+20  version/assign.xsh.assign            (called by linker/versioning.xsh.apply, twice per link)
+12  reloc/apply.xsh.relocated            (called by emit/image.xsh.relocate -> image.piece_contents)
+ 2  codec/inflate.xsh.decode
+ 2  (interpreter) indexed full FullVerifier/FullDecoder verify_schemes during interpreted calls
+ 1  elf/fields.xsh.u32 (via object.header_at -> object.parse)
+ 2  runtime lowered_value_fits / lowered_value_matches_param / CheckedRecord::accepts_shared
+ 1 each: io/inputs.xsh.load_all, resolve/symbols.xsh.resolve (store_map_entry -> BTreeMap ->
+         MapKey::cmp), resolve/gc.xsh.collect, layout/merge.xsh.collect, debug/xxh3.xsh.mix16,
+         layout/merge.xsh.rewrite, linker/boundaries.xsh.overridden, contracts/object.xsh.symbol_count,
+         boundaries_in_order, layout/arrange.xsh.place_layout, apply.unresolved_weak,
+         contracts/object.xsh.symbol_place_tag, allocator page populate (madvise)
+# Leaf frames under the two dominant functions:
+#   assign:    <Vec<LoweredValue> as Clone>::clone  (12)
+#              core::ptr::drop_glue::<LoweredValue> 6, LoweredValue::clone 2
+#              stack: Runtime::list_store -> lowered_run::store_list_item ->
+#                     replace_shared_list_item -> make_mut_shared_list ->
+#                     Arc<Vec<LoweredValue>>::make_mut -> clone_from_ref_in -> Vec::clone
+#                     (and Arc::drop_slow -> drop_glue on the old value)
+#   relocated: memcpy from <Runtime>::bytes_with (12)
+#              stack: xsh_693_relocated -> Runtime::bytes_with -> memcpy
+# Interpretation: (1) list_store on a SharedList (Arc refcount > 1) clones the whole Vec on every
+# element store; versioning.apply -> assign.assign is ~38% of the samples and its two phase segments
+# (gc 1.50 s + resolve 1.55 s) are the largest remaining cost and are not faster than the
+# interpreter's (1.87 + 1.27 s). (2) bytes_with copies field bytes with memcpy per relocation patch
+# in apply.relocated (12/52 samples; relocate 1.95 s is the largest single phase).
+
+# Tighter repeat distribution: 3 more runs at 0.05 s sampling (232 stops with a worker-thread stack;
+# gdb prints ~2.5 s per run so each run yields 80 stops):
+100 43.1%  version/assign.xsh.assign (via versioning.apply)
+ 60 25.9%  reloc/apply.xsh.relocated (via emit/image.relocate -> piece_contents)
+  7  3.0%  resolve/symbols.xsh.resolve
+  5  2.2%  codec/inflate.xsh.decode
+  4  1.7%  interpreter FullVerifier verify_schemes
+  4  1.7%  layout/merge.xsh.collect
+  3  1.3%  io/inputs.xsh.load_all; select_with_roots; gc.collect; merge.rewrite; merge_visibility;
+           layout/arrange.xsh.address_of
+  2  0.9%  elf/object.xsh.read_relocation_columns; versioning.apply; interpreter FullDecoder;
+           Zip iterator; ...
+# Leaf frames over the 232 stops: Vec<LoweredValue>::clone 67, memcpy 61,
+# drop_glue<LoweredValue> 24, LoweredValue::clone 22, memcmp 6, verify_schemes 4, memmove 3.
+# The two functions are 69% of stops; their leaves (clone/drop/memcpy) are 179 of 232 (77%).

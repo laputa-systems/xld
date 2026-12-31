@@ -55,7 +55,7 @@ test the_template_has_the_initialized_data_and_then_the_zeroed_tail {
   ])
   let data = chunk(layout, ".tdata")
   let zeroes = chunk(layout, ".tbss")
-  assert [candidate.name for candidate in layout.chunks] == [".text", ".tdata", ".tbss", ".data", ".bss"]
+  assert [candidate.name for candidate in layout.chunks] == [".text", ".tdata", ".tbss", ".relro_padding", ".data", ".bss"]
   assert data.flags == THREAD_LOCAL
   assert data.address % 16 == 0
   assert zeroes.address == arrange.align_up(data.address + 12, 16)
@@ -75,13 +75,20 @@ test zeroed_thread_data_takes_no_address_space_and_no_file_space {
     section(".data", abi.SHT_PROGBITS, WRITABLE, 8, 8),
   ])
   let data = chunk(layout, ".tdata")
+  let zeroes = chunk(layout, ".tbss")
+  let pad = chunk(layout, ".relro_padding")
   let following = chunk(layout, ".data")
-  assert following.address == arrange.align_up(data.address + 12, 8)
-  assert following.offset == data.offset + 16
-  assert layout.file_size < 4096
+  # The thread template takes no address space, so the zeroed tail keeps the address right after .tdata and the RELRO
+  # padding covers it and the rest of the page; .data starts on the next page at the same offset within it.
+  assert zeroes.address == arrange.align_up(data.address + 12, 8)
+  assert pad.address == data.address + 12
+  assert pad.size == arrange.align_up(pad.address, 4096) - pad.address
+  assert following.address == arrange.align_up(pad.address + pad.size + pad.address % 4096, 8)
+  assert layout.file_size == following.offset + following.size
   let loaded = [segment for segment in layout.segments if segment.kind == abi.PT_LOAD and segment.flags == abi.PF_R + abi.PF_W]
-  assert loaded.len() == 1
-  assert loaded[0].memory_size < 4096
+  assert loaded.len() == 2
+  assert loaded[0].memory_size < 8192
+  assert loaded[1].memory_size == following.size
 }
 
 test distinct_zeroed_thread_sections_do_not_share_an_address {
@@ -125,7 +132,7 @@ test sections_named_after_the_function_or_variable_join_one_chunk {
   ])
   assert chunk(layout, ".tdata").size == 16
   assert chunk(layout, ".tbss").size == 4
-  assert layout.chunks.len() == 2
+  assert [candidate.name for candidate in layout.chunks] == [".tdata", ".tbss", ".relro_padding"]
 }
 
 test an_output_without_thread_data_has_no_template {

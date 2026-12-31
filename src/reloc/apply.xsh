@@ -261,13 +261,6 @@ pure got_relaxation(resolution: plan.Resolution, layout: plan.Layout, object_ind
   }
 }
 
-pure rewrites_here(machine: request.Machine, output_kind: request.OutputKind, relax: Bool, data: Bytes, kind: Int, offset: Int) -> Bool {
-  if !sequence.rewrites(machine, data, kind, offset) { return false }
-  let dynamic = output_kind is request.Pie or output_kind is request.Shared or output_kind is request.Exec
-  if !dynamic { return true }
-  kind == AMD64_TLSLD and got.relaxes_tlsld(machine, output_kind, relax)
-}
-
 ## The final contents of a loaded input section that has file contents.
 export pure relocated(resolution: plan.Resolution, layout: plan.Layout, object_index: Int, section_index: Int) -> Result[Bytes, failure.LinkError] {
   let unit = resolution.objects[object_index]
@@ -505,7 +498,7 @@ export pure emitted_kinds(resolution: plan.Resolution, layout: plan.Layout, obje
       position += 1
       continue
     }
-    if relaxable_sequence(resolution, object_index, section, kind, offset, symbol_index) or rewrites_here(unit.machine, resolution.output_kind, resolution.relax, section.data, kind, offset) {
+    if relaxable_sequence(resolution, object_index, section, kind, offset, symbol_index) or sequence.rewritten(unit.machine, resolution.output_kind, resolution.relax, section.data, kind, offset) {
       if records == null {
         var loaded_records: List[object.Relocation] = []
         for at in range(count) {
