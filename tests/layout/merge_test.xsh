@@ -191,6 +191,45 @@ test a_pc_relative_addend_is_read_without_the_distance_to_the_next_instruction {
   assert object.relocation_addend(result.objects[1].relocations[2], 1) == 0 - 4
 }
 
+test pc32_data_can_name_the_only_four_byte_constant {
+  let constant = section(".rodata.cst4", MERGE_ONLY, 1, 4, b"\x78\x56\x34\x12")
+  let input = unit("switch.o", constant, [], [reloc(0, R_PC32, 1, 0)])
+  let result = merge.merge([input])?
+  assert merged_data(result, 0) == constant.data
+  let moved = result.objects[0]
+  let reference = object.relocation_at(moved.relocations[2], 0)
+  assert reference == reloc(0, R_PC32, 2, 0)
+  assert object.symbol_kind(moved.symbols, reference.symbol) == abi.STT_SECTION
+  assert object.symbol_place(moved.symbols, reference.symbol) == object.InObject(1, merge.FIRST_SECTION)
+  for outside in [-5, 4] {
+    assert is_malformed(merge.merge([unit("bad.o", constant, [], [reloc(0, R_PC32, 1, outside)])]))
+  }
+}
+
+test pc32_switch_offsets_and_rip_relative_labels_follow_reordered_constants {
+  let constants = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"\x01\0\0\0\x02\0\0\0\x03\0\0\0\x04\0\0\0")
+  let table = section(".rodata.switch", abi.SHF_ALLOC, 4, 0, bytes.zero(16)?)
+  let code = section(".text", abi.SHF_ALLOC + abi.SHF_EXECINSTR, 1, 0, b"\x8b\x05\0\0\0\0")
+  let input = object.Object(
+    name: "mixed.o", machine: request.Amd64, sections: [null_section(), constants, table, code],
+    symbols: object.columns_of_symbols([nothing(), local("", abi.STT_SECTION, 0, 1), local(".Ltwo", 0, 4, 1)]),
+    first_global: 3,
+    relocations: object.columns_of_relocation_sections([
+      [], [], [reloc(0, R_PC32, 1, 0), reloc(4, R_PC32, 1, 4), reloc(8, R_PC32, 1, 9), reloc(12, R_PC32, 1, 12)],
+      [reloc(2, R_PC32, 2, -4)],
+    ]),
+  )
+  let result = merge.merge([input])?
+  assert merged_data(result, 0) == b"\x02\0\0\0\x04\0\0\0\x01\0\0\0\x03\0\0\0"
+  let moved = result.objects[0]
+  for index, offset in [8, 0, 13, 4] {
+    assert object.relocation_at(moved.relocations[2], index) == reloc(index * 4, R_PC32, 3, offset)
+  }
+  assert object.symbol_value(moved.symbols, 2) == 0
+  assert object.symbol_place(moved.symbols, 2) == object.InObject(1, merge.FIRST_SECTION)
+  assert object.relocation_at(moved.relocations[3], 0) == reloc(2, R_PC32, 2, -4)
+}
+
 test a_pc_relative_addend_at_the_last_entry_picks_that_entry {
   let four = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"\x01\0\0\0\x02\0\0\0\x03\0\0\0\x04\0\0\0")
   let other = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"\x05\0\0\0")
