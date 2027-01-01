@@ -1182,6 +1182,54 @@ host-state noise of 72cf45b24. Coverage header `2dafa05`/`cca95d9c2` (`6ae09e6`)
 1,273 of 1,463, 86.07%); 27 of the top 30 hotspots compile. Hybrid `--hybrid` compiles **1,376
 of 1,467** functions, 65 boundary sites in 30 functions (was 1,368 of 1,465, 63 sites in 31).
 
+## Pin `release-8303f25fb` (#1857 warm-hit preparation, #1852 bytes.zero/concat Arc-direct, #1849 residual parser, #1880/#1887 width-preserving spreads and call-site analysis reuse)
+
+`c42f0a9` converged the whole pin on `release-8303f25fb8bbb90a7e740ec895511c4a959f67ad`
+(19 assets: x86_64-linux-musl, aarch64-linux-musl, aarch64-apple-darwin and the paired
+portable release), dropping the previous pin's `cca95d9c2` Linux + `7090295ae0` Darwin split.
+Linux: xsh x86_64-linux-musl 32,056,296 `bd0871b6…`, aarch64-linux-musl 25,253,320
+`80bc6b48…`; xsht x86_64-linux-musl 48,280,424 `4218a57b…`, aarch64-linux-musl 36,231,880
+`6ed8da6a…`. Darwin: xsh aarch64-apple-darwin 24,443,488 `a3fc774f…`, xsht 34,405,120
+`dbf8298d…`. Locks: the aarch64 file was written in the 8303f25fb lab (`xld-lab:e9190e6ccc88dbf6`);
+the x86_64 digest lines are set from the release digests (the x86_64 lab image was not rebuilt —
+threadripper was held for the owner — and `tools.sh check` there will confirm them).
+
+XSH-side changes the release carries: #1852 XSH-756 (bytes.zero / bytes.concat Arc-direct:
+bytes.zero peak 83.76 → 41.88 MB, concat 125.6 → 83.8 MB in XSH's measurements), #1857 XSH-739
+(trusted prepared-image hit preparation ~37 → 10 ms, decode 29 → 3.7 ms), #1849 XSH-752
+(residual parser 320 → 224 ms/pass), #1896 (Darwin test skips), #1880/#1887 (width-preserving
+record spreads; reuse of call-site analysis tables — XSH PR #1887 quotes XTS/XLD default
+translation factors 15.69×/52.40× on its #1883 experiment source, a historical isolated run).
+
+Sentry (macOS arm64, native linux/arm64 containers through ctrs) at this pin:
+
+- `make check` with the Darwin pair: 968 passed, 0 failed, 0 skipped; purity 123 modules clean.
+- aarch64 matrix clean: dynamic 395/395 · ladder 36/36 · emulated ladder 36/36 · static 46/46;
+  ratchet no recorded pass lost.
+- Complete XSH runtime link (aarch64-unknown-linux-musl stock-musl bundle built from XSH
+  8303f25fb: 3,570 objects, 100,827,800 B; mold 3.1.0 flat relink oracle `b17fbd74…`,
+  37,580,168 B). Hybrid xld from `native-lex package --hybrid src/main.xsh` at the pin (1,376 of
+  1,467 functions compiled; 65 boundary sites in 30 functions): output 37,040,264 B `fa45a2cf…`
+  (539,904 B smaller than mold, −1.44 %), `verify.xsh` clean on both outputs, `compare.xsh`
+  equivalent semantics (segments 10, sections 30, symbols 127,849, entry 4,111,616). Direct
+  exec, objects on local disk: wall **17.80 s**, user 16.34 s, sys 1.83 s, peak RSS
+  **619,140 KB** (HWM 619,588 KB in `layout`), phase CPU ticks 1,634 of 17.48 s phase wall:
+  relocate 3.74, layout 3.02, resolve 1.85, gc 1.71, icf 1.58, emit 1.29, dynamic 1.05,
+  select 0.91, load 0.69, merge 0.53, publish 0.46, prepass 0.45, resolve2 0.09, pack 0.06,
+  stamp 0.06 s. Host load ~40 (18 cores) during the run. A first run from the shared ctrs
+  mount (no local copy) took wall 86.9 s because `load` alone waited 69.8 s on I/O; output and
+  user CPU (14.0 s) the same. The mold oracle on the same argv: wall 2.86 s, 18.8 MB peak RSS.
+  The previous recorded aarch64 w1 hybrid peak RSS was 922–933 MB (at `6053696`) and
+  1,107–1,127 MB before it.
+- Native compilation latency (`native-lex package src/main.xsh` on xld main, sentry arm64):
+  at 8303f25fb `--hybrid` wall 5.41 s / user 3.65 s / sys 0.68 s (1,376/1,467 compiled), default
+  wall 6.83 s / user 3.63 s / sys 1.18 s (1,280/1,467 compiled, 187 interpreted).
+
+Not measured yet at this pin (threadripper was held for the owner during the pass): the x86_64
+matrix, the x86_64 perf and quality re-records, the x86_64 coverage profile, the aarch64
+runtime-fixture perf row (sentry load 30–60 during the pass; the `cca95d9c2` row stands) and
+the cca95d9c2 translation-latency comparison.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of

@@ -298,7 +298,14 @@ aarch64 perf 15.71 s / 1,499 ticks in a quiet slot (in-VM load 1), allocations a
 identical; quality re-recorded at load 18–29; coverage header `2dafa05`/`cca95d9c2`: 1,280 of
 1,467 functions (87.25%, 87.41% weighted); hybrid at the pin 1,376/1,467 compiled (65 sites / 30
 functions); the Darwin pair moves to 7090295ae0 (cca95d9c2 has Linux assets only; its Darwin build
-is queued in the separate release-darwin workflow). The
+is queued in the separate release-darwin workflow). Then `release-8303f25fb` (19 assets, Linux +
+aarch64-apple-darwin converged on one revision: #1857 warm-hit preparation, #1852
+bytes.zero/concat Arc-direct, #1849 residual parser, #1880/#1887 width-preserving spreads and
+call-site analysis reuse) at `c42f0a9` (image `xld-lab:e9190e6ccc88dbf6`): aarch64 matrix clean
+(395/395 · 36/36 · 36/36 · 46/46), `make check` 968, hybrid package 1,376/1,467 (65 sites / 30
+functions), arm64 complete XSH link wall 17.80 s / peak RSS 619 MB (was 922–933 MB) with output
+`fa45a2cf…` and `compare.xsh` equivalent to mold; x86_64 checks and the aarch64 perf
+re-record wait for threadripper (held for the owner). The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they
