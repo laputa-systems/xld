@@ -1231,9 +1231,14 @@ Sentry (macOS arm64, native linux/arm64 containers through ctrs) at this pin:
   52.40× XLD default translation factor from its isolated #1883 experiment (a narrower stage on
   a different source); the end-to-end packaging numbers measured here are 6–8×.
 
+The aarch64 runtime-fixture perf ratchet passes against the `cca95d9c2` baseline at host load 18
+(`sh dev/perf.sh --target aarch64 --rounds 3`): wall 24,725 ms / 2,204 ticks (load-inflated, so
+the row is not re-recorded and the `cca95d9c2` record stands), deterministic execution
+allocations 7,069,191,768 B / 28,462,620 count (recorded 7,082,111,502 / 29,003,854), peak
+150,032,038, output identical; ratchet no regression.
+
 Not measured yet at this pin (threadripper was held for the owner during the pass): the x86_64
-matrix, the x86_64 perf and quality re-records, the x86_64 coverage profile, the aarch64
-runtime-fixture perf row (sentry load 30–60 during the pass; the `cca95d9c2` row stands) and the
+matrix, the x86_64 perf and quality re-records, the x86_64 coverage profile, and the
 confirmation of the two x86_64 lock lines in the rebuilt x86_64 lab image.
 
 ## Native code-quality ratchet
