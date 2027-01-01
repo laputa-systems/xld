@@ -1236,9 +1236,20 @@ Sentry (macOS arm64, native linux/arm64 containers through ctrs) at this pin:
   cca95d9c2 (load 16–18) 13.40 / 12.85 and 12.35 / 11.87 → **9.6× / 11.1× wall / user
   (default) and 8.8× / 9.4× (`--hybrid`) vs cca95d9c2**, 8303f25fb ≈ 9dd90cb10f.
 
-Not measured yet at this pin (threadripper was held for the owner during the pass): the x86_64
-matrix, the x86_64 perf and quality re-records, the x86_64 coverage profile, and the
-confirmation of the two x86_64 lock lines in the rebuilt x86_64 lab image.
+Threadripper (x86_64) at this pin, after the owner released the host: the M3 lab image
+(`xld-lab:4dada226fed03269`, the same tag on both hosts) was rebuilt and `tools.sh check`
+passes, confirming the two x86_64 lock digest lines. Matrix clean: dynamic 433/433 · ladder
+36/36 · emulated ladder 36/36 · static 54/54, ratchet no recorded pass lost.
+x86_64 perf re-recorded at host load 17–21 (`1d37577`): wall **44,981 ms**, phase CPU ticks
+**4,143** (round 1; the cca95d9c2 record was 36,206 ms / 3,383 ticks at load 8–26 — this record
+is load-inflated), deterministic execution allocations **6,672,463,854 B / 26,914,170**
+(−0.19 % / −1.74 % vs cca95d9c2), peak 142,348,406, output SHA `15be7c19…` identical, ratchet
+no regression. Quality re-recorded at host load 17 (`9744bd6`): search 5,700/18/5 ms
+(interpreter / native / Rust), adler 708/39/0, wordmix 1,708/3/0, listsum 94/1/0, elfread
+3,000/38/1, merge 8,598/14/6; checksums unchanged; 9 of 10 kernel functions compile (a first
+sample at load 45 was re-run). Coverage header `4bcb1de`/`9dd90cb10f` (`0ba8f35`): **1,280 of
+1,467** functions compiled (87.25 %), **85.40 %** of exclusive time in compiled functions
+(cca95d9c2: 87.41 %), 27 of the top 30 hotspots compile.
 
 ## Native code-quality ratchet
 

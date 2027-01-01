@@ -305,8 +305,10 @@ darwin.hv Hypervisor.framework module + #1908 hv test fix, verified executable-b
 36/36 · 36/36 · 46/46, aarch64 perf 15.00 s / 1,400 ticks (allocations −0.19 %/−1.96 %),
 hybrid package 1,376/1,467 (65 sites / 30 functions), arm64 complete XSH link 5.27–5.37 s /
 639–642 MB peak RSS (output `a0052a84…`, `compare.xsh` equivalent to mold), translation latency
-~9–11× faster than cca95d9c2 (1.29 s vs 12.35 s default); x86_64 checks wait for threadripper
-(held for the owner). The
+~9–11× faster than cca95d9c2 (1.29 s vs 12.35 s default); x86_64 on threadripper: lab rebuilt
+(lock confirmed), matrix 433/433 · 36/36 · 36/36 · 54/54, perf 44.98 s / 4,143 ticks at load
+17–21 (load-inflated; allocations −0.19 %/−1.74 %, peak flat, output identical), quality
+re-recorded (search 18 ms native), coverage 1,280/1,467 (87.25 %, 85.40 % weighted). The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they
