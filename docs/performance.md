@@ -1221,14 +1221,20 @@ Sentry (macOS arm64, native linux/arm64 containers through ctrs) at this pin:
   user CPU (14.0 s) the same. The mold oracle on the same argv: wall 2.86 s, 18.8 MB peak RSS.
   The previous recorded aarch64 w1 hybrid peak RSS was 922–933 MB (at `6053696`) and
   1,107–1,127 MB before it.
-- Native compilation latency (`native-lex package src/main.xsh` on xld main, sentry arm64):
-  at 8303f25fb `--hybrid` wall 5.41 s / user 3.65 s / sys 0.68 s (1,376/1,467 compiled), default
-  wall 6.83 s / user 3.63 s / sys 1.18 s (1,280/1,467 compiled, 187 interpreted).
+- Native compilation latency (`native-lex package src/main.xsh` on xld main, sentry arm64, host
+  load 16–18 for the matched pairs): at 8303f25fb `--hybrid` wall 2.25 s / user 1.80 s
+  (1,376/1,467 compiled), default wall 1.84 s / user 1.40 s (1,280/1,467 compiled, 187
+  interpreted); the same runs with the cca95d9c2 native-lex: `--hybrid` wall 13.40 s / user
+  12.85 s, default wall 12.35 s / user 11.87 s — **6.0× / 6.7× wall and 7.1× / 8.5× user CPU**.
+  Higher-load samples (load 23–40): cca95 `--hybrid` 17.44 / 16.24, default 14.53 / 14.05;
+  8303 `--hybrid` 4.00–5.41 / 1.99–3.65, default 4.18–6.83 / 1.84–3.63. XSH PR #1887 quotes a
+  52.40× XLD default translation factor from its isolated #1883 experiment (a narrower stage on
+  a different source); the end-to-end packaging numbers measured here are 6–8×.
 
 Not measured yet at this pin (threadripper was held for the owner during the pass): the x86_64
 matrix, the x86_64 perf and quality re-records, the x86_64 coverage profile, the aarch64
-runtime-fixture perf row (sentry load 30–60 during the pass; the `cca95d9c2` row stands) and
-the cca95d9c2 translation-latency comparison.
+runtime-fixture perf row (sentry load 30–60 during the pass; the `cca95d9c2` row stands) and the
+confirmation of the two x86_64 lock lines in the rebuilt x86_64 lab image.
 
 ## Native code-quality ratchet
 
