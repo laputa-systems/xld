@@ -1182,6 +1182,75 @@ host-state noise of 72cf45b24. Coverage header `2dafa05`/`cca95d9c2` (`6ae09e6`)
 1,273 of 1,463, 86.07%); 27 of the top 30 hotspots compile. Hybrid `--hybrid` compiles **1,376
 of 1,467** functions, 65 boundary sites in 30 functions (was 1,368 of 1,465, 63 sites in 31).
 
+## Pin `release-9dd90cb10f` (M3: darwin.hv Hypervisor.framework module, verified executable-byte cache, #1908 hv test fix, #1899, #1905, #1901/#1904)
+
+`4bcb1de` converged the whole pin on `release-9dd90cb10f2abd04420fc06fe99a5418b279f99a`
+(19 assets: x86_64-linux-musl, aarch64-linux-musl, aarch64-apple-darwin and the paired portable
+release), dropping the previous pin's `cca95d9c2` Linux + `7090295ae0` Darwin split and
+superseding an unreleased 8303f25fb target. Linux: xsh x86_64-linux-musl 32,149,608
+`e5aba37f…`, aarch64-linux-musl 25,337,800 `83c6d1f7…`; xsht x86_64-linux-musl 48,425,704
+`2d792c24…`, aarch64-linux-musl 36,334,024 `e1ea61ce…`. Darwin: xsh aarch64-apple-darwin
+24,560,688 `dd41deaf…`, xsht 34,588,384 `a10f7fa2…`. Locks: the aarch64 file was written in
+the 9dd90cb10f lab (`xld-lab:4dada226fed03269`); the x86_64 digest lines are set from the
+release digests (the x86_64 lab image still awaits a rebuild once threadripper is free).
+
+XSH-side changes the release carries since `cca95d9c2`: the darwin.hv module
+(Hypervisor.framework capability module, #1899) with the hv_vm_create Unsupported-accepting
+test fix (#1908), the verified executable-byte cache (`src/native_executable_cache.rs`,
+xsh-root), #1899/#1905/#1901/#1904, on top of 8303f25fb's #1857 (trusted prepared-image hit
+preparation ~37 → 10 ms, decode 29 → 3.7 ms), #1852 (bytes.zero/concat Arc-direct: bytes.zero
+peak 83.76 → 41.88 MB, concat 125.6 → 83.8 MB), #1849 (residual parser 320 → 224 ms/pass),
+#1896 and #1880/#1887 (width-preserving record spreads; call-site analysis reuse).
+`21713c4` re-recorded the aarch64 runtime-fixture perf row.
+
+Sentry (macOS arm64, native linux/arm64 containers through ctrs) at this pin:
+
+- `make check` with the Darwin pair at 9dd90cb10f: 968 passed, 0 failed, 0 skipped; purity 123
+  modules clean.
+- aarch64 matrix clean: dynamic 395/395 · ladder 36/36 · emulated ladder 36/36 · static 46/46;
+  ratchet no recorded pass lost.
+- aarch64 runtime-fixture perf (`21713c4`, quiet slot): wall **15,000 ms**, phase CPU ticks
+  **1,400** (cca95d9c2: 15,713 ms / 1,499), allocations **7,068,370,448 B / 28,429,529**
+  (−0.19 % / −1.96 %), peak 150,032,270, output SHA `be6a5ae5…` identical, ratchet no
+  regression.
+- Complete XSH runtime link (aarch64-unknown-linux-musl stock-musl bundle built from XSH
+  9dd90cb10f: 3,570 objects, 101,106,168 B; mold 3.1.0 flat relink oracle `2134b663…`,
+  37,735,000 B). Hybrid xld from `native-lex package --hybrid src/main.xsh` at the pin (1,376
+  of 1,467 functions compiled; 65 boundary sites in 30 functions): output 37,190,880 B
+  `a0052a84…` (544,120 B smaller than mold, −1.44 %), `verify.xsh` clean on both outputs,
+  `compare.xsh` equivalent semantics (segments 10, sections 30, symbols 129,559, entry
+  4,139,248). Direct exec, objects on local disk, host load 3.5–5.5 (three runs): wall
+  **5.27–5.37 s**, user 5.15–5.20 s, sys 0.26–0.29 s, peak RSS **639,824–642,140 KB**,
+  phase CPU ticks 444 of a 5.1 s phase wall: relocate 0.63, layout 0.77, icf 0.72, gc 0.70,
+  resolve 0.58, select 0.45, dynamic 0.31, load 0.32, emit 0.25, merge 0.23, prepass 0.18,
+  publish 0.05, stamp 0.01 s. The mold oracle on the same argv: 0.20 s wall, 0.015 s user,
+  18.8 MB peak RSS. An earlier 8303f25fb measurement (17.80 s / 619 MB) was taken at host load
+  ~40 and is superseded: re-run at the same low load, 8303f25fb is 5.29–5.67 s /
+  634,888–641,932 KB (output 37,040,264 B `fa45a2cf…`), so 9dd90cb10f is equal in time and
+  ~+5 MB in peak RSS. The previous recorded aarch64 w1 hybrid peak RSS was 922–933 MB (at
+  `6053696`) and 1,107–1,127 MB before it.
+- Native compilation latency (`native-lex package src/main.xsh` on xld main, sentry arm64,
+  host load ~12): at 9dd90cb10f `--hybrid` wall 1.53 s / user 1.36 s (1,376/1,467 compiled),
+  default wall 1.29 s / user 1.07 s (1,280/1,467 compiled, 187 interpreted), peak RSS
+  524–525 MB; 8303f25fb at the same load 1.55 / 1.34 and 1.34 / 1.07 (peak RSS 639 MB);
+  cca95d9c2 (load 16–18) 13.40 / 12.85 and 12.35 / 11.87 → **9.6× / 11.1× wall / user
+  (default) and 8.8× / 9.4× (`--hybrid`) vs cca95d9c2**, 8303f25fb ≈ 9dd90cb10f.
+
+Threadripper (x86_64) at this pin, after the owner released the host: the M3 lab image
+(`xld-lab:4dada226fed03269`, the same tag on both hosts) was rebuilt and `tools.sh check`
+passes, confirming the two x86_64 lock digest lines. Matrix clean: dynamic 433/433 · ladder
+36/36 · emulated ladder 36/36 · static 54/54, ratchet no recorded pass lost.
+x86_64 perf re-recorded at host load 17–21 (`1d37577`): wall **44,981 ms**, phase CPU ticks
+**4,143** (round 1; the cca95d9c2 record was 36,206 ms / 3,383 ticks at load 8–26 — this record
+is load-inflated), deterministic execution allocations **6,672,463,854 B / 26,914,170**
+(−0.19 % / −1.74 % vs cca95d9c2), peak 142,348,406, output SHA `15be7c19…` identical, ratchet
+no regression. Quality re-recorded at host load 17 (`9744bd6`): search 5,700/18/5 ms
+(interpreter / native / Rust), adler 708/39/0, wordmix 1,708/3/0, listsum 94/1/0, elfread
+3,000/38/1, merge 8,598/14/6; checksums unchanged; 9 of 10 kernel functions compile (a first
+sample at load 45 was re-run). Coverage header `4bcb1de`/`9dd90cb10f` (`0ba8f35`): **1,280 of
+1,467** functions compiled (87.25 %), **85.40 %** of exclusive time in compiled functions
+(cca95d9c2: 87.41 %), 27 of the top 30 hotspots compile.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
