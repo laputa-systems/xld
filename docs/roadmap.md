@@ -298,7 +298,15 @@ aarch64 perf 15.71 s / 1,499 ticks in a quiet slot (in-VM load 1), allocations a
 identical; quality re-recorded at load 18–29; coverage header `2dafa05`/`cca95d9c2`: 1,280 of
 1,467 functions (87.25%, 87.41% weighted); hybrid at the pin 1,376/1,467 compiled (65 sites / 30
 functions); the Darwin pair moves to 7090295ae0 (cca95d9c2 has Linux assets only; its Darwin build
-is queued in the separate release-darwin workflow). The
+is queued in the separate release-darwin workflow). Then `release-9dd90cb10f` (M3, 19 assets:
+darwin.hv Hypervisor.framework module + #1908 hv test fix, verified executable-byte cache,
+#1905/#1901/#1904, on top of 8303f25fb's #1857/#1852/#1849/#1887) at `4bcb1de` (image
+`xld-lab:4dada226fed03269`, aarch64 perf `21713c4`): `make check` 968, aarch64 matrix 395/395 ·
+36/36 · 36/36 · 46/46, aarch64 perf 15.00 s / 1,400 ticks (allocations −0.19 %/−1.96 %),
+hybrid package 1,376/1,467 (65 sites / 30 functions), arm64 complete XSH link 5.27–5.37 s /
+639–642 MB peak RSS (output `a0052a84…`, `compare.xsh` equivalent to mold), translation latency
+~9–11× faster than cca95d9c2 (1.29 s vs 12.35 s default); x86_64 checks wait for threadripper
+(held for the owner). The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they
