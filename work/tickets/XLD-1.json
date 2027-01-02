@@ -8,14 +8,15 @@
   "title": "Move xld past isolated qualification",
   "priority": "P2",
   "state": "open",
-  "problem": "conformance/units.tsv marks crabc-static, crabc-dynamic, buildlib, canary, self-host and macho as blocked. On 2026-12-29 the owner kept Crabc artifacts, the canary, self-hosting, Mach-O, production substitution and graduation blocked, and authorized only the non-production Buildlib experiment. The owner's steering of 2026-12-30 makes hardening parity a mandatory gate before any fleet canary: the static-Exec RELRO gap is fixed and conformance/units.tsv's hardening unit gates the canary.",
-  "recommendation": "Keep working the ready units. Units stay in conformance/units.tsv until STUF-312 moves them to typed tickets.",
+  "problem": "Six steps past isolated qualification wait for the owner. In order: qualify the Crabc static sysroot that the owner names (no artifact is pinned); qualify Crabc's loader and CRT, after the static sysroot and Crabc's own qualification; integrate xld into Buildlib as an opt-in linker, which changes another repository; run an isolated fleet canary, after the first and third steps; link the XSH runtime with xld and rebuild with it, after the canary; and qualify Mach-O arm64, a separate track. On 2026-12-29 the owner kept all of them, production substitution and graduation blocked, and authorized only the Buildlib experiment outside production. On 2026-12-30 the owner made hardening parity a gate before any canary, and the accepted hardening unit covers it.",
+  "recommendation": "Keep the hold. When the owner releases a step, file a ticket for it with its own checks. An experiment's result doesn't release one.",
   "done_when": [
-    "Each held unit is accepted, or the owner has dropped it."
+    "Each step is accepted with native `make score` and `make controls` receipts, or the owner has dropped it."
   ],
   "scope": [
-    "conformance/units.tsv",
-    "docs/roadmap.md"
+    "docs",
+    "conformance",
+    "evaluation/buildlib"
   ],
   "decision_ids": [
     "XLD-1/held-units"

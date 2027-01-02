@@ -37,14 +37,9 @@ bald-elf binary at `.work/tmp/bald-elf` (built from pin `021e02c5df`, recorded i
 the TSV header), and writes a TSV with wall time, RSS, output bytes and SHA-256
 per round. `sh dev/bald-repro.sh pins` validates the pin table.
 
-## Open items
+## Open work
 
-- Build or obtain `bald-elf` at the pin on both hosts; only `x86_64` is started.
-- Run the full Bald-vs-Wild-vs-mold scorecard workloads (`scripts/bench-scorecard.py`
-  in Bald) where the reference environment exists; record which workloads were not
-  reproduced here.
-- Port the ELF differential corpus selection and the independent validators into
-  an xld-side checker that never weakens the donor matrix.
+See [XLD-3](../../work/tickets/XLD-3.json).
 
 ## Measured so far (2026-12-27)
 
@@ -65,8 +60,7 @@ binary is glibc-dynamic and the fixture objects/sysroot are musl-static, which i
 but means the pinned numbers are not directly comparable to the lab-image run. Bald's reported
 scorecard is 1.38x mold (four threads) on its own workload matrix; this lane measures the xld
 runtime fixture, not that matrix, so no claim of reproduction or refutation of the scorecard is
-made yet. Next: run the pinned binary as a musl build (add a static-linking patch or a musl
-toolchain build) and then Bald's own scorecard workloads where inputs exist.
+made yet. See [XLD-3](../../work/tickets/XLD-3.json).
 
 ## Qualification run (x86_64, threadripper lab image, `qualify.xsh`)
 
@@ -124,5 +118,4 @@ An earlier aarch64 run of the same arms under host load 49-172 qualified structu
 only (all arms exit 0, verify/behavior ok, outputs identical) and its wall times were
 unusable.
 
-Pending: an AMD64 re-run in an exclusive window (the recorded x86_64 run saw load 12-19: mold
-67-123 ms against Bald 19-23 ms) and the published scorecard reproduction.
+Open work: [XLD-3](../../work/tickets/XLD-3.json).
