@@ -7,7 +7,7 @@
   },
   "title": "Keep mold as the production linker until the gates are met",
   "priority": "P1",
-  "state": "open",
+  "state": "closed",
   "problem": "The principal: retain mold as the production linker until performance, correctness and recovery gates are satisfied. The xld provider is an opt-in comparison linker; production substitution stays gated.",
   "recommendation": "Record the opt-in-only policy and the gates (performance, correctness, recovery) with their current status in docs/qualification.md and docs/roadmap.md; confirm no default linker path changes anywhere (Buildlib default mold, XSH crabc-linker.sh mold, XTTY mold) and add or extend a check that guards the default.",
   "done_when": [
@@ -19,5 +19,10 @@
     "docs/roadmap.md",
     "dev",
     "tests"
-  ]
+  ],
+  "resolution": "done",
+  "completion": {
+    "revision": "56cc3d41c6df392071553f1be012da81f7b16177",
+    "verified": "docs/qualification.md Rollout section records the opt-in comparison linker policy, the performance/correctness/recovery gates and the mold-stays-production rule; no default linker path changed (Buildlib crabc_cargo/crabc_ld default mold, XSH dev/crabc-linker.sh runs mold, XTTY mold); guards: make check's purity check forbids a foreign linker or subprocess in xld, and the Buildlib default-linker test is added in the XLD-16 provider PR."
+  }
 }
