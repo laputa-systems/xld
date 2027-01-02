@@ -1,12 +1,12 @@
-# native-quality	search	count=1000000	rounds=3	start_load=34.29
+# native-quality	search	count=1000000	rounds=3	start_load=22.45
 # columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
-run	search	1000000	interpreter	round=1	load=31.94	exit=0	wall_ms=5318	user_ms=5305	system_ms=1	max_rss_bytes=24412160	value=127497688
-run	search	1000000	xsh-native	round=1	load=31.94	exit=0	wall_ms=18	user_ms=16	system_ms=2	max_rss_bytes=24412160	value=127497688
-run	search	1000000	rust	round=1	load=31.94	exit=0	wall_ms=5	user_ms=5	system_ms=0	max_rss_bytes=24412160	value=127497688
-run	search	1000000	rust	round=2	load=31.94	exit=0	wall_ms=6	user_ms=6	system_ms=0	max_rss_bytes=24412160	value=127497688
-run	search	1000000	xsh-native	round=2	load=31.94	exit=0	wall_ms=17	user_ms=17	system_ms=0	max_rss_bytes=24412160	value=127497688
-run	search	1000000	interpreter	round=2	load=29.94	exit=0	wall_ms=5185	user_ms=5141	system_ms=8	max_rss_bytes=24412160	value=127497688
-run	search	1000000	interpreter	round=3	load=27.79	exit=0	wall_ms=5128	user_ms=5116	system_ms=0	max_rss_bytes=24412160	value=127497688
-run	search	1000000	xsh-native	round=3	load=27.79	exit=0	wall_ms=17	user_ms=17	system_ms=0	max_rss_bytes=24412160	value=127497688
-run	search	1000000	rust	round=3	load=27.79	exit=0	wall_ms=5	user_ms=4	system_ms=0	max_rss_bytes=24412160	value=127497688
-# end_load	27.79
+run	search	1000000	interpreter	round=1	load=20.97	exit=0	wall_ms=4783	user_ms=4760	system_ms=4	max_rss_bytes=24477696	value=127497688
+run	search	1000000	xsh-native	round=1	load=20.97	exit=0	wall_ms=15	user_ms=13	system_ms=1	max_rss_bytes=24477696	value=127497688
+run	search	1000000	rust	round=1	load=20.97	exit=0	wall_ms=4	user_ms=4	system_ms=0	max_rss_bytes=24477696	value=127497688
+run	search	1000000	rust	round=2	load=20.97	exit=0	wall_ms=4	user_ms=4	system_ms=0	max_rss_bytes=24477696	value=127497688
+run	search	1000000	xsh-native	round=2	load=20.97	exit=0	wall_ms=15	user_ms=14	system_ms=0	max_rss_bytes=24477696	value=127497688
+run	search	1000000	interpreter	round=2	load=19.61	exit=0	wall_ms=4933	user_ms=4874	system_ms=8	max_rss_bytes=24477696	value=127497688
+run	search	1000000	interpreter	round=3	load=18.36	exit=0	wall_ms=4923	user_ms=4902	system_ms=0	max_rss_bytes=24477696	value=127497688
+run	search	1000000	xsh-native	round=3	load=18.36	exit=0	wall_ms=16	user_ms=15	system_ms=1	max_rss_bytes=24477696	value=127497688
+run	search	1000000	rust	round=3	load=18.36	exit=0	wall_ms=5	user_ms=4	system_ms=0	max_rss_bytes=24477696	value=127497688
+# end_load	18.36

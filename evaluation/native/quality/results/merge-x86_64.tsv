@@ -1,12 +1,12 @@
-# native-quality	merge	count=10000	rounds=3	start_load=21.62
+# native-quality	merge	count=10000	rounds=3	start_load=15.25
 # columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
-run	merge	10000	interpreter	round=1	load=18.83	exit=0	wall_ms=6382	user_ms=6369	system_ms=1	max_rss_bytes=25452544	value=10465280000
-run	merge	10000	xsh-native	round=1	load=18.83	exit=0	wall_ms=13	user_ms=13	system_ms=0	max_rss_bytes=25452544	value=10465280000
-run	merge	10000	rust	round=1	load=18.83	exit=0	wall_ms=5	user_ms=5	system_ms=0	max_rss_bytes=25452544	value=10465280000
-run	merge	10000	rust	round=2	load=18.83	exit=0	wall_ms=5	user_ms=4	system_ms=0	max_rss_bytes=25452544	value=10465280000
-run	merge	10000	xsh-native	round=2	load=18.83	exit=0	wall_ms=12	user_ms=12	system_ms=0	max_rss_bytes=25452544	value=10465280000
-run	merge	10000	interpreter	round=2	load=17.56	exit=0	wall_ms=6390	user_ms=6377	system_ms=1	max_rss_bytes=25452544	value=10465280000
-run	merge	10000	interpreter	round=3	load=16.39	exit=0	wall_ms=6810	user_ms=6597	system_ms=2	max_rss_bytes=25452544	value=10465280000
-run	merge	10000	xsh-native	round=3	load=16.39	exit=0	wall_ms=12	user_ms=10	system_ms=1	max_rss_bytes=25452544	value=10465280000
-run	merge	10000	rust	round=3	load=16.39	exit=0	wall_ms=5	user_ms=4	system_ms=0	max_rss_bytes=25452544	value=10465280000
-# end_load	16.39
+run	merge	10000	interpreter	round=1	load=14.19	exit=0	wall_ms=6787	user_ms=6771	system_ms=2	max_rss_bytes=25370624	value=10465280000
+run	merge	10000	xsh-native	round=1	load=14.19	exit=0	wall_ms=13	user_ms=11	system_ms=2	max_rss_bytes=25632768	value=10465280000
+run	merge	10000	rust	round=1	load=14.19	exit=0	wall_ms=5	user_ms=5	system_ms=0	max_rss_bytes=25632768	value=10465280000
+run	merge	10000	rust	round=2	load=14.19	exit=0	wall_ms=4	user_ms=4	system_ms=0	max_rss_bytes=25632768	value=10465280000
+run	merge	10000	xsh-native	round=2	load=14.19	exit=0	wall_ms=12	user_ms=12	system_ms=0	max_rss_bytes=25632768	value=10465280000
+run	merge	10000	interpreter	round=2	load=13.21	exit=0	wall_ms=6557	user_ms=6541	system_ms=3	max_rss_bytes=25632768	value=10465280000
+run	merge	10000	interpreter	round=3	load=11.71	exit=0	wall_ms=6649	user_ms=6635	system_ms=0	max_rss_bytes=25632768	value=10465280000
+run	merge	10000	xsh-native	round=3	load=11.71	exit=0	wall_ms=12	user_ms=12	system_ms=0	max_rss_bytes=25632768	value=10465280000
+run	merge	10000	rust	round=3	load=11.71	exit=0	wall_ms=5	user_ms=5	system_ms=0	max_rss_bytes=25632768	value=10465280000
+# end_load	11.71
