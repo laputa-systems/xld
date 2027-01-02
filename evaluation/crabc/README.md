@@ -101,11 +101,11 @@ Recorded 2027-01-02 by `sh dev/crabc.sh` on the native hosts. Full per-case TSV 
 | `multi-pie` | static-pie | 303,328 | `42b1f0a3f3edfe50a391cebc46ceb643ff47dbfa42f50721db2b453608ad10b7` | 307,256 | `f3c850a83b70e1c0d07a318bf6b61550d42d00d235ba9d967db4c5805a5c7c9e` | known-tables(3) | true | pass | pass |
 | `multi-exec` | static-et-exec | 291,120 | `b5425a1a0e67a7de4095101f623f8d080360e3ebc7ed2f9c96ec141ee865398d` | 293,896 | `74e5e0a79e8f46b35b690e589b2f80cf90a62a663d1a6d8d9c489eec5b2d20ce` | equivalent | true | pass | pass |
 
-xld is 3,920-4,160 B smaller than mold on static PIE (-1.23% to -1.28%) and 2,776-2,960 B smaller on static Executable (-0.94% to -0.96%): the omitted empty tables. `compare.xsh` reports exactly three lines on static PIE (`.hash`, `.gnu.hash`, `.dynsym`; these static-PIE outputs have no differing `.dynstr`) and no line on static Executable.
+xld is 3,920-4,160 B smaller than mold on static PIE (-1.23% to -1.28%) and 2,776-2,960 B smaller on static Executable (-0.94% to -0.96%): the omitted empty tables. On aarch64 all ten cases also pass: xld is 256-720 B smaller than mold (-0.08% to -0.21%), with the same `known-tables(3)` static-PIE lines and `equivalent` static Executables. `compare.xsh` reports exactly three lines on static PIE (`.hash`, `.gnu.hash`, `.dynsym`; these static-PIE outputs have no differing `.dynstr`) and no line on static Executable.
 
 ### aarch64 (sentry ctrs native arm64 lab, gcc 15.2.0)
 
-`DOCKER_CONTEXT=ctrs sh dev/crabc.sh` at the branch head:
+`DOCKER_CONTEXT=ctrs sh dev/crabc.sh` at `6321137`:
 
 `# crabc-static	target=aarch64-unknown-linux-musl	revision=6321137df3a43a7b4f45b9ce6b242744eedb0903	xsh=xsh 0.0.1 (07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb)	gcc=gcc (Alpine 15.2.0) 15.2.0	archive_sha256=c3aee4fa92a7c41d6ff844d2c5fcdf6f07d176627a54e227dfbc3bad225ac6a9	archive_size=1997368	receipt_sha256=8373423bf48fdd9b471edd02536a77c282cec5b5a1940c8070f12f192b9b0769	manifest_sha256=c90baf4ab2955c3fe14414a3cd81a5688e47214e4a000474210284ddc42687f8	libc_sha256=5d9b0604e4603abb56c94e0876ba69dfd9383994ec5424c8fad86a6a3500a386	libc_members=1733	crt1_sha256=23240bb6b6ec48645d7b7137dea4e52ccd41c4275fbce1cb13439b04e740027b	rcrt1_sha256=d6b44fba4ff67e18ccc3310080308a7d09ddb2e128512956a95408b4d91e6a86	crti_sha256=b0049b4911f5f9acf26d7a48ca583b5994263e20a73129d33c37be6036594ddf	crtn_sha256=bb623e31762f8400a5fcee976978535c3b267d71978f8009bff8bc65eadf16e5	builtins_sha256=aaa735b2bcafeb0647b45c21b4bbb0dce17a1b5b02ae11d0391d6982d355e2a3	unwind_sha256=ab097cacf5c8a1f687637354ab5ddd4fe7669eb9e686bfdfb4ba9e95ba91548f	cases_sha256=89f8dd66fb6f206d2a6039a5a4a0577ede328e5c771ec7e8f8f9de3410487e65`
 
@@ -128,14 +128,14 @@ For static PIE outputs `compare.xsh` reports exactly the three mold-only empty t
 `.gnu.hash` and `.dynsym` (`known-tables(3)`); the suite's allowlist also admits `.dynstr`, which
 the Buildlib `xsht-crabc` link showed (three or four lines, never anything else). Both linkers
 build `.rela.dyn` and RELRO as `verify.xsh` requires. Static Executables compare as equivalent
-semantics with no line. xld's outputs are 2-4 KB smaller than mold's on these fixtures (the
-omitted tables); see the receipt row values.
+semantics with no line. xld's outputs are smaller than mold's on every fixture in both cells
+(256-720 B on aarch64, 2,776-4,160 B on x86_64; the omitted tables); see the receipt rows.
 
 ## What stays open
 
 - Acceptance is the coordinator's: `crabc-static` is `landed` in `conformance/units.tsv` with
-  the check `sh dev/crabc.sh`; the coordinator accepts after seeing the native runs on both
-  processors (`make score`/`make controls` are unaffected by this unit).
+  the check `sh dev/crabc.sh`; both native runs are recorded above, and the coordinator accepts
+  after reviewing them (`make score`/`make controls` are unaffected by this unit).
 - `crabc-dynamic` remains blocked on crabc's own loader/CRT qualification (see `docs/roadmap.md`
   and `conformance/briefs.md`).
 - No LTO, no C++/Rust std fixtures here — this cell is the static sysroot's C link surface (the
