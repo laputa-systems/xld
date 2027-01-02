@@ -1,0 +1,36 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-14"
+  },
+  "title": "Qualify the Crabc static sysroot",
+  "priority": "P2",
+  "state": "closed",
+  "problem": "XLD-1 held the Crabc static sysroot for the owner (no artifact was pinned). On 2027-01-02 03:19Z CoS steering acting for the owner released XLD-1: move xld past isolated qualification. The owner-named artifact is the Crabc static sysroot that XSH release 07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb pins in its dev/crabc.lock: crabc release 9e3b3d6cb8670098d07a99885dc77a82e5821e3d, crabc-static-<triple>-unknown-linux-musl.tar.xz (x86_64 f71ca9c5ab44dbc151fcfc5541214d9066946088128bac1be0945d1b9c1a6297 2,006,896 B, aarch64 c3aee4fa92a7c41d6ff844d2c5fcdf6f07d176627a54e227dfbc3bad225ac6a9 1,997,368 B) and the release's crabc-sysroot-receipts.json (8373423bf48fdd9b471edd02536a77c282cec5b5a1940c8070f12f192b9b0769, 672,425 B).",
+  "recommendation": "Pin the archives and receipts in crabc.lock, verify digests and the sysroot manifest and libc.a members against the XSH release receipts, and qualify xld static PIE and static Executable links against the sysroot on both native processors with verify.xsh, mold comparison and behaviour checks.",
+  "done_when": [
+    "crabc.lock pins the Crabc static archives and the XSH release receipts; sh dev/crabc.sh verifies them and runs the qualification on the native target.",
+    "Ten cases (five C fixtures, static PIE and static Executable) pass on x86_64 and on aarch64: byte-identical xld links, verify.xsh, compare.xsh equivalence and identical runtime behaviour.",
+    "make check passes and the receipts are recorded in evaluation/crabc/README.md."
+  ],
+  "scope": [
+    "crabc.lock",
+    "dev/crabc.sh",
+    "dev/lab/crabc.xsh",
+    "conformance/crabc.tsv",
+    "tests/crabc",
+    "evaluation/crabc",
+    "sources.lock.json",
+    "conformance/units.tsv",
+    "conformance/briefs.md",
+    "docs/qualification.md",
+    "docs/roadmap.md"
+  ],
+  "resolution": "done",
+  "completion": {
+    "revision": "PENDING",
+    "verified": "sh dev/crabc.sh passed 10/10 on x86_64 (threadripper, branch 3b321f8) and 10/10 on aarch64 (sentry ctrs, branch 6321137), xld outputs byte-identical, verify.xsh clean, compare.xsh equivalent (static Exec) or known-tables(3) (static PIE), behaviour identical; xld smaller than mold by 3,920-4,160 B static PIE and 2,776-2,960 B static Exec (x86_64) and 256-720 B (aarch64); make check 970 passed on both hosts; receipts in evaluation/crabc/README.md"
+  }
+}

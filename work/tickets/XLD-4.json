@@ -1,0 +1,21 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-4"
+  },
+  "title": "Measure native compilation coverage",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The native-coverage unit remains pending: xld needs end-to-end profile-weighted coverage and translator admission measurements on the unchanged linker.",
+  "recommendation": "Re-record the profile and unlock ranking for the pinned translator; do not rewrite xld to fit translator limits.",
+  "done_when": [
+    "Run sh dev/native-coverage.sh pins and sh dev/native-coverage.sh measure with the profile, compiled names and interpreted lines, and record the result."
+  ],
+  "scope": [
+    "evaluation/native",
+    "dev/native-coverage.sh",
+    "docs/roadmap.md"
+  ]
+}

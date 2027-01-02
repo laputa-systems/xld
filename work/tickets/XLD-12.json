@@ -1,0 +1,22 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-12"
+  },
+  "title": "Resolve IFUNC support and boundary symbols",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The known gap leaves __rela_iplt_start and __rela_iplt_end absolute zero because STT_GNU_IFUNC is not implemented; donor IFUNC cases are excluded or skipped.",
+  "recommendation": "Determine the admitted donor and ABI behavior before implementing or explicitly retaining this limitation; never count excluded cases as accepted.",
+  "done_when": [
+    "Run make check and sh dev/cases.sh ladder/19-linker-symbols; add direct IFUNC qualification before claiming support."
+  ],
+  "scope": [
+    "src",
+    "tests",
+    "conformance",
+    "docs"
+  ]
+}

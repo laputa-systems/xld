@@ -52,11 +52,6 @@ sed "s/${tab}a${tab}pending/${tab}a${tab}landed/" "$work/units" >"$work/bad"
 rejects "a unit landed before what it needs" ledger "$work/bad"
 sed 's/^b/c/' "$work/units" >"$work/bad"
 rejects "a unit without a brief" ledger "$work/bad"
-starts() { awk -v mode=field -v field=blocked -v unit=b -v claims=a -v briefs="$work/briefs" -f dev/ledger.awk "$1" >"$work/reason"; ! grep -q . "$work/reason"; }
-printf 'a\tcheap\t-\tpending\tsrc/x/\ttrue\nb\tcheap\t-\tpending\tsrc/\ttrue\n' >"$work/units"
-rejects "a claim on files another unit is writing" starts "$work/units"
-sed "s,\(src/[x/]*\),+\1," "$work/units" >"$work/shared"
-accepts "two claims on shared files" starts "$work/shared"
 
 # Packs.
 printf 'pack-a\t^known\n' >"$work/packs"

@@ -1,6 +1,6 @@
 # Briefs
 
-One section per unit of `units.tsv`. `make brief UNIT=name` prints it with the unit's row. General rules are in `docs/hillclimb.md`.
+Historical briefs for accepted or landed units in `units.tsv`. Open work is in `work/tickets/`.
 
 ## options
 
@@ -727,38 +727,10 @@ Experimental columnar symbol and relocation tables using XSH dense scalar lists:
 
 Needs an XSH release whose pin carries `bytes.read_le`/`read_be`/`read_signed`, `bytes.with_le`/`with_be`/`with_bytes` (in-place copy-on-write writes), `Path.name_bytes`/`basename_bytes`/`ext_bytes`/`with_ext_bytes`, `FsEntry.name_bytes` and shared/frozen list iteration (XSH master `12107b5fc`). Once `tools.toml` is bumped to that release and both lab images are rebuilt and the lab locks refrozen: replace `bytes.unpack_le`/`unpack_be` in the hot paths with the allocation-free `bytes.read_le`/`read_be` (start with `src/elf/fields.xsh` and `src/elf/object.xsh`'s relocation reader), use in-place `bytes.with_le`/`with_bytes` in `src/reloc/apply.xsh`'s `relocated` buffer construction where the bytes are uniquely owned, and use the byte-native `Path` accessors in `src/io/host_paths.xsh`. Keep output bytes identical (the ratchet's output SHA-256 must not move), add `tests/elf/fields_test.xsh`, re-run `make check`, the native scores on both processors and `make perf --record` on both hosts, and record the per-phase deltas against the `ceb66f6` baseline in `docs/performance.md` and `conformance/perf.tsv`.
 
-## bald-frontier
-
-Evaluation lane for Bald (`kevinheavey/bald`), a pinned research reference and performance competitor, never a donor or oracle: mold stays the primary donor. Independently reproduce Bald's benchmarked numbers at the benchmarked pin in `evaluation/bald/pins.tsv` (`021e02c5dfd30f9225bf32293f0b38f5630bf27a`) and evaluate its ELF differential corpus and independent validators, without touching `conformance/cases.tsv` or `conformance/passing.tsv`. First slice: `sh dev/bald-repro.sh measure` runs the runtime fixture through mold, bald-elf and xld in paired alternating rounds at the same thread count and records wall time, RSS and output SHA-256 with the pin in the header; compare the mold-relative ratio with Bald's reported figure. Next: port Bald's A/A controls and raw-sample reporting, then run its ELF differential cases and validators against xld outputs and file discrepancies as independent findings decided by the authority hierarchy in `docs/qualification.md`.
-
-## native-coverage
-
-Profile-weighted native compilation coverage of the unchanged linker, the canonical XSH native metric (principal steering): the share of exclusive CPU time, from `xsht profile --json` of `xsh src/main.xsh` on the runtime fixture, spent in functions `native-lex package` compiles, including the interpreter-to-native boundary overhead once it can be measured. `evaluation/native/coverage.xsh` computes it from the profile, the compiled names and the `interpreted:` lines, and ranks translator admission gaps by the exclusive time they would unlock (start with Bytes parameters, module-qualified calls, comprehensions, record iteration, enum tags and Result patterns on the actual top hotspots). Re-record `evaluation/native/coverage.tsv` at every pin (`sh dev/native-coverage.sh record ...`), rebuild `native-program` after each translator tranche and measure the end-to-end fixture change; never rewrite xld code to fit translator limits.
-
 ## crabc-static
 
 Outcome: the pinned Crabc static sysroot qualifies as a target cell. `crabc.lock` pins the static archives and the XSH release receipts that XSH `release-07c42cdad` names (crabc release `9e3b3d6cb8670098d07a99885dc77a82e5821e3d`; x86_64 `f71ca9c5…` 2,006,896 B, aarch64 `c3aee4fa…` 1,997,368 B). `sh dev/crabc.sh` fetches the archive and receipts with digest checks; `dev/lab/crabc.xsh` extracts the archive inside the lab, verifies the sysroot manifest (every listed file's SHA-256, no unlisted entries), the receipts and every `libc.a` member against the release receipts, and mirrors the sealed driver's static PIE (`rcrt1.o`, `-static -pie`) and static Executable (`crt1.o`, `-static`) link plans. It compiles `tests/crabc/` fixtures with the driver's compile flags, links every row of `conformance/crabc.tsv` twice with xld and once with mold 3.1.0 on the native host, and requires byte-identical xld outputs, `verify.xsh` acceptance, `compare.xsh` equivalence or only the known static-PIE table omissions, and identical runtime behaviour. Receipts and explicit omissions are in `evaluation/crabc/README.md`.
 
-## crabc-dynamic
-
-Qualify crabc's loader and CRT. The owner-named release `9e3b3d6cb8670098d07a99885dc77a82e5821e3d` publishes `crabc-dynamic-<triple>-unknown-linux-musl.tar.xz` for both targets (x86_64 `5c964a96…` 2,275,348 B, aarch64 `26715898…` 2,407,108 B) with `lib/ld-crabc-<machine>.so.1`, `usr/lib/libc.so`, `Scrt1.o`, `crabc-dynamic-attach.o` and `crt1.o`, and buildlib's `crabc.acquire`/`shared_link` already verify that layout. The product's `dynamic-product-state.json` reports `campaign_complete: false` and `allocator_promoted: false`, so crabc's own loader/CRT qualification is still open and this unit stays blocked on it. When it clears, pin the dynamic archives and qualify xld links that name the loader and libc in isolated roots (interpreter, RELRO/BIND_NOW, GNU properties, TLS, init/fini arrays, loader lifecycle) per `docs/qualification.md`.
-
-## buildlib
-
-Opt-in buildlib integration on disposable builds. buildlib currently links with mold or ld.lld; its Crabc static/dynamic acquisition and link receipts live in `src/buildlib/xsh/crabc*.xsh`, and it has no xld provider or adapter. xld's CLI already takes the captured C and rustc argvs of the non-production experiment (`evaluation/buildlib/README.md`). Next step: with an approved change to the buildlib repository, add an explicit per-task xld linker provider (compiler-driver adapter, no global symlink), include engine/runtime/sysroot in cache keys, record dual-link receipts and explicit mold rescue, and run it on a disposable build clone.
-
 ## hardening
 
 Hardening parity is a gate before any fleet canary. `dev/lab/verify.xsh` rejects an image whose `PT_GNU_RELRO` is missing, is not page aligned at its end, does not cover the sections the loader makes read-only after relocation (`.data.rel.ro*`, `.dynamic`, `.got`, `.got.plt` under BIND_NOW, `.toc`, `.openbsd.randomdata`, the init/fini/preinit arrays, `.tdata`), is not covered by a load segment or lacks the `.relro_padding` zero tail, whose BIND_NOW request leaves `.got.plt` outside the region, or whose static PIE has no `.rela.dyn`; `dev/lab/verify-controls.sh` mutates a good image into each failure. A static Executable gets the same RELRO region and section order as the position-independent kinds, as the donor's default `-z relro` produces.
-
-## canary
-
-Isolated fleet canary. Gated on `buildlib`, `performance`, `crabc-static` and `hardening`: `hardening` and `crabc-static` now pass their checks, but buildlib is not integrated and the measured links remain far outside the canary performance targets (workload 1 is ~48-58x mold wall time at ~4.2x RSS; workload 2 lua is ~5x wall at ~6x RSS). No canary is proposed until buildlib provides the opt-in dual-link path and the performance gate is met on representative links.
-
-## self-host
-
-Link the XSH runtime with xld, and rebuild with it. The non-production Buildlib workload 1 already links the complete XSH runtime closure with xld for x86_64 and aarch64 and its outputs run (`xsh --version` and the smoke checks are identical; `evaluation/buildlib/README.md`). Once the canary gate clears, the next step is Stage 2/3: run the xld-linked runtime to re-link identical inputs, compare canonical outputs and behaviour, and verify recovery with the seed. Full source-bootstrap Stage 4 — linking XSH artifacts directly from the typed API with no external linker — stays blocked on XSH native/AOT object emission; the translator currently packages hybrid functions, not standalone objects.
-
-## macho
-
-Native Mach-O arm64, a separate track. Owner-scoped only: a separate SDK/ABI, code signing, dyld and runtime gates precede implementation, and the donor's `macho/` is beta. No xld Mach-O work starts before the ELF gates and an explicit owner scope; this unit stays blocked. Next step is owner scoping of the target, toolchain and signing environment.

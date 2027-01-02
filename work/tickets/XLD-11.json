@@ -1,0 +1,22 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-11"
+  },
+  "title": "Harden judge and standards follow-ups",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The standards review left shellcheck suppressions, shell wrappers, and cases-table validation including duplicate-row detection for a later pass. Signal handling and atomic staging await an XSH signal API.",
+  "recommendation": "Review the remaining findings against the documented deliberate contracts; preserve all existing judge checks.",
+  "done_when": [
+    "Run make controls and make check after resolving the applicable findings."
+  ],
+  "scope": [
+    "dev",
+    "tests",
+    "docs",
+    "src"
+  ]
+}

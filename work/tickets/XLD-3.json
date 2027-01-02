@@ -1,0 +1,23 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-3"
+  },
+  "title": "Qualify the Bald evaluation frontier",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The bald-frontier unit remains pending: the pinned benchmark has no aarch64 musl build, the AMD64 run was noisy, and the scorecard and ELF differential corpus and validators are not reproduced. See evaluation/bald/README.md.",
+  "recommendation": "Use Bald only as an independent reference; mold remains the donor. Preserve the frozen case and passing ledgers.",
+  "done_when": [
+    "Run sh dev/bald-repro.sh pins and sh dev/bald-repro.sh measure with the benchmark pin; record qualified paired A/A results on both architectures or identify unavailable inputs.",
+    "Reproduce the published four-thread scorecard workloads where inputs exist, documenting omissions and the AMD64 exclusive-window rerun.",
+    "Evaluate the ELF differential corpus and independent validators without changing conformance/cases.tsv or conformance/passing.tsv, and record discrepancies under the qualification authority hierarchy."
+  ],
+  "scope": [
+    "evaluation/bald",
+    "dev/bald-repro.sh",
+    "docs/roadmap.md"
+  ]
+}
