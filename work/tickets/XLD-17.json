@@ -7,7 +7,7 @@
   },
   "title": "Exercise the opt-in xld provider on the XSH and XTTY Crabc qualification workloads",
   "priority": "P1",
-  "state": "open",
+  "state": "closed",
   "problem": "The XSH Crabc workload links through dev/crabc-linker.sh with mold (dev/libc.xsh, XSH_LIBC=crabc) and the XTTY Crabc workload through scripts/build-crabc.sh / scripts/test-crabc.sh / scripts/qualify-container.sh. Step 3 of the principal's chain is to exercise the opt-in xld provider from XLD-16 on these existing workloads.",
   "recommendation": "With the Buildlib xld provider available, link the XSH Crabc runtime workload and the XTTY Crabc workload with xld on both native architectures (x86_64 threadripper, aarch64 sentry ctrs), dual-link compare the outputs with mold (digests, verify.xsh, compare semantics, behaviour/tests) and record the receipts; file or fix what fails.",
   "done_when": [
@@ -19,5 +19,10 @@
     "xsh dev/crabc-linker.sh",
     "xtty scripts",
     "xld docs/roadmap.md"
-  ]
+  ],
+  "resolution": "done",
+  "completion": {
+    "revision": "bd18dbdebf477aebf015b0d507fda21d84fd2b0a",
+    "verified": "Receipts in evaluation/crabc-consumer/README.md (with sources.lock.json, provider receipts and compressed traces). Buildlib crabc_cargo --xld xld-src-1cc093b (xld 1cc093b2, Buildlib 912da86, XSH interpreter release 752192c27) linked the XSH xsh/xsht verification products (XSH 263b650f PR #1985, Crabc 327afdb7) on x86_64 (threadripper) and aarch64 (sentry ctrs), and the XTTY xtty release product (XTTY c56101fd PR #20, Zig 0.17.1 engine 4bb87ecb) on both arches, dual-linked against mold 3.1.0 through the same provider. xld is 2.43%/2.38% (xsh/xsht x86_64), 1.37%/1.40% (xsh/xsht aarch64), 1.60% (xtty x86_64) and 0.37% (xtty aarch64) smaller. verify.xsh exit 0 on every output; compare.xsh lists only the known static-PIE table omissions (.hash/.gnu.hash/.dynsym) and, on x86_64 only, the __tls_get_addr undefined-strong line present in both builds; behavior (--version/--build-info, xsh script run, xsht check/highlight/ast/--help, xtty headless PTY signal plus byte-identical 4,800,017 B frame) matches mold. Provider receipts record linker: xld 1cc093b2... with archive and xsh digests (xsh/xsht) or the trace linker header (xtty, which links the prebuilt std and so has no --binary receipt). No xld defect found; default linker paths unchanged (mold)."
+  }
 }
