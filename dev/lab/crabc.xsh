@@ -200,7 +200,7 @@ proc verify_manifest(sysroot: Path, triple: Str, arch: Str) -> Result[ManifestDo
     let display = entry.path.display()
     if display == sysroot.display() or !display.starts_with(prefix) { continue }
     let relative = display.byte_slice(prefix.byte_len())
-    if entry.kind == "directory" { continue }
+    if entry.kind == "dir" { continue }
     if entry.kind != "file" { fail f"crabc: sysroot has a non-regular entry {relative}" }
     if relative == "share/crabc/manifest.json" { continue }
     if relative not in files { fail f"crabc: sysroot has an unlisted file {relative}" }
