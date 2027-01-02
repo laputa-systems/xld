@@ -60,7 +60,7 @@ END {
     }
     for (id in section) if (!(id in states)) err("brief for unknown unit " id)
     if (bad) exit 2
-    if ((mode == "brief" || mode == "field") && !(unit in states)) { err("no unit " unit "; see make next"); exit 2 }
+    if ((mode == "brief" || mode == "field") && !(unit in states)) { err("no historical unit " unit); exit 2 }
     if (mode == "check") { print "ledger: " count " units, consistent"; exit }
     if (mode == "field") {
         if (field == "check") print check[unit]

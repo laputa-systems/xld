@@ -83,7 +83,7 @@ present is still checked, and the BIND_NOW rule is not applied.
 failure (RELRO header removed, memory size below file size, end inside a page, start after its
 first section, `.relro_padding` removed, padding short of the page end) and requires every
 mutation to be rejected while the good image is accepted; `make controls` runs it in the lab.
-`conformance/units.tsv` adds the `hardening` unit (`make controls`) and `canary` now depends on
+`conformance/units.tsv` records the accepted `hardening` unit (`make controls`); [XLD-8](../../work/tickets/XLD-8.json) requires
 it; `docs/qualification.md` states the gate.
 
 ## Workloads

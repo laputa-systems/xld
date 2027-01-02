@@ -4,12 +4,11 @@ For a worker with one unit. Coordinators read `coordinating.md`.
 
 ## The loop
 
-1. `make brief UNIT=name` in your worktree prints the outcome, the files you may write, and the check that decides.
-2. Read `docs/architecture.md`, then the files the brief names. The donor's source is `.work/src/mold`: read how it does the thing before you write.
-3. Make the smallest change that turns something green. Run it, commit, repeat.
-4. `make unit UNIT=name` runs the native checks and the unit's own check. Done means it exits 0.
-5. `make regress` runs only the recorded passes and fails if one is lost.
-6. `git fetch origin && git merge origin/main`, solve conflicts by keeping both sides' behavior, repeat steps 4 and 5, `sh dev/scope.sh name`, and push your branch `hill/name`.
+1. Read the typed ticket in `work/tickets/` for its outcome, scope, prerequisites and checks.
+2. Read `docs/architecture.md`, then the files the ticket names. The donor's source is `.work/src/mold`: read how it does the thing before you write.
+3. Make the smallest change that turns something green. Run its named checks, commit, repeat.
+4. `make check` runs native checks; `make regress` runs only recorded passes and fails if one is lost.
+5. Follow the existing usr orchestration for integration. Never infer authorization from a ticket or remove a hold yourself.
 
 ## Commands
 
@@ -39,7 +38,7 @@ After `make cases` or `make score`, each case's full output is under `.work/case
 - An option, section type or relocation that is not implemented is refused by name with `failure.unsupported`. Silently ignoring one is the worst defect here.
 - The same inputs give the same bytes: no clock, randomness, path or map order in the output, unless the option asks for it.
 - Nothing in an input file is trusted: check every offset, count and index. A runtime error is a defect, also on garbage.
-- Files marked `+` in your brief are shared. Keep changes there small, put new code in new files, and leave files alone that another unit claims without a `+`.
+- Respect the ticket scope and active reservations. Keep shared-file changes small.
 - Tests state behavior: inputs and the bytes or failure expected. Commit them with the code.
 - Code taken closely from the donor keeps its MIT notice at the top of the file.
 - Comments: `##` on exported items, and constraints from outside the code. No narration.

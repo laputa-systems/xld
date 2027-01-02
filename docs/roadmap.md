@@ -34,11 +34,11 @@ Existing substrate to inspect/reuse before writing: XSH src/modules/bytes.rs, fs
 
 ## Units and gates
 
-`conformance/units.tsv` is the only list of units, their dependencies, owners and state; `conformance/briefs.md` describes each. `make next` and `make status` read them. Order: the ladder up to static musl, then static PIE and the dynamic outputs, then one pack of donor cases per feature, then the gates.
+Open work is in [typed tickets](../work/tickets/); owner holds are in [decisions](../work/decisions/). `conformance/units.tsv` and `conformance/briefs.md` retain accepted and landed historical evidence, not a queue.
 
 - `static-gate`: every ladder and static case passes natively on both processors, with the same bytes from every host.
 - `dynamic-gate`: every counted case passes natively on both processors.
-- `performance` starts after `static-gate`. The crabc units, buildlib integration, the canary, self-hosting and Mach-O need the owner.
+- The crabc, canary, self-hosting and Mach-O holds are in [XLD-1](../work/tickets/XLD-1.json); Buildlib integration is [XLD-7](../work/tickets/XLD-7.json).
 
 ## Integration and bootstrap independence
 
@@ -56,7 +56,7 @@ Pins: `021e02c5dfd30f9225bf32293f0b38f5630bf27a` (2026-12-13, the benchmarked re
 
 Bald self-reports ELF 1.60x mold and Mach-O 1.65x ld on its own methodology. That methodology is strong and is what the evaluation lane borrows: A/A controls, paired order-balanced measurements, confidence intervals, Holm-adjusted multiple comparisons, held-out workloads, cold and warm separately, descendant process completion, executing outputs, independent sessions. Its fixed four-thread ELF scorecard: Bald 1.38x mold, Wild 0.98x; by workload Rust driver 1.70x, Zed debug 1.85x, Bevy dylib 1.78x, mold itself 1.19x, C++ LTO 1.15x, ThinLTO 0.96x; Bald loses on single-threaded archives and ThinLTO. Caveats carried with it: 23,430 files (8,207 Rust, 6,047 Lean), created October 2026, recent CI failures, a documented silent `.gnu.linkonce.*` mislink bug, and control proofs that were brittle digests (124 commits changed digests without finding a defect) now being replaced by semantic theorems. Its outputs are one independent reference, never an oracle on their own.
 
-Absorption, in priority order: benchmark methodology and A/A controls (immediate); ELF differential test corpus (immediate); independent output validators (immediate); parallel symbol resolution and relocation algorithms; dense indexed representations; incremental linking (experimental); content-addressed parsed-object reuse; semantic Lean proofs; SIMD-accelerated parsing and symbol processing; Mach-O research (later). PE/COFF and further architectures are out of scope.
+Research directions include benchmark methodology, differential tests, independent validators, parallel symbol resolution and relocation algorithms, dense indexed representations, experimental incremental linking, content-addressed parsed-object reuse, semantic Lean proofs and SIMD-accelerated parsing. Open evaluation work is [XLD-3](../work/tickets/XLD-3.json). PE/COFF and further architectures are out of scope.
 
 ### Incremental linking research objective
 
@@ -79,290 +79,11 @@ Recorded xld is still about two orders of magnitude below the first rung: at the
 
 ### Evaluation lane
 
-Unit `bald-frontier` independently reproduces Bald's benchmarked numbers at pin `021e02c5df` and evaluates its ELF differential corpus and independent validators. It runs outside the correctness gates: it never edits `conformance/cases.tsv` or `conformance/passing.tsv`. Start with the same workload objects and flags across mold, Bald and xld at the same thread count, paired interleaved runs with A/A controls, recording pins, host, load and raw samples.
+[XLD-3](../work/tickets/XLD-3.json) covers Bald evaluation. It runs outside the correctness gates and never edits the frozen case or passing ledgers.
 
-## Status
+## Results
 
-The campaign is running. main holds the judge, the lab for both processors, a linker for static executables, static PIE with musl, static TLS, `-r`, dynamic PIE, shared libraries and `dlopen`, and the static donor pack cases.
-
-### Handoff (2026-12-30, final wind-down)
-
-**State.** main `ae3147b` (== origin/main); XSH pin `release-72cf45b24b4dbb02ef9ff7f34cef86637dbacdd2`
-(tools.toml, lab locks, perf baselines, quality, coverage). Branches: `origin/pin-82c` at `af71beb`
-(incomplete next-pin bump, below). No worktrees, no dirty checkouts. Hosts: sentry is the only
-macOS host (m1-max carries nothing of XLD); threadripper held the x86_64 build/measurement
-scratch. `.work/` is disposable and recreated by `make check` (`dev/setup.sh`) and `dev/lab.sh`
-(lab image `xld-lab:*` rebuilt on demand).
-
-**Shipped in the last session** (all on main, pushed):
-- memory round `a731256`/`f4f5cbc`: `relocate_and_pack` (relocated pieces die in its frame) and an
-  early relocation-table clear before serialize; w1 musl hybrid peak RSS 775.0 → 766.4 MB; probe
-  attribution in `evaluation/buildlib/README.md`.
-- hardening round `bec088b`…`ae3147b`: static Executables get the donor's RELRO layout (`ordered =
-  pie or Exec or Static`; `.relro_padding` after a trailing `.tbss`); `dev/lab/verify.xsh` checks
-  RELRO coverage/alignment/padding, BIND_NOW and static-PIE `.rela.dyn` (with `--no-relro` for
-  `-z norelro` links); `verify-controls.sh` 17 mutations; the `hardening` unit gates `canary`;
-  aarch64 fleet receipts for xsht, stuff, jaq, fz, xgit; fixture perf baselines re-recorded at the
-  RELRO layout (x86_64 35,762 ms / 3,418 ticks, sha `15be7c19…`; aarch64 16,195 ms / 1,505 ticks,
-  sha `be6a5ae5…`; `compare.xsh` equivalent to mold); docs/qualification.md gate paragraph,
-  docs/performance.md note.
-- earlier in the session: pin `72cf45b24` (`091b78b`…`8cef832`), relro padding `da2fb60`,
-  static-PIE dynstr `0fec2c4`, `icf.fold` compile `40f5e35`, workload 4 receipts `68ba0d3`/`aaf2ed5`.
-
-**In flight — XSH `release-82c0f8037fe2991fd9175463bff5958a47241e33`.** Carries step 3c (#1842
-`ExprModuleCall`: xld hybrid compiles 1,368 → **1,376 of 1,467**; `link.build_report`,
-`separate_debug.split`, `io/entropy.secure`, `io/files.publish_stdout`, `io/host_paths.host`,
-`io/scripts.present` compile; 15 → 0 `ExprModuleCall` refusals) and 3d (#1841 SqliteDb, unused by
-xld) on top of 72cf45b24. Linux assets are published and verified: xsh x86_64-linux-musl
-31,745,000 `7b02608ca2fb9f78ca6358ccdbb90f90fbf6dc7c1e9b417d487ee7829e90c35c`, xsh aarch64-linux-musl
-25,093,192 `b54fb9c47268224ddd02f1bba93ee4452e488ed7fe1dead96a6b57dad141aeb9`, xsht x86_64-linux-musl
-47,880,808 `ce0f829a84b180eda245dd22a8440ad6679fdcd7eb9f9553cd406500a0e41dc8`, xsht aarch64-linux-musl
-35,904,712 `63ede4af64de0112c0f0f4c636576f87dab535d955d792e9aa91a1825de3e232`, SHA256SUMS 305 B
-`4c50af9b59e6d58754498499c1b90bb3f6134306a5a1fd454dcdc226a7a015ca`. **The Darwin assets are
-missing**: release run 52843599246 failed `Package aarch64-apple-darwin` (the runner on m1-max was
-stopped mid-build during the wind-down) while the Linux pre-release published; the XSH captain
-reran the failed job (attempt 2 was queued at wind-down). Branch `origin/pin-82c` (`97297f2`:
-`af71beb` bumps `tools.toml`'s revision and the four Linux entries, `97297f2` records the locks)
-leaves the two `aarch64-apple-darwin` entries pointing at 72cf45b24, so **do not merge it until
-they are amended**. Its 23:11Z pin pass built `xld-lab:569105234f16eb75` on both hosts and both
-matrices ran clean at 82c0f8037 (x86_64 433/433 · 36/36 · 36/36 · 54/54 on threadripper, aarch64
-395/395 · 36/36 · 36/36 · 46/46 on sentry, ratchet no loss); the lock files are in the branch. Not
-done for 82c: Darwin digests, perf/quality/coverage re-records, docs pin section.
-
-**Resume the pin** when `release-82c0f8037…` has 19 assets: fetch the two Darwin sizes/digests, fix
-the `[targets.aarch64-apple-darwin]` and `[xsht.aarch64-apple-darwin]` entries in `tools.toml` on
-`pin-82c`, fast-forward main, then repeat the 72cf45b24 sequence (docs/performance.md "Pin
-`release-72cf45b24`", commits `091b78b`, `aa8fe84`, `07e5815`, `8c56abd`, `8cef832`): `sh
-dev/lab.sh true` (rebuilds the lab image from tools.toml), `sh dev/lab.sh sh -c "sh
-dev/lab/tools.sh write; sh dev/lab/tools.sh check"` (locks), matrices (`XLD_JOBS=8 sh dev/score.sh`
-on threadripper; `DOCKER_CONTEXT=ctrs XLD_JOBS=4 sh dev/score.sh` on sentry arm64), `sh dev/perf.sh
---target x86_64 --rounds 3` then `--record`, `.work/tools/xsh dev/perf-report.xsh -- record
-conformance/perf.tsv .work/tmp/perf-x86_64.tsv`, `XSH_REPO=… XSH_REF=82c0f8037… QUALITY_IMAGE=…
-QUALITY_TARGET=… sh dev/quality.sh --rounds 3 --record` (x86_64), a `native-lex package --hybrid
-src/main.xsh` for the coverage header (and the hybrid compiled count), the docs section; aarch64
-perf only in a quiet slot. `bump_tools.py` is in scratch only (`.work` is disposable; the six
-lock/perf/quality/coverage commands above are in `dev/`).
-
-**Blocked on the owner** (`work/tickets/XLD-1.json`, `work/decisions/xld-1-held-units.json`):
-canary (now also gated on the accepted `hardening` unit), buildlib, crabc-static, crabc-dynamic,
-self-host, macho. XSH-side pending: #1849, #1852 (bytes.zero Arc-direct), #1857.
-
-**Storage after the wind-down cleanup** (bounded cleanup, sentry + threadripper; m1-max was not
-touched — XLD has nothing there). Removed: sentry `xld/` `.work` (620 MB: scratch, `.work/tools`,
-donor src, runtime fixture, pin logs/scripts) and the ctrs `xld-lab` images `f96f026113791b92`
-(72cf45b24) and `569105234f16eb75` (82c0f8037); threadripper `native-lane` (11.2 GB: lane clone,
-`xsh-*` checkouts and cargo targets, binaries), `~/fleet-link` (3.3 GB: workload 1 bundle, objects,
-xld-src), `~/w2` (2.8 GB: fleet builds), the XLD lane scratch (`icf-opt` 3.0 GB, `mem-eff` 3.8 GB,
-`perf-phases` 2.7 GB, `prof-oracle` 1.5 GB, `xsht-prof` 5.7 GB, `icf-matrix`, `fix-check`,
-`dynstr-check`, `probe-main`, `w1-sample-out`, their scripts), the `/tmp` pin/measurement scripts,
-and the four threadripper `xld-lab` images (569105234f16eb75, f96f026113791b92, cb1dd505a5154b58,
-7d510da222244a32), and the threadripper `~/fleet-link` remnant and xld `.work/tmp` (103 MB);
-threadripper disk went 136 → 236 GB free. Everything removed is rebuildable from
-the repo: `.work` by `make check`/`dev/lab.sh`, the lab images by `dev/lab.sh`, the lane clone by
-`git clone` of the lane repo. Kept: the repos themselves (`~/repos/laputa-systems/xld`, `xsh` and
-the other fleet repos on sentry; the frameworks/other threads' scratch on threadripper such as
-`~/work`, `~/xsht-probe`, `~/native-trial-*`, shared `xsh-test` images, kache daemons — not
-XLD's to remove); origin branches `main` and `pin-82c`; `conformance/passing.tsv` receipts.
-
-### Where it stands
-
-98 units: 60 accepted, 30 landed, 2 pending (`bald-frontier`, `native-coverage`) and 6 blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
-
-| Suite | aarch64 | x86_64 |
-| --- | --- | --- |
-| Own ladder | 36 of 36 | 36 of 36 |
-| Donor, static | 46 of 46 | 54 of 54 |
-| Donor, dynamic | 395 of 395 | 433 of 433 |
-
-`pack-non-utf8` landed at `99bfed0` and was accepted: XLD adopts XSH's byte-native argv (`proc main(...argv: List[Bytes])`, already in the pinned `be6de066` release), decodes argument, response-file, linker-script and archive name bytes with the bijective ELF name codec, and restores the bytes at every filesystem boundary and in emitted tables (`src/io/host_paths.xsh`). `static-gate` and `dynamic-gate` are accepted; every admitted donor and ladder case passes natively on both processors, and all landed packs are accepted. The 29 landed units are the components (`inputs`, `got`, `gc`, `dynamic-pie`, `shared-library`, `pack-static`, etc.) that the gates build on.
-
-Since the first dynamic slice, roughly forty pack and follow-up units landed: scripts/version/export/needed/relocatable/relr/TLS/diagnostics/map/emit-relocs/hardening/files/gc/icf/strip/gdb-index/debug-sections/weak/archives/dynamic/thunks/section-placement/copyrel-plt families, plus amd64 follow-ups (`pack-amd64-pie-copyrel`, `pack-amd64-misc`, `pack-amd64-exception`, `pack-amd64-dynamic-reloc`, `pack-amd64-tls-large`, `pack-amd64-dynamic-layout`, `pack-amd64-apx-relax`) that closed x86_64-only rows in already-landed packs (`donor/arch-x86_64-relax`'s APX r16-r31 GOTPCRELX relaxation was the last one).
-
-`performance` landed at `30a5bb4` and was accepted: `XLD_TIMING` phase marks landed with `docs/performance.md`, and the paired fixture harness (`dev/perf.sh`, `dev/perf-report.xsh`, `dev/runtime-fixture/perf.xsh`, `conformance/perf.tsv`) records the baselines and gates deterministic regressions. The remaining blocked units wait on the owner (crabc artifacts, `buildlib`, canary, self-host, Mach-O).
-
-An early fleet-scale static-link feasibility fixture (`dev/runtime-fixture`, `docs/runtime-fixture.md`) links an independently compiled XSH runtime object closure (1,309 objects, 36.7 MB on aarch64; 1,217 objects, 35.1 MB on x86_64 via `TARGET=x86_64`) and compares `xld` with mold. The paired performance harness (`make perf`, `conformance/perf.tsv`, [`performance.md`](performance.md)) recorded baselines at `ceb66f6`, after `XLD_TIMING`'s `emit` mark was split into `relocate`, `pack` and `emit`: on x86_64 (threadripper, load 4.5-9.6) mold 155 ms wall / 3 ms CPU / 41 MB RSS against xld 46.4 s wall / 46.2 s CPU / 485 MB RSS with 46.8 GB execution allocations; on aarch64 (mac lab) mold 158 ms against xld 43.7 s, 540 MB RSS, 47.9 GB allocations. Both outputs are smaller than mold's and pass `verify.xsh`, `compare.xsh` and the behavior check. Phase marks attribute relocation application (`relocate`) to 44% of the aarch64 link and 28% of the x86_64 link, `select` to 43% (x86_64) and 18% (aarch64), `merge` to 16-21%, while `pack` is under 0.2% and serialization (`emit`) 0.6-2%. The lab substrate-performance lane (LAB-9/LAB-10/LAB-11, `joshuarli/lab`) measured 68-47 GB allocated for the 36.7 MB aarch64 input, attributed 73% of execution bytes to `is_dead`/`got_relaxation`/`section_address` (the `relocate` phase), and prototyped shared/frozen list evaluation (xsh#1669, merged at 2e7444b0a: aarch64 execution allocations 47.69 -> 15.88 GB, CPU -18.4%, wall -7.5%, outputs byte-identical) plus dense typed arrays, byte builders and allocation-free scalar reads.
-
-### Resume here
-
-The correctness campaign is complete on the admitted matrix: both native gates are accepted and every admitted case passes at least once natively on both processors (`conformance/passing.tsv`; the x86_64 column is refreshed when the x86_64 native matrix runs at the current pin). The frontier is performance and the XSH substrate. `release-cbfcff179` was pinned at `ce0b27c`, `hill/perf-substrate-adopt` merged at `e26c5bc` and landed at `a2a4fe9`, and `a18d27b` re-baselined the fixture: x86_64 31.6 s wall, 9.835 GB execution allocations, 48.37 M allocations, 420.8 MB peak RSS against mold 162 ms; aarch64 34.3 s against 164 ms. `hill/perf-columnar` is ready at `7a621cb` (rebased on main; 951 tests pass, purity ok, output SHA identical): on the local pair at XSH master `f23d8dd33` it measured 36.4/35.9 s wall, 9.019 GB execution allocations (-8.3%), 44.95 M allocations (-7.1%) and 220.8 MB peak (-35.5%) against main's 47.2/47.6 s, 9.836 GB, 48.41 M and 342.06 MB, and on the `cbfcff179` release pair 9.019 GB at 41.95/44.6 s. It lands with the next pin bump. That pin also carries the XSH fixes for the `donor/many-output-sections` x86_64 timeout that one run at `a18d27b` hit (a pre-existing, ASLR-dependent shared-list write pathology, XSH #1706; verified 24 s pass on `f23d8dd33`), and for the helpers-with-a-call-in-a-match-arm frame cost (#1703/#1707 and the remaining proof change). The `bald-frontier` unit (evaluation lane) is pending review and acceptance: first numbers, the
-x86_64 qualification run with A/A arms and a 4-thread budget (`evaluation/bald/qualify.xsh`) are
-in `evaluation/bald/README.md`; the ARM64 run and a pinned aarch64 build remain. The native
-execution feasibility experiment is recorded in `evaluation/native/README.md` and
-[`performance.md`](performance.md): at XSH `35e375a97` the translator covers 290 of 1,407 xld
-functions (20.6 %, none of the 25 hottest) and a covered scalar kernel runs 42.5x faster native
-while the whole link is unchanged; the lever is translator coverage (`Bytes` parameters, module
-calls, `for` records, enum payloads, `Result` patterns).
-
-`release-68e80f1e6` was pinned at `a3b77c5` (`710f58e` refroze the lab locks; image
-`xld-lab:be7f23be3455cadd`): XSH's #1725 mixes addresses into the accepted-container cache
-slots, which cleared the bimodal `donor/many-output-sections` slow mode (the gdb backtrace had
-put it in `lowered_value_fits` via `bind_lowered_values_owned`). `hill/perf-columnar` landed
-on main at `502f100`; [performance.md](performance.md) records the pin and columnar numbers
-(runtime-only x86_64: execution allocation bytes -22.8%, count -30.2%, wall -6.2%; columnar
-at the pin: peak -35.3%, bytes -2.2%, count +1.4%, wall -6.3%, output identical) and the
-x86_64 and aarch64 matrices at the pin are clean. The next pin was
-`release-12ec751eb` (#1731 record-field list sharing and #1734 a 4-way set-associative
-accepted cache, which target the columnar allocation count and the rare slow mode of
-`donor/relocatable-many-sections2`), pinned at `0306413` (locks `2c51112`, image
-`xld-lab:933e2970f881ea6a`): matrices clean on both architectures, `-sections`/-`sections2`
-solo 8/8 fast, execution allocation bytes -3.06% x86_64 and -0.93% aarch64, count -0.98% and
-+0.01%, peak +2.96% and +2.15%, output identical; wall and CPU ticks were re-recorded under
-host load and are not comparable ([performance.md](performance.md)). The pin `release-34d13701b` (#1773/#1772/#1771/#1777/#1778) followed at `66ee15b` (locks
-`b392fad`, image `xld-lab:4f48bd4583b1b632`): both native matrices clean, aarch64 quiet-window
-wall 15.86 s (was 16.47 s) and ticks 1,482 (was 1,541), allocations unchanged, output
-identical; x86_64 deterministic rows unchanged with wall/ticks recorded under host load
-([performance.md](performance.md)). The native translator at that pin compiles 1,117 of 1,459
-functions (74.42% profile-weighted, 3.0x wall, RSS -29%) — [performance.md](performance.md) and
-`evaluation/native/README.md`. The pin `release-ed6672896` (#1775 StmtLoop, #1776 list concat,
-#1781 strmatch, #1764 native-kit relocation proof, #1774 store path, docs) followed at `b72b206`
-(locks `276130c`, image `xld-lab:1c981fba41f37876`): both native matrices clean, quiet-window
-perf re-recorded on both architectures (aarch64 wall 15.11 s / 1,436 ticks, x86_64 36.61 s /
-3,341 ticks, allocations and output identical), and the translator compiles 1,220 of 1,459
-functions (83.00% profile-weighted, 4.0x wall, RSS -34%) — `evaluation/native/README.md`. The
-six-kernel Rust-parity quality ratchet (`conformance/quality.tsv`, `make quality`) has its quiet
-baseline at XSH `ed6672896` and reports `native_vs_baseline` per kernel; the owner steering of
-2026-12-28 (generic native-to-interpreted calls for unsupported callees, with `apply.relocated`
-and its transitive demangler dependency as the motivating workload; code-quality emphasis) is
-recorded below. The pin `release-93c3c8301` (#1792 codegen lane, docs) followed at `4dd4baa`
-(locks `57840c3`, image `xld-lab:6c7a4a6bddd3b2da`): both native matrices clean, perf
-re-recorded on both architectures (aarch64 wall 15.51 s / 1,525 ticks, x86_64 36.73 s / 3,790
-ticks at host load 9-12 and 5-6 — wall/ticks within host-state noise of the previous pin's
-rows, allocations and output identical; `performance.md`), translator 1,220 of 1,459 functions
-(83.00% weighted); the quality baseline is re-recorded at this pin with the codegen lane. The pin
-`release-dab860e79` (#1793 generic hybrid boundaries behind `--hybrid`, #1796 translator leaves)
-followed at `5cebcc0` (locks `595527e`, image `xld-lab:20f569cce2034fb5`): both native matrices
-clean, x86_64 quiet-window perf 32.29 s / 3,074 ticks (was 36.73 s / 3,790; allocations and
-output identical), aarch64 recorded after the sentry window (`performance.md`); default
-translation 1,270 of 1,459 functions (86.07% weighted), `--hybrid` 1,352/1,459 (98.99%),
-and the hybrid-compiled linker passes the admitted matrix on x86_64
-(`evaluation/native/hybrid-conformance-x86_64.tsv`) with the first hybrid self-profile recorded
-(`evaluation/native/hybrid-profile-1f62.txt`: `version/assign.assign` 43.1% and
-`apply.relocated` 25.9% of stops, leaves `Vec<LoweredValue>::clone` / `memcpy` 77%, the round-3
-codegen target). The pin `release-351069fe4` (#1798 + #1806 codegen rounds 2-3, #1800, #1803)
-followed at `34a771f` (image `xld-lab:164cb92e1a3da0b0`): x86_64 matrix clean, perf 30.08 s /
-3,050 ticks, quality baseline re-recorded (search 11 ms, merge 14 ms; native/Rust 2.8x on both),
-and the round-3 lane closed the profile's two hot spots (assign 43.1% -> 0/104 stops, relocated
-25.9% -> 4.8%; hybrid fixture 1.73/1.78 s wall vs 33.9/35.8 s interpreted, ~20x; phases all
-under 0.4 s; whole-program gate default + hybrid OK; `evaluation/native/README.md`). The pin
-`release-7455894643` (#1804 `net.wait_any`, #1805 guest-memory ownership, on top of #1806/#1800/
-#1803) followed at `1eb9447` (image `xld-lab:ba1bb90d79832760`): both native matrices clean,
-x86_64 perf 32.22 s / 3,125 ticks at load 5-9 (within host-state noise of 30.08 s / 3,050),
-aarch64 quiet-window perf 15.55 s / 1,472 ticks at load 4.7-5.1 (supersedes the load-caveat
-18.50 s / 1,740), allocations flat (within 0.02%) and output identical, quality and coverage
-baselines re-recorded; ARM64 hybrid conformance qualified
-at the previous pin (both architectures 559/559 and 513/513 in-gate cases pass with the hybrid
-linker). The pin `release-866a71b52` (#1810 warm prepared-cache work, #1812 docs) followed at
-`931fddc` (locks `639064f`, image `xld-lab:a8529767156a9a89`): both native matrices clean,
-x86_64 perf 32.57 s / 3,129 ticks at load 3-5 (allocations -0.36% bytes / -0.37% count, peak
--0.71%), aarch64 quiet-slot perf 15.89 s / 1,493 ticks at load 2.9-3.6 (allocations -0.25% /
--0.19%, peak -0.64%), output identical, quality baseline re-recorded (search 14 ms, merge
-12 ms; not load-inflated), coverage header at `4f9759c`/`7b8199fdc`: 1,270 functions. Then
-`release-df05e890c` (#1815 signal relay, #1820/#1821 runtime profiler, #1813 Crabc pin,
-#1822) at `c7cb491` (locks `a456528`, image `xld-lab:7d510da222244a32`): both matrices clean
-(x86_64 433/433 · 36/36 · 36/36 · 54/54, aarch64 395/395 · 36/36 · 36/36 · 46/46), x86_64
-perf 29.18 s / 2,889 ticks at load 8 (allocations **-5.2% bytes / -6.7% count**, peak
--5.2%; the memory round) and quality re-recorded; the aarch64 perf row stays `866a71b52`'s
-until a quiet slot (attempts at load 10-20 were ~1.8x inflated and reverted); coverage
-header `c7cb491`/`df05e890c`: 1,273 functions. Then `release-7c7137dd1` (#1819 record
-construction) at `c0e7ced` (locks `0f3c642`, image `xld-lab:cb1dd505a5154b58`): both matrices
-clean; x86_64 perf re-recorded at load ~4–9: 32.96 s / 3,157 ticks, allocations
-6,875,498,142 B / 27,805,750 count (−12% count, +1.1% bytes vs df05 — #1819), quality
-re-recorded; aarch64 perf re-recorded in a short quiet slot (in-VM load 4–5): 16.22 s / 1,504
-ticks, allocations 7,307,183,747 B / 29,486,257 (−3.7% / −16.5%), peak 213,611,718 (−14.4%),
-output identical. Then `release-72cf45b24` (#1829 XSH-741 memory, #1835 Ground-check wall fix,
-#1833/#1836 native-lex step 3a+3b, #1832 macOS fd fix, #1834, #1831; Crabc 9e3b3d6c) at
-`091b78b` (locks `aa8fe84`, image `xld-lab:f96f026113791b92`): both matrices clean; x86_64
-perf re-recorded at max load 12: 34.41 s / 3,475 ticks (+4.4% / +10% vs 7c7 at load 4–9, host
-noise), allocations 6,685,130,017 B / 27,393,065 (−2.8% / −1.5%), peak 142,337,262 (−28.7%),
-output identical; quality re-recorded; coverage header `091b78b`/`72cf45b24`: 1,278 functions;
-hybrid at the pin 1,368/1,465 compiled (63 sites / 31 functions) with `dynamic` 3.35 → 1.58 s
-(−53%), `gc` 180 → 120 ticks, w1 phase total 12.25 → 10.0 s and peak RSS 1.05 GB → 774 MB
-(−26%); the aarch64 perf row stays 7c7's (no quiet window: records at in-VM load 7–9 and 13–15
-were 2–3x inflated and reverted; allocations 7.082 GB / 29.0M (−3.1% / −1.7%), peak 150.0 MB
-(−29.8%), output identical). Memory round at the pin (`a731256`): `relocate_and_pack` and an
-early relocation-table clear before serialize cut the w1 hybrid peak RSS 775.0 → 766.4 MB
-(−1.1 %; byte-identical output; phase RSS table and the probe attribution in
-`evaluation/buildlib/README.md`); the rest is runtime-side (Vec→Arc in `bytes.zero`, interpreted
-`build_report` frames, allocator page retention). Hardening gate (owner steering 2026-12-30; `bec088b`,
-`56915d6`, `07e4a70`, `e61b032`): a static Executable now gets the donor's RELRO layout (the
-relro-aware order and `relro_enabled` in `src/layout/arrange.xsh`, `.relro_padding` after a
-trailing `.tbss`), so the two static-Exec receipts (aarch64 `fz`, `xgit`) come out
-`compare.xsh` equivalent semantics; `dev/lab/verify.xsh` checks RELRO coverage/alignment/padding,
-BIND_NOW and static-PIE tables on every judged image (`verify-controls.sh` mutates each rule);
-the `hardening` unit gates `canary`. aarch64 fleet rows re-run with the fix (xsht, stuff, jaq,
-fz, xgit; interpreted xld): xld −0.32 % to −2.37 % smaller on all but jaq (+0.53 %), all
-`verify.xsh` clean, smoke identical. Then `release-cca95d9c2` (native-lex steps 3c/3d, utility and
-native-kit integration, Darwin release split) at `2dafa05` (locks `d40af15`, image
-`xld-lab:28cdadb915d69262`): both matrices clean; x86_64 perf 36.21 s / 3,383 ticks at load 8–26,
-aarch64 perf 15.71 s / 1,499 ticks in a quiet slot (in-VM load 1), allocations and output
-identical; quality re-recorded at load 18–29; coverage header `2dafa05`/`cca95d9c2`: 1,280 of
-1,467 functions (87.25%, 87.41% weighted); hybrid at the pin 1,376/1,467 compiled (65 sites / 30
-functions); the Darwin pair moves to 7090295ae0 (cca95d9c2 has Linux assets only; its Darwin build
-is queued in the separate release-darwin workflow). Then `release-9dd90cb10f` (M3, 19 assets:
-darwin.hv Hypervisor.framework module + #1908 hv test fix, verified executable-byte cache,
-#1905/#1901/#1904, on top of 8303f25fb's #1857/#1852/#1849/#1887) at `4bcb1de` (image
-`xld-lab:4dada226fed03269`, aarch64 perf `21713c4`): `make check` 968, aarch64 matrix 395/395 ·
-36/36 · 36/36 · 46/46, aarch64 perf 15.00 s / 1,400 ticks (allocations −0.19 %/−1.96 %),
-hybrid package 1,376/1,467 (65 sites / 30 functions), arm64 complete XSH link 5.27–5.37 s /
-639–642 MB peak RSS (output `a0052a84…`, `compare.xsh` equivalent to mold), translation latency
-~9–11× faster than cca95d9c2 (1.29 s vs 12.35 s default); x86_64 on threadripper: lab rebuilt
-(lock confirmed), matrix 433/433 · 36/36 · 36/36 · 54/54, perf 44.98 s / 4,143 ticks at load
-17–21 (load-inflated; allocations −0.19 %/−1.74 %, peak flat, output identical), quality
-re-recorded (search 18 ms native), coverage 1,280/1,467 (87.25 %, 85.40 % weighted). Then `release-07c42cdad` (#1944 XSH-777
-recursive functions compiled, #1948, #1946 XSH-784, #1943 XSH-778, #1939/#1940/#1936/#1937/#1938
-and the xsht test-impact series) at `b2df721` (image `xld-lab:53dca24064aed4ed`, x86_64 perf
-`434223e`, quality `7a4a786`, coverage `d86beaf`): `make check` 968, both matrices clean
-(x86_64 433/433 · 36/36 · 36/36 · 54/54, aarch64 395/395 · 36/36 · 36/36 · 46/46), x86_64 perf
-44,981 → 55,980 ms at load 17–21 → 24–43 (load-inflated; allocations flat, output identical),
-quality re-recorded (search 18 ms native), coverage **1,395/1,467 (95.09 %, 99.26 % weighted)**
-and hybrid **1,430/1,467 (228 sites / 78 functions)**; aarch64 perf ratchet passed at in-VM
-load 2.5–3.3 (not recorded; the 9dd90cb10f row stands). The
-Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
-fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
-complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they
-found (`5cbb7b9` non-ALLOC OS-specific section admission, `1b8699b` RELRO closed at `.tbss`,
-`d3f76b0` segment memory-size check, `4f9759c` merged-section entry picked by the addend
-offset like the donor, `44168a9` relaxed TLS sequence call reported before the undefined
-check). The complete XSH product now links with xld: 41,880,720 B vs mold 42,919,864 B
-(musl) and 42,411,624 B vs 43,468,792 B (Crabc), verify/smoke equal; xld hybrid 177 s /
-173 s against mold 11.0 s / 9.6 s (through the argv-loop harness; direct exec and mold
-`--no-fork` below), ICF 86-89% of CPU, RSS 1.16 GiB vs mold's 0.22 GB `--no-fork` (7-10 MiB
-was the fork parent; corrected in 2026-12-29 evening).
-The conforming whole-program gate (`evaluation/native/wholeprogram.sh`)
-is wired into XSH's native-lex CI as the `native-xld` job. The evaluation lane's numbers are
-in `evaluation/bald/README.md`. The `native-coverage` lane measures profile-weighted native
-compilation coverage of the unchanged linker (`evaluation/native/coverage.tsv`, `sh
-dev/native-coverage.sh pins`): at pin `68e80f1e6` 334 of 1,459 functions compile (22.9%) yet
-only 5.40% of exclusive time is in compiled functions, and the ranked admission gaps begin
-with `Bytes` parameters (27.3 s exclusive), module-qualified calls (17.8 s), comprehensions
-(14.9 s), `ExprBytes` (8.0 s), `ExprPipeline` (6.2 s) and `StmtMatch` (5.7 s); XSH owns the
-translator work, xld re-measures end to end after each tranche.
-
-Owner steering (2026-12-28): after 83.0% profile-weighted coverage (1,220 of 1,459 functions at
-`9b3c10150`, 4.0x wall, RSS -34%, byte-identical), the operator asked for **generic
-native-to-interpreted calls for unsupported callees** as the next compiler capability — an
-otherwise compilable relocation kernel (`apply.relocated`, blocked transitively by the
-recursive C++ demangler on an uncommon path) should not stay interpreted. It is a generic
-hybrid-execution boundary (verified native-to-interpreted calls, error propagation, resource
-semantics, bounded interruption, call-depth limits, crossing counts and overhead measured,
-interpreter/native differential qualification), not a linker-specific exception; XSH scopes
-and owns the boundary, xld supplies the motivating workload (`evaluation/native/README.md`,
-"Hybrid execution evidence") and re-measures crossing counts and overhead once it exists. In
-parallel: keep closing genuine translator gaps and shift optimization capacity toward
-generated code quality (typed arithmetic, container access, polling overhead) using the
-evaluation/native/quality Rust-parity kernels (`conformance/quality.tsv`, `make quality`) and
-the whole-program xld gate, recording measured deltas as codegen work lands. No
-linker-specific compiler exceptions, PGO or safety-semantic relaxation. Both lanes landed on
-XSH master on 2026-12-28 and were measured on the unchanged linker: the codegen lane (#1792,
-`93c3c8301`) roughly halves the native/Rust gap (ratchet search 102->65 ms, merge 78->59 ms;
-larger-count slopes 1.80x-2.72x: search 1.80x, adler 2.16x, wordmix 2.72x, listsum 2.15x,
-elfread 2.00x, merge 1.88x; `evaluation/native/quality/README.md`), and the hybrid boundary
-(#1793, `5f61f6097`, opt-in `--hybrid`) admits `apply.relocated` and its demangler chain:
-1,307 of 1,459 functions compiled (96.33% profile-weighted), fixture 5.2 s wall against 9.8 s
-non-hybrid native and 44 s interpreted (output byte-identical), native->interpreted boundary
-52,961 calls / 1.6 s (~30 us per call); the only top-25 interpreted function left is
-`merge.collect` (nested store), and the next unlock list is a checked or compound store,
-block-without-value, recursion, record-target-not-key-value (`evaluation/native/README.md`).
+The admitted ELF matrix and the static and dynamic gates have native passing receipts in `conformance/passing.tsv`; that evidence is not a claim of production qualification. Performance results and procedures are in [performance.md](performance.md), [Bald evaluation](../evaluation/bald/README.md), [native evaluation](../evaluation/native/README.md), and [Buildlib evaluation](../evaluation/buildlib/README.md). Profile-weighted coverage work is [XLD-4](../work/tickets/XLD-4.json).
 
 ### Campaign phase: native-execution-led optimization (owner steering 2026-12-29)
 
@@ -520,30 +241,6 @@ ICF 3.99–4.08, `gc` 2.16–2.46, `resolve` 1.70–1.95, `dynamic` 1.63–1.66,
 aarch64 musl `layout` 2.37–2.95, ICF 2.27–2.48, `gc` 1.69–1.81, `resolve` 1.13–1.32,
 `relocate` 0.72–0.87. There is no remaining pre-link preparation cost (0.21–0.36 s).
 
-Original plan:
-
-1. **Attribute inside `icf.fold`** on the workload-1 musl bundle (`~/fleet-link/w1/run.sh
-   measure musl`): `visibility_of`/`compute_taken`/`collect_fdes` vs `key_of` (the
-   `section.data.hex()` keys and per-relocation `f" o … k … {text}"` strings) vs `refine`
-   (rounds count, per-round `f"{colors[i]} …"` string keys, candidate count). Either via
-   temporary `XLD_TIMING`-style marks or the XSH native profiler (#1820) / the GDB sampler on
-   the hybrid xld. Acceptance: parts sum to the `icf` phase and name the dominant term.
-2. **Pre-filter by content before building edge keys**: the only sections that can fold are
-   those whose content (bytes + flags, by a byte hash with byte comparison on hash hits; the
-   repo has `src/codec/xxh64.xsh`) occurs more than once among candidates. `key_of` then
-   runs only on duplicate-content groups, and `key_of`'s fixed key uses the content hash, not
-   `section.data.hex()` (a 2x-size string per eligible section).
-3. **Partition refinement only inside classes**: after the initial key classing, singleton
-   classes cannot split; refine each multi-member class independently (neighbors' colors stay
-   global), which bounds the rounds by the class diameter instead of running every round over
-   all candidates. Replace the per-round string keys with a 64-bit hash of the
-   color/neighbor-color sequence checked against the actual sequence on collision.
-4. Guards: output byte-identical to the current link on the workload-1 bundles (xld musl
-   `3818e016…`, Crabc `790dcb81…`, xgit `fe6387df…`), `make check` (tests/resolve/icf_test.xsh),
-   both native matrices, and the fixture perf/quality ratchets unchanged. Target: the hybrid
-   link of the XSH product goes from ~173 s (ICF 147–156 s) to ICF in the low single seconds,
-   leaving the other phases (all < 4 s) as the cost.
-
 ### Memory efficiency lane (landed at `394cd78`; owner steering 2026-12-29 evening)
 
 Owner steering: the ~1.2 GB RSS of the complete XSH link (then thought to be vs mold's
@@ -613,11 +310,11 @@ rounds vs `1c6bf64`, output `a86434b6…` identical): `icf` **4.056 / 3.938 → 
 3.5–3.7 (`parts` still interpreted: it uses the `dynsec` module), `gc` 1.8, `relocate` 1.5,
 `icf` 1.4, `resolve` 1.2.
 
-### Known gaps to carry into later units
+### Known gaps
 
-- `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented.
+- `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented. See [XLD-12](../work/tickets/XLD-12.json).
 - `xld` records per-phase timestamps, CPU ticks and RSS/HWM when `XLD_TIMING` names a file ([`performance.md`](performance.md)); the paired ratchet harness is `make perf` / `make perf-record`, and `emit` is split into `relocate`, `pack` and `emit`. Wall time and RSS are context-only until a quiet-host gate exists. `.gcc_except_table.<symbol>` sections already merge into one `.gcc_except_table` output section as mold does (the fixture output shows the same merged section in both linkers).
-- Standards gate `e359f28..89358a3` ran with a fresh River DeepSeek reviewer (verdict must-fix, 20 grouped findings). Disposition: not applied where the repository's own contract wins — donor-worded exit status 1 and refusal text (`tests/ladder/common.inc`, `src/cli/arguments.xsh`), `--help` refused by name, `Str` paths in `Request`, flat `LinkError` messages, and table-driven CLI dispatch are deliberate, documented shapes; signal handling in `src/main.xsh` and atomic staging wait for an XSH signal API; `dev/` shellcheck disables, `sh -c` wrappers and the deleted `dev/check.sh` cases-table validation (including duplicate-row detection in `dev/score.awk`) are follow-up hardening. Remaining findings are tracked here for the next standards pass.
+- Standards gate `e359f28..89358a3` ran with a fresh River DeepSeek reviewer (verdict must-fix, 20 grouped findings). Disposition: not applied where the repository's own contract wins — donor-worded exit status 1 and refusal text (`tests/ladder/common.inc`, `src/cli/arguments.xsh`), `--help` refused by name, `Str` paths in `Request`, flat `LinkError` messages, and table-driven CLI dispatch are deliberate, documented shapes; signal handling in `src/main.xsh` and atomic staging wait for an XSH signal API; `dev/` shellcheck disables, `sh -c` wrappers and the deleted `dev/check.sh` cases-table validation (including duplicate-row detection in `dev/score.awk`) are follow-up hardening. Remaining findings are tracked in [XLD-11](../work/tickets/XLD-11.json).
 - The commit `e704d4c` is titled as a documentation change but holds the judge and the first linker; the commit after it says so.
 
 ### For the owner

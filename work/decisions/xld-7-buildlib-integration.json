@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "XLD-7/buildlib-integration",
+  "repo": "laputa-systems/xld",
+  "question": "May the opt-in Buildlib integration change the Buildlib repository?",
+  "kind": "hold",
+  "options": [
+    {
+      "id": "hold",
+      "label": "Keep changes to Buildlib blocked"
+    },
+    {
+      "id": "authorize",
+      "label": "Authorize the opt-in integration change"
+    }
+  ],
+  "reason": "The buildlib unit says a change to another repository needs the owner. The disposable non-production experiment was authorized; production substitution remains separately held.",
+  "risk": "Changing another repository crosses the existing xld work boundary.",
+  "recommendation": "hold",
+  "blocked": [
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-7"
+    }
+  ],
+  "evidence": [
+    {
+      "ref": "conformance/briefs.md:746-748",
+      "revision": "be4d8d9d49591ff5d454fdc508a284b539bf086c",
+      "status": "ready"
+    }
+  ],
+  "prerequisites": [],
+  "answers": [],
+  "fulfillment": []
+}

@@ -8,14 +8,41 @@
   "title": "Move xld past isolated qualification",
   "priority": "P2",
   "state": "open",
-  "problem": "conformance/units.tsv marks crabc-static, crabc-dynamic, buildlib, canary, self-host and macho as blocked. On 2026-12-29 the owner kept Crabc artifacts, the canary, self-hosting, Mach-O, production substitution and graduation blocked, and authorized only the non-production Buildlib experiment. The owner's steering of 2026-12-30 makes hardening parity a mandatory gate before any fleet canary: the static-Exec RELRO gap is fixed and conformance/units.tsv's hardening unit gates the canary.",
-  "recommendation": "Keep working the ready units. Units stay in conformance/units.tsv until STUF-312 moves them to typed tickets.",
+  "problem": "The crabc-static, crabc-dynamic, buildlib, canary, self-host and macho units were blocked. The owner held Crabc artifacts, the canary, self-hosting, Mach-O, production substitution and graduation, while authorizing the non-production Buildlib experiment. Hardening parity is mandatory before a canary.",
+  "recommendation": "Keep the hold; its independently scoped units are XLD-5 through XLD-10. Never infer owner authorization from experimental results.",
   "done_when": [
-    "Each held unit is accepted, or the owner has dropped it."
+    "Each held unit is accepted or the owner has dropped it; run make score and make controls for the admitted qualification."
   ],
   "scope": [
-    "conformance/units.tsv",
-    "docs/roadmap.md"
+    "docs",
+    "conformance",
+    "evaluation/buildlib"
+  ],
+  "depends_on": [
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-5"
+    },
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-6"
+    },
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-7"
+    },
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-8"
+    },
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-9"
+    },
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-10"
+    }
   ],
   "decision_ids": [
     "XLD-1/held-units"

@@ -1,0 +1,36 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-8"
+  },
+  "title": "Qualify an isolated fleet canary",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The canary unit is owner-held and requires Buildlib integration and the named Crabc static sysroot. Hardening parity is mandatory.",
+  "recommendation": "Do not propose or run a fleet canary until owner authorization and prerequisites; verify RELRO, BIND_NOW, NX and static-PIE on candidate outputs.",
+  "done_when": [
+    "Run make controls and make score, and retain the fleet candidate hardening receipts before any canary proposal."
+  ],
+  "scope": [
+    "src",
+    "tests",
+    "dev",
+    "docs",
+    "conformance"
+  ],
+  "depends_on": [
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-5"
+    },
+    {
+      "repo": "laputa-systems/xld",
+      "id": "XLD-7"
+    }
+  ],
+  "decision_ids": [
+    "XLD-8/canary"
+  ]
+}

@@ -16,7 +16,7 @@ Needs git, make, curl and docker.
 make setup      # pinned xsh, xsht and donor source, into .work/
 make check      # ledger, types, native tests, purity
 make score      # every case this host can judge, in the lab container
-make next       # units that can start
+                # open work: work/tickets/
 ```
 
 ## Read

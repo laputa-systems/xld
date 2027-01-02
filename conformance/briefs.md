@@ -1,6 +1,6 @@
 # Briefs
 
-One section per unit of `units.tsv`. `make brief UNIT=name` prints it with the unit's row. General rules are in `docs/hillclimb.md`.
+Historical briefs for accepted or landed units in `units.tsv`. Open work is in `work/tickets/`.
 
 ## options
 
@@ -727,38 +727,6 @@ Experimental columnar symbol and relocation tables using XSH dense scalar lists:
 
 Needs an XSH release whose pin carries `bytes.read_le`/`read_be`/`read_signed`, `bytes.with_le`/`with_be`/`with_bytes` (in-place copy-on-write writes), `Path.name_bytes`/`basename_bytes`/`ext_bytes`/`with_ext_bytes`, `FsEntry.name_bytes` and shared/frozen list iteration (XSH master `12107b5fc`). Once `tools.toml` is bumped to that release and both lab images are rebuilt and the lab locks refrozen: replace `bytes.unpack_le`/`unpack_be` in the hot paths with the allocation-free `bytes.read_le`/`read_be` (start with `src/elf/fields.xsh` and `src/elf/object.xsh`'s relocation reader), use in-place `bytes.with_le`/`with_bytes` in `src/reloc/apply.xsh`'s `relocated` buffer construction where the bytes are uniquely owned, and use the byte-native `Path` accessors in `src/io/host_paths.xsh`. Keep output bytes identical (the ratchet's output SHA-256 must not move), add `tests/elf/fields_test.xsh`, re-run `make check`, the native scores on both processors and `make perf --record` on both hosts, and record the per-phase deltas against the `ceb66f6` baseline in `docs/performance.md` and `conformance/perf.tsv`.
 
-## bald-frontier
-
-Evaluation lane for Bald (`kevinheavey/bald`), a pinned research reference and performance competitor, never a donor or oracle: mold stays the primary donor. Independently reproduce Bald's benchmarked numbers at the benchmarked pin in `evaluation/bald/pins.tsv` (`021e02c5dfd30f9225bf32293f0b38f5630bf27a`) and evaluate its ELF differential corpus and independent validators, without touching `conformance/cases.tsv` or `conformance/passing.tsv`. First slice: `sh dev/bald-repro.sh measure` runs the runtime fixture through mold, bald-elf and xld in paired alternating rounds at the same thread count and records wall time, RSS and output SHA-256 with the pin in the header; compare the mold-relative ratio with Bald's reported figure. Next: port Bald's A/A controls and raw-sample reporting, then run its ELF differential cases and validators against xld outputs and file discrepancies as independent findings decided by the authority hierarchy in `docs/qualification.md`.
-
-## native-coverage
-
-Profile-weighted native compilation coverage of the unchanged linker, the canonical XSH native metric (principal steering): the share of exclusive CPU time, from `xsht profile --json` of `xsh src/main.xsh` on the runtime fixture, spent in functions `native-lex package` compiles, including the interpreter-to-native boundary overhead once it can be measured. `evaluation/native/coverage.xsh` computes it from the profile, the compiled names and the `interpreted:` lines, and ranks translator admission gaps by the exclusive time they would unlock (start with Bytes parameters, module-qualified calls, comprehensions, record iteration, enum tags and Result patterns on the actual top hotspots). Re-record `evaluation/native/coverage.tsv` at every pin (`sh dev/native-coverage.sh record ...`), rebuild `native-program` after each translator tranche and measure the end-to-end fixture change; never rewrite xld code to fit translator limits.
-
-## crabc-static
-
-Qualify the crabc static sysroot the owner names. Blocked: no artifact is pinned.
-
-## crabc-dynamic
-
-Qualify crabc's loader and CRT. Blocked on the owner's upstream qualification.
-
-## buildlib
-
-Opt-in buildlib integration on disposable builds. Blocked: it changes another repository, which needs the owner.
-
 ## hardening
 
 Hardening parity is a gate before any fleet canary. `dev/lab/verify.xsh` rejects an image whose `PT_GNU_RELRO` is missing, is not page aligned at its end, does not cover the sections the loader makes read-only after relocation (`.data.rel.ro*`, `.dynamic`, `.got`, `.got.plt` under BIND_NOW, `.toc`, `.openbsd.randomdata`, the init/fini/preinit arrays, `.tdata`), is not covered by a load segment or lacks the `.relro_padding` zero tail, whose BIND_NOW request leaves `.got.plt` outside the region, or whose static PIE has no `.rela.dyn`; `dev/lab/verify-controls.sh` mutates a good image into each failure. A static Executable gets the same RELRO region and section order as the position-independent kinds, as the donor's default `-z relro` produces.
-
-## canary
-
-Isolated fleet canary. Blocked: needs the owner, and gated on the hardening unit: `verify.xsh`'s RELRO, BIND_NOW, NX and static-PIE checks and the fleet receipts must pass on the candidate outputs before a canary is proposed.
-
-## self-host
-
-Link the XSH runtime with xld, and rebuild with it. Blocked on XSH native emission.
-
-## macho
-
-Native Mach-O arm64, a separate track. Blocked: needs the owner.

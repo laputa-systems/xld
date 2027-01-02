@@ -1,0 +1,25 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-5"
+  },
+  "title": "Qualify the owner-named Crabc static sysroot",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The crabc-static unit is blocked until the owner names a Crabc sysroot artifact.",
+  "recommendation": "Keep the hold until decision XLD-1/held-units is resolved; qualify the named static sysroot without inferring one.",
+  "done_when": [
+    "Run make score on both native architectures for the named sysroot and preserve the qualification receipts."
+  ],
+  "scope": [
+    "src",
+    "tests",
+    "docs",
+    "conformance"
+  ],
+  "decision_ids": [
+    "XLD-5/crabc-static"
+  ]
+}
