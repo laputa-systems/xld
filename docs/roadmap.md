@@ -183,7 +183,7 @@ unit is `landed` with check `sh dev/crabc.sh`; acceptance is the coordinator's.
 
 ### Where it stands
 
-99 units: 61 accepted, 30 landed, 2 pending (`bald-frontier`, `native-coverage`) and 6 blocked on the owner as of `ae08596`; `crabc-static` landed at the CoS steering of 2027-01-02 (see `Crabc static qualification` below), making 61 accepted, 31 landed, 5 blocked. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
+99 units: 61 accepted, 30 landed, 2 pending (`bald-frontier`, `native-coverage`) and 6 blocked on the owner as of `ae08596`; `crabc-static` landed at the CoS steering of 2027-01-02 (see `Crabc static qualification` above), making 61 accepted, 31 landed, 5 blocked. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
