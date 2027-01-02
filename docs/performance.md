@@ -1297,6 +1297,49 @@ Checks at the pin:
   compiles 54 more functions and turns recursive self-calls into verified interpreted
   boundaries (the boundary count rises accordingly).
 
+## Pin `release-41cbb6462` (#1950 xsht impact-run phases, #1952 percent_encode and regex general categories, #1956 XSH-785 kill-group EPERM)
+
+`6cdf6cc` pinned `release-41cbb6462292222b24fbe1f27fd626b5ab5a3263` (19 assets: Linux x86_64 and
+aarch64, aarch64-apple-darwin, paired portable release; published 04:15:32Z). Linux: xsh
+x86_64-linux-musl 32,186,856 `1e30ebac…`, aarch64-linux-musl 25,410,632 `ec932b40…`; xsht
+x86_64-linux-musl 48,615,912 `e74fc504…`, aarch64-linux-musl 36,495,048 `881db14b…`. Darwin:
+xsh aarch64-apple-darwin 24,577,168 `aac252f4…`, xsht 34,770,368 `4ede326d…`. Locks: the aarch64
+file was written in the 41cbb6462 lab (`xld-lab:789840422ee506f9`, same tag on both hosts) and
+the x86_64 digest lines written from the release digests matched the rebuilt x86_64 lab
+(`tools.sh write` left the file unchanged; `tools.sh check` passes).
+
+The release covers since `07c42cdad`: #1950 (xsht impact-run phases), #1952 (str
+`percent_encode` and regex Unicode general categories), #1956 (XSH-785: treat EPERM as gone
+after reaping the group leader), the perf change that releases prepared programs during xsht
+test listing, and the docs tickets #1951, #1953, #1957. It is the newest complete 19-asset
+release; the newer cuts `752192c27` (#1963 XSH-730 sharedmap u16) and `19a871927` (#1961 XSH-788
+EPERM) have Linux assets only while their Darwin builds wait. `crabc.lock` keeps the Crabc
+static receipts it qualified against (their `xsh_revision` is receipts provenance, not the XSH
+binary pin).
+
+Checks at the pin:
+
+- `make check` with the 41cbb6462 Darwin pair: 970 passed, 0 failed, 0 skipped; purity 123
+  modules clean; ledger 92 units consistent.
+- aarch64 matrix clean: 395/395 · 36/36 · 36/36 · 46/46, ratchet no recorded pass lost. x86_64
+  matrix clean: 433/433 · 36/36 · 36/36 · 54/54, ratchet no recorded pass lost.
+- aarch64 runtime-fixture perf: the first ratchet run at host load ~13–20 grew to 2,937 ticks
+  (2.1×, load); re-run at in-VM load 0 (host ~6–11) it passed — wall 20,556 ms / 1,951 ticks
+  (load-inflated; the `9dd90cb10f` record stands at 15,000 ms / 1,400 ticks), allocations
+  7,068,456,707 B / 28,431,202, peak 150,061,902, output `be6a5ae5…` identical; no quiet slot
+  during the pass.
+- x86_64 perf re-recorded at host load 8–10 (`3f85327`): wall 32,020 ms / 3,163 phase CPU ticks
+  (round 1; `07c42cdad`: 55,980 ms / 5,748 ticks at load 24–43, `9dd90cb10f`: 44,981 / 4,143 at
+  load 17–21), deterministic execution allocations 6,672,499,861 B / 26,914,824 (flat), peak
+  142,379,870, output `15be7c19…` identical, ratchet no regression.
+- x86_64 quality (`9a750dd`): search 5,141/17/5 ms (interpreter / native / Rust), adler
+  640/31/0, wordmix 1,471/2/1, listsum 85/0/0, elfread 2,646/33/1, merge 6,377/12/4; checksums
+  unchanged; 9 of 10 kernel functions compile.
+- Native coverage (`ed31c3c`): **1,395 of 1,467** functions compiled (95.09 %), **99.05 %** of
+  exclusive time in compiled functions (07c42cdad: 99.26 %); 72 interpreted. Hybrid `--hybrid`
+  compiles **1,430 of 1,467** functions with **228 boundary sites in 78 functions**, unchanged
+  from 07c42cdad.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
