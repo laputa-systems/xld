@@ -81,14 +81,37 @@ global, TLS, const strings).
 Recorded 2027-01-02 by `sh dev/crabc.sh` on the native hosts. Full per-case TSV rows are in
 `.work/tmp/crabc-receipts-<triple>.tsv` after a run (disposable) and summarized below.
 
-PENDING-RECEIPTS
+### x86_64 (threadripper, native x86_64 lab, gcc 15.2.0)
+
+`sh dev/crabc.sh` at `4cfd9f4`:
+
+`# crabc-static	target=x86_64-unknown-linux-musl	revision=4cfd9f413e0022b7f274510fcbb5d73952d55455	xsh=xsh 0.0.1 (07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb)	gcc=gcc (Alpine 15.2.0) 15.2.0	archive_sha256=f71ca9c5ab44dbc151fcfc5541214d9066946088128bac1be0945d1b9c1a6297	archive_size=2006896	receipt_sha256=8373423bf48fdd9b471edd02536a77c282cec5b5a1940c8070f12f192b9b0769	manifest_sha256=488ee8a609fa10ed9b49404a105bf687d7290be6ae74b8225841000a8e400e7f	libc_sha256=d59530f271f89f6c42ff5c0e762b1907de5fe3cd67ff9c3896a9759ba16fbe7c	libc_members=1731	crt1_sha256=c75ea63d4832caff482a61e26c9f8b4076b4b525559cfb072664c1536eb6154c	rcrt1_sha256=c8732e143fd4066b32882517a62ff83d740fd44f91ebd439108c9a9681f02f8a	crti_sha256=9bda34fda969c0b4cf0350de0189b8cd37b7c9379d8b3fbe3f8895edb8831633	crtn_sha256=9dea13a20c3124acf563554340037584f4fdf5c097e6569b924637754b3b062a	builtins_sha256=214bc43231e77a83e72223c692961f2bcbf905e16a6d78e4b1487d9e5d8f6286	unwind_sha256=48c22269a07b20440e7335bfed764461b2ef2f8680ca117fe8aabeb7d290a11c	cases_sha256=89f8dd66fb6f206d2a6039a5a4a0577ede328e5c771ec7e8f8f9de3410487e65`
+
+| case | mode | xld bytes | xld SHA-256 | mold bytes | mold SHA-256 | compare | det | verify | behavior |
+|---|---|---|---|---|---|---|---|---|---|
+| `hello-pie` | static-pie | 302,648 | `611f5e84a4c773ae67bf000043a957a9dff9a7b3f181c00b0778814293bb29a6` | 306,568 | `e1ce2916f8e54d4e02f626650b1a011cc2f54f215a0fcca771406048f69af733` | known-tables(3) | true | pass | pass |
+| `hello-exec` | static-et-exec | 290,496 | `f24fbcfc211f0f5cdf4e5683764d7f39d71d2e5d5d4707dce8c03c7e56a80e6c` | 293,280 | `ed527c80b5b9536ddf1ecb732f1c2f2e18fdaa32cfc5ed570c631c6e250bdf0e` | equivalent | true | pass | pass |
+| `runtime-pie` | static-pie | 325,472 | `032f049513fbcd71484598031fdf8e4dd9d190804dd66975063af9e3bb10b39d` | 329,632 | `03f4bdd8168fc84d7d3b69580e5e5a5c5ae211985b969fbb08d12f7e118c15a4` | known-tables(3) | true | pass | pass |
+| `runtime-exec` | static-et-exec | 313,128 | `9cad973857aefb41f1d8df0f9210f6298fed30e4ef324e6ed42a427d0757144d` | 316,088 | `c2382f9a25cca143145c44b3dfbef760ebd1df6bcb5fc7f1834a9a289fd7dc2a` | equivalent | true | pass | pass |
+| `constructors-pie` | static-pie | 306,384 | `feed113387b32b2566e8522468ebd8a60362f991293506e78788474178a4a2f1` | 310,312 | `f237bdab6c0062435625f62c21d51600c622058373fde8afb5ce27e6c7eaaadc` | known-tables(3) | true | pass | pass |
+| `constructors-exec` | static-et-exec | 293,976 | `f4a17124acc7266f18f11515859eaf0b472fa828abf2cf7c087c6b81f6401572` | 296,832 | `3c4e83c6b219b2a06c0f3b7a478f7ee1617a84568de469c3acfe35bb45395b0e` | equivalent | true | pass | pass |
+| `threads-pie` | static-pie | 317,136 | `a3f6d5dbc428bf5a3ca881efeccf75f95acbb63b01c979d24bdc1e77db076832` | 321,096 | `1208dd603e582b6c8f5599db380b1aceb56e09a58949ec58ec491bb11a59156e` | known-tables(3) | true | pass | pass |
+| `threads-exec` | static-et-exec | 304,792 | `82957af202439ed22ac707876e8a89cfc7b7d5ab488df54d6574ef168882dd8a` | 307,744 | `f068c30ee676291c6a9058087b3dc028d46eade01949dbce5daa346157a50aa5` | equivalent | true | pass | pass |
+| `multi-pie` | static-pie | 303,328 | `42b1f0a3f3edfe50a391cebc46ceb643ff47dbfa42f50721db2b453608ad10b7` | 307,256 | `f3c850a83b70e1c0d07a318bf6b61550d42d00d235ba9d967db4c5805a5c7c9e` | known-tables(3) | true | pass | pass |
+| `multi-exec` | static-et-exec | 291,120 | `b5425a1a0e67a7de4095101f623f8d080360e3ebc7ed2f9c96ec141ee865398d` | 293,896 | `74e5e0a79e8f46b35b690e589b2f80cf90a62a663d1a6d8d9c489eec5b2d20ce` | equivalent | true | pass | pass |
+
+xld is 3,920-4,160 B smaller than mold on static PIE (-1.28% to -1.29%) and 2,776-2,960 B smaller on static Executable (-0.94% to -0.95%): the omitted empty tables. `compare.xsh` reports exactly three lines on static PIE (`.hash`, `.gnu.hash`, `.dynsym`; these static-PIE outputs have no differing `.dynstr`) and no line on static Executable.
+
+PENDING-AARCH64
 
 ## Known differences vs mold (static PIE only)
 
-For static PIE outputs `compare.xsh` reports the four mold-only empty tables (`.hash`,
-`.gnu.hash`, `.dynsym`, `.dynstr`); both linkers build `.rela.dyn` and RELRO as `verify.xsh`
-requires. Static Executables compare as equivalent semantics with no line. xld's PEM outputs are
-2-4 KB smaller than mold's on these fixtures (the omitted tables); see the receipt row values.
+For static PIE outputs `compare.xsh` reports exactly the three mold-only empty tables `.hash`,
+`.gnu.hash` and `.dynsym` (`known-tables(3)`); the suite's allowlist also admits `.dynstr`, which
+the Buildlib `xsht-crabc` link showed (three or four lines, never anything else). Both linkers
+build `.rela.dyn` and RELRO as `verify.xsh` requires. Static Executables compare as equivalent
+semantics with no line. xld's outputs are 2-4 KB smaller than mold's on these fixtures (the
+omitted tables); see the receipt row values.
 
 ## What stays open
 

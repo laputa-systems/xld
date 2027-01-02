@@ -164,9 +164,26 @@ the other fleet repos on sentry; the frameworks/other threads' scratch on thread
 `~/work`, `~/xsht-probe`, `~/native-trial-*`, shared `xsh-test` images, kache daemons — not
 XLD's to remove); origin branches `main` and `pin-82c`; `conformance/passing.tsv` receipts.
 
+### Crabc static qualification (2027-01-02)
+
+CoS steering of 2027-01-02 03:19Z (acting for the owner) unblocked XLD-1. The owner-named Crabc
+static sysroot is the one XSH release `07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb` pins in its
+`dev/crabc.lock`: Crabc release `9e3b3d6cb8670098d07a99885dc77a82e5821e3d`, archives
+`crabc-static-<triple>-unknown-linux-musl.tar.xz` pinned in `crabc.lock` (x86_64 `f71ca9c5…`
+2,006,896 B, aarch64 `c3aee4fa…` 1,997,368 B) and the release's `crabc-sysroot-receipts.json`
+(`8373423b…`, 672,425 B). `dev/crabc.sh` fetches and digest-verifies both, then
+`dev/lab/crabc.xsh` extracts the archive inside the lab, verifies the sysroot manifest (every
+listed file's SHA-256, no unlisted entries), the receipts and `libc.a` member by member (1,731
+x86_64 / 1,733 aarch64 members against the receipts' names, sizes and digests), and links the
+five C fixtures in `tests/crabc/` (`conformance/crabc.tsv`, 10 cases: static PIE and static
+Executable) twice with xld and once with mold 3.1.0 on the native host, checking byte-identical
+xld outputs, `verify.xsh`, `compare.xsh` (equivalent, or static-PIE's four mold-only empty
+tables), and identical runtime behaviour. Receipts are in `evaluation/crabc/README.md`. The
+unit is `landed` with check `sh dev/crabc.sh`; acceptance is the coordinator's.
+
 ### Where it stands
 
-98 units: 60 accepted, 30 landed, 2 pending (`bald-frontier`, `native-coverage`) and 6 blocked on the owner. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
+99 units: 61 accepted, 30 landed, 2 pending (`bald-frontier`, `native-coverage`) and 6 blocked on the owner as of `ae08596`; `crabc-static` landed at the CoS steering of 2027-01-02 (see `Crabc static qualification` below), making 61 accepted, 31 landed, 5 blocked. `make status` prints this and the recorded passes. Every admitted case passes natively on both processors; the x86_64 column is the threadripper refresh at `99bfed0` (`passing.tsv` updated with two rows, no loss) and the aarch64 column the ratchet at `99bfed0`:
 
 | Suite | aarch64 | x86_64 |
 | --- | --- | --- |
@@ -178,7 +195,7 @@ XLD's to remove); origin branches `main` and `pin-82c`; `conformance/passing.tsv
 
 Since the first dynamic slice, roughly forty pack and follow-up units landed: scripts/version/export/needed/relocatable/relr/TLS/diagnostics/map/emit-relocs/hardening/files/gc/icf/strip/gdb-index/debug-sections/weak/archives/dynamic/thunks/section-placement/copyrel-plt families, plus amd64 follow-ups (`pack-amd64-pie-copyrel`, `pack-amd64-misc`, `pack-amd64-exception`, `pack-amd64-dynamic-reloc`, `pack-amd64-tls-large`, `pack-amd64-dynamic-layout`, `pack-amd64-apx-relax`) that closed x86_64-only rows in already-landed packs (`donor/arch-x86_64-relax`'s APX r16-r31 GOTPCRELX relaxation was the last one).
 
-`performance` landed at `30a5bb4` and was accepted: `XLD_TIMING` phase marks landed with `docs/performance.md`, and the paired fixture harness (`dev/perf.sh`, `dev/perf-report.xsh`, `dev/runtime-fixture/perf.xsh`, `conformance/perf.tsv`) records the baselines and gates deterministic regressions. The remaining blocked units wait on the owner (crabc artifacts, `buildlib`, canary, self-host, Mach-O).
+`performance` landed at `30a5bb4` and was accepted: `XLD_TIMING` phase marks landed with `docs/performance.md`, and the paired fixture harness (`dev/perf.sh`, `dev/perf-report.xsh`, `dev/runtime-fixture/perf.xsh`, `conformance/perf.tsv`) records the baselines and gates deterministic regressions. Of the blocked units, `crabc-static` was released by the CoS steering of 2027-01-02 and landed; the rest wait (`crabc-dynamic` on crabc's own qualification, `buildlib` on an approved change to that repository, `canary` on `buildlib` and the performance gate, `self-host` on the canary gate and XSH native emission, `macho` on the owner's scope).
 
 An early fleet-scale static-link feasibility fixture (`dev/runtime-fixture`, `docs/runtime-fixture.md`) links an independently compiled XSH runtime object closure (1,309 objects, 36.7 MB on aarch64; 1,217 objects, 35.1 MB on x86_64 via `TARGET=x86_64`) and compares `xld` with mold. The paired performance harness (`make perf`, `conformance/perf.tsv`, [`performance.md`](performance.md)) recorded baselines at `ceb66f6`, after `XLD_TIMING`'s `emit` mark was split into `relocate`, `pack` and `emit`: on x86_64 (threadripper, load 4.5-9.6) mold 155 ms wall / 3 ms CPU / 41 MB RSS against xld 46.4 s wall / 46.2 s CPU / 485 MB RSS with 46.8 GB execution allocations; on aarch64 (mac lab) mold 158 ms against xld 43.7 s, 540 MB RSS, 47.9 GB allocations. Both outputs are smaller than mold's and pass `verify.xsh`, `compare.xsh` and the behavior check. Phase marks attribute relocation application (`relocate`) to 44% of the aarch64 link and 28% of the x86_64 link, `select` to 43% (x86_64) and 18% (aarch64), `merge` to 16-21%, while `pack` is under 0.2% and serialization (`emit`) 0.6-2%. The lab substrate-performance lane (LAB-9/LAB-10/LAB-11, `joshuarli/lab`) measured 68-47 GB allocated for the 36.7 MB aarch64 input, attributed 73% of execution bytes to `is_dead`/`got_relaxation`/`section_address` (the `relocate` phase), and prototyped shared/frozen list evaluation (xsh#1669, merged at 2e7444b0a: aarch64 execution allocations 47.69 -> 15.88 GB, CPU -18.4%, wall -7.5%, outputs byte-identical) plus dense typed arrays, byte builders and allocation-free scalar reads.
 
@@ -625,4 +642,5 @@ rounds vs `1c6bf64`, output `a86434b6…` identical): `icf` **4.056 / 3.938 → 
 Ticket [XLD-1](../work/tickets/XLD-1.json) records the held steps as an owner hold.
 
 - Decided: `--repro`, `--chroot`, `--gdb-index` and `--icf` are in scope. They are ordinary linking features that need no other program. `-run` is out of scope: it starts another program with the linker substituted, which the agent contract forbids. xld refuses it by name, and `conformance/cases.tsv` excludes its four donor cases with that reason. Before that decision the static totals were 50 and 58.
-- crabc artifacts, the canary, self-hosting, Mach-O, production substitution and graduation stay blocked; the non-production Buildlib integration experiment above (complete XSH runtime, Crabc-linked binaries, representative fleet binaries, mold as oracle) is authorized.
+- 2027-01-02 03:19Z, CoS steering acting for the owner, answered XLD-1/held-units: XLD-1 is unblocked ("move xld past isolated qualification"). Recorded in `work/decisions/xld-1-held-units.json` and `work/tickets/XLD-1.json` without reading more into it than the steering says.
+- Under that answer: `crabc-static` is qualified against the sysroot XSH release `07c42cdad` names (see `Crabc static qualification`). `crabc-dynamic`: the same Crabc release publishes a dynamic archive with `ld-crabc-<machine>.so.1`, `libc.so` and CRT, but its `dynamic-product-state.json` says `campaign_complete: false`, `allocator_promoted: false`, so it stays blocked on crabc's upstream qualification. `buildlib`: no xld provider exists there (it links mold or ld.lld); integrating xld changes another repository and is not done here. `canary`: `hardening` and `crabc-static` pass, but buildlib is not integrated and measured links are ~48-58x mold wall time on workload 1 and ~5x on workload 2 lua, far from the 0.8x canary target. `self-host`: Buildlib workload 1 links the complete XSH runtime with xld on both targets and the outputs run; the canary gate and, for full source bootstrap, XSH native/AOT object emission remain. `macho`: separate track, still needs owner scope. Production substitution and graduation remain blocked.
