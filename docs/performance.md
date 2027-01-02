@@ -1382,6 +1382,106 @@ Checks at the pin:
   15,000 ms / 1,400 ticks), allocations 7,068,611,213 B / 28,437,151, peak 150,062,182, output
   `be6a5ae5…` identical. The recorded row stays the M3 one (no quiet slot for a record).
 
+### Full-product performance at the 752192c27 pin
+
+The whole-XSH numbers under "Pin `release-9dd90cb10f` (M3…)" are from the M3 qualification,
+two pins before `752192c27`. This section measures the two full-product quantities at XSH
+`752192c2733f0380790147aa02eeaa6665a4dbb3` with xld `d18b97a` (ticket XLD-19): native
+translation latency and the complete XSH runtime link.
+
+`native-lex` is built from XSH `752192c27` in the pinned `xsh-test:3d56101fa395572f` image
+(`cargo build --locked --profile verification --features native-lex --bin native-lex --target
+<triple>`; rustc 1.102.0-nightly (5b7b37aef 2026-11-08), clang 23.1.5, mold 3.1.0), and
+`native-lex package [--hybrid] src/main.xsh OUT` runs in the xld worktree at `d18b97a`; the
+counts match the pin's recorded native coverage in every round. Wall/user/sys and peak RSS come
+from `wait4`.
+
+| translation (3 rounds) | target / host (load) | compiled | wall s (median, range) | user s (median) | sys s | peak RSS KB |
+| --- | --- | --- | --- | --- | --- | --- |
+| default | aarch64, sentry containers (host 25–42, VM 9–17) | 1,395 / 1,467 | 2.79 (2.71–2.91) | 2.18 (2.12–2.24) | 0.27–0.30 | 525,952–527,760 |
+| `--hybrid` | aarch64, sentry containers (host 25–42, VM 9–17) | 1,430 / 1,467; 228 sites in 78 fns | 2.76 (2.70–2.76) | 2.17 (2.17–2.22) | 0.26–0.31 | 524,340–526,868 |
+| default | x86_64, threadripper host (24–26) | 1,395 / 1,467 | 4.33 (3.96–6.78) | 3.96 (3.65–4.04) | 0.28–0.34 | 523,840–646,524 |
+| `--hybrid` | x86_64, threadripper host (24–26) | 1,430 / 1,467; 228 sites in 78 fns | 3.87 (3.67–4.25) | 3.63 (3.41–3.93) | 0.22–0.30 | 529,872–643,912 |
+
+A container-local copy of the xld sources (control for the bind-mount filesystem) measured
+3.08 s wall / 2.50 s user / 522,288 KB for the aarch64 default mode. M3 at `9dd90cb10f` recorded
+1.29 s wall / 1.07 s user default (1,280 of 1,467 compiled) and 1.53 / 1.36 s `--hybrid` (1,376 of
+1,467, 65 boundary sites in 30 functions) at host load ~12, peak RSS 524–525 MB. The current
+aarch64 figure is ~2.1–2.3× wall and ~2.0× user at a much higher host load (25–42), with peak
+RSS flat; the compiled counts and boundary sites are the pin's recorded native coverage.
+
+Complete XSH runtime link. Bundle built from scratch at XSH `752192c27`: the stock-musl `xsh`
+product closure in `xsh-test:3d56101fa395572f` (`cargo build --locked --profile verification -Z
+build-std=std -Z build-std-features=optimize_for_size --target <triple> -p xsh --no-default-features
+--features "xsh/net xsh/ssh xsh/tools xsh/allocator-bun" --bin xsh`, dist rustflags and cflags,
+ordinary ELF objects, no LTO), linked through a logging mold 3.1.0 shim whose final argv is
+expanded to a flat object list. The xld candidate is the hybrid `native-program` generated at
+the pin (`native-lex package --hybrid src/main.xsh`); mold 3.1.0 is the flat oracle. Both run
+the same resolved argv by direct exec (single process), three alternating rounds, with
+`XLD_TIMING` on for xld.
+
+| target | bundle | xld hybrid output | mold `--no-fork` output | xld vs mold |
+| --- | --- | --- | --- | --- |
+| aarch64 | 3,571 objects, 101,283,496 B; provider `libc.a` 2,410,276 B `3c0a24fe…`, `libunwind.a` 140,644 B `81882832…`; 3,603 flat argv lines | 37,246,320 B `7f15326f6f07438c…` | 37,787,432 B `d0e9661538b3dc72…` | −541,112 B (−1.43 %) |
+| x86_64 | 3,585 objects, 107,934,112 B; provider `libc.a` 2,403,614 B `d43d8385…`, `libunwind.a` 132,782 B `3ab7ab25…`; 3,620 flat argv lines | 42,766,656 B `d5c3513c1efcf5aa…` | 43,818,088 B `d1f81cdad366cf77…` | −1,051,432 B (−2.40 %) |
+
+Build products and candidates: xsh `752192c27` aarch64 37,665,688 B `c17cb09e…`, x86_64
+43,736,384 B `6f0cdcff…`; hybrid `native-program` aarch64 101,168,408 B `285d17d6…` (1,430 of
+1,467 functions compiled, 228 boundary sites in 78 functions), x86_64 107,215,736 B `807a4111…`.
+`verify.xsh` exits 0 on all four outputs; `compare.xsh` reports equivalent semantics on the
+AArch64 pair (segments 10, sections 30, symbols 129,603, entry 4,141,472) and cannot judge
+x86_64 (it is AArch64-only). Both aarch64 outputs run and report `xsh 0.0.1 (752192c2733f0380…)`.
+
+| link (3 alternating rounds) | target / host load | wall s | user s | sys s | peak RSS KB | phase CPU ticks |
+| --- | --- | --- | --- | --- | --- | --- |
+| xld hybrid | aarch64, sentry container `--cpus 1` (container 0.7–2.6; host 1-min load 2.97 at start) | 9.41 / 9.20 / 10.09 | 8.65 / 8.56 / 9.06 | 0.34 / 0.32 / 0.41 | 640,244 / 638,948 / 643,440 | 879 / 868 / 930 |
+| mold 3.1.0 `--no-fork` | same | 0.41 / 0.38 / 0.36 | 0.29 / 0.27 / 0.26 | 0.10 / 0.10 / 0.10 | 220,620 / 219,632 / 220,616 | — |
+| xld hybrid | x86_64, threadripper host (17.5 → 30.7) | 23.85 / 20.34 / 23.90 | 18.37 / 18.91 / 15.93 | 1.09 / 0.56 / 0.77 | 663,676 / 665,432 / 654,920 | 1,912 / 1,913 / 1,636 |
+| mold 3.1.0 `--no-fork` | same (25.2 / 30.0 / 30.7) | 1.30 / 1.03 / 1.18 | 0.74 / 0.70 / 0.58 | 5.18 / 4.64 / 1.68 | 222,624 / 224,592 / 224,292 | — |
+
+The `enter` line holds 17 / 17 / 15 ticks of XSH preparation on aarch64 and 23 / 28 / 23 on
+x86_64. Round 1 phase wall ms (CPU ticks in parentheses):
+
+| phase | aarch64 | x86_64 |
+| --- | --- | --- |
+| load | 679 (36) | 951 (51) |
+| select | 727 (73) | 1,948 (173) |
+| prepass | 293 (28) | 971 (67) |
+| gc | 1,166 (115) | 2,738 (253) |
+| icf | 1,255 (126) | 3,522 (335) |
+| merge | 395 (38) | 2,025 (68) |
+| resolve | 1,030 (103) | 3,576 (231) |
+| dynamic | 566 (55) | 3,314 (317) |
+| resolve2 | 31 (3) | 105 (7) |
+| layout | 1,372 (137) | 864 (83) |
+| relocate | 1,115 (111) | 2,379 (213) |
+| pack | 13 (1) | 58 (6) |
+| emit | 435 (44) | 832 (81) |
+| stamp | 27 (1) | 51 (4) |
+| publish | 77 (8) | 188 (23) |
+| total | 9,182 (879) | 23,523 (1,912) |
+
+Comparison with the M3 aarch64 row (XSH `9dd90cb10f`): bundle 3,570 objects / 101,106,168 B
+(here +1 object, +177,328 B); mold 37,735,000 B `2134b663…` (here +52,432 B); hybrid xld
+37,190,880 B `a0052a84…` (here +55,440 B, xld-vs-mold delta −541,112 vs −544,120 B);
+`verify.xsh` clean on both, `compare.xsh` equivalent (symbols 129,559 → 129,603, entry
+4,139,248 → 4,141,472); peak RSS 639,824–642,140 KB (here 638,948–643,440 KB, flat). The wall and
+CPU time are **~1.7–2.0× higher**: M3 recorded 5.27–5.37 s wall, 5.15–5.20 s user, 444 phase
+CPU ticks at host load 3.5–5.5; this measurement is 9.20–10.09 s wall, 8.56–9.06 s user, 868–930
+ticks at container load 0.7–2.6 (host 1-min load 2.97 at the start; two pre-hold repeats at host
+load 34–44 measured 7.88–9.13 s wall and 7.44–8.48 s user, so the CPU difference is not a
+load-window artifact). Loads, the XSH pin (two releases on: `07c42cdad`, `41cbb6462`,
+`752192c27`) and the hybrid coverage differ: 752192c27 compiles 1,430 of 1,467 functions with
+228 boundary sites in 78 functions against M3's 1,376 of 1,467 with 65 sites in 30 (#1944
+recursive functions compiled turns recursive self-calls into interpreted boundaries), and the
+native translation latency above is also ~2× M3 in both wall and user time at the same pin.
+xld source between the M3 pin and `d18b97a` changed only `0b214bb` (layout instruction bias for
+merged section offsets). M3's mold oracle row (0.20 s wall, 0.015 s user, 18.8 MB) was the fork
+parent; the `--no-fork` mold rows here are the whole link. The x86_64 rows are a new baseline at
+this pin: the earlier x86_64 w1 receipt (evaluation/buildlib/README.md, XSH `7b8199fdc7`,
+3,446 objects / 105,725,648 B) recorded xld hybrid 13.2–14.5 s wall at load ~4–7 and mold
+0.25–0.30 s, so revision, bundle and load differ.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
