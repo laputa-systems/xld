@@ -44,10 +44,11 @@ At B0 create machine-readable manifest: case ID, donor path/revision, feature, t
 `crabc-static-<triple>-unknown-linux-musl.tar.xz` pinned by size and SHA-256 in `crabc.lock`
 (x86_64 `f71ca9c5…` 2,006,896 B, aarch64 `c3aee4fa…` 1,997,368 B) and the release's
 `crabc-sysroot-receipts.json` (SHA-256 `8373423b…`, 672,425 B), whose `libc.a` member list (1,731
-x86_64 / 1,733 aarch64 members) the suite verifies member by member. The lab image installs the
-pinned archive with build-time digest verification; the sealed `crabc-cc --print-link-plan`
-validates the installed tree and supplies the exact link plan for both modes: static PIE
-(`rcrt1.o`, `-static -pie`) and static Executable (`crt1.o`, `-static`). `sh dev/crabc.sh`
+x86_64 / 1,733 aarch64 members) the suite verifies member by member. `sh dev/crabc.sh` fetches
+and digest-verifies the archive and receipts; the suite extracts the archive inside the lab,
+verifies the sysroot manifest, the receipts and every `libc.a` member, and links with the
+sealed driver's two static plans: static PIE (`rcrt1.o`, `-static -pie`) and static Executable
+(`crt1.o`, `-static`). `sh dev/crabc.sh`
 compiles `tests/crabc/` with the driver's flags against the sysroot on each native host, links
 every row of `conformance/crabc.tsv` twice with xld and once with mold 3.1.0, and requires
 byte-identical xld outputs, `verify.xsh` acceptance of both linkers' images, `compare.xsh`

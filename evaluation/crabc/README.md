@@ -27,24 +27,25 @@ the archive and the receipts into `.work/crabc`, checks each against `crabc.lock
 
 - the archive digest against `crabc.lock`;
 - the sysroot manifest (`sysroot/share/crabc/manifest.json`): schema, target, product format,
-  sealed driver format `crabc-<arch>-sealed-static-driver-v1`, and every regular file's SHA-256
-  named in `installed.files` (1,133 aarch64 entries, plus the manifest itself), with no
-  unlisted or non-regular file in the extracted tree;
+  sealed driver format `crabc-<arch>-sealed-static-driver-v1`, the driver's two modes
+  (`static-et-exec` with `crt1.o`/ET_EXEC, `static-pie` with `rcrt1.o`/ET_DYN), and every
+  regular file's SHA-256 named in `installed.files` (1,133 aarch64 / 1,159 x86_64 entries,
+  plus the manifest itself), with no unlisted or non-regular file in the extracted tree;
 - the receipts digest, schema, target row, archive URL/size/SHA-256, Crabc commit, XSH revision
   and the lab's `/opt/xsh/xsh`, `/opt/xsh/xsht` digests against the receipts' delivered-binary
   digests;
 - `libc.a` member-by-member (name, size, SHA-256) against the receipts' member list.
 
-`crabc-cc` from the archive is a sealed Python driver that validates the installed tree (its
-`--print-link-plan` rejects an altered tree) and emits the complete link plan; the suite uses
-the two static modes from its plan, as `dev/lab/crabc.xsh`'s `link_args` mirrors
-`owned_link_plan`: static PIE (`-static -pie`, `rcrt1.o`) and static Executable (`-static`,
-`crt1.o`), both `--no-dynamic-linker --no-undefined --eh-frame-hdr --gc-sections -z relro -z now
--e _start`, `crti.o`, application objects, `libc.a`, `libcrabc-builtins.a` (in a
-`--start-group/--end-group` on aarch64), `crtn.o`. The sysroot's own driver compiles sources
-with `gcc -nostdinc -isystem <sysroot>/usr/include [-isystem
-<sysroot>/usr/include/crabc-linux-uapi] -fstack-protector-strong [-mno-outline-atomics on
-aarch64] ... -fPIE|-fno-pie -c`, which the suite reproduces.
+`crabc-cc` from the archive is a sealed Python driver that validates the installed tree before
+emitting its link plan; the lab image has no Python interpreter, so the suite does not run
+`crabc-cc` and instead validates the manifest itself and mirrors `owned_link_plan` in
+`dev/lab/crabc.xsh`'s `link_args`: static PIE (`-static -pie`, `rcrt1.o`) and static
+Executable (`-static`, `crt1.o`), both `--no-dynamic-linker --no-undefined --eh-frame-hdr
+--gc-sections -z relro -z now -e _start`, `crti.o`, application objects, `libc.a`,
+`libcrabc-builtins.a` (in a `--start-group/--end-group` on aarch64), `crtn.o`. The suite
+reproduces the driver's compile flags with the lab's gcc: `gcc -nostdinc -isystem
+<sysroot>/usr/include [-isystem <sysroot>/usr/include/crabc-linux-uapi]
+-fstack-protector-strong [-mno-outline-atomics on aarch64] -O2 -fPIE|-fno-pie -c`.
 
 ## Method (`sh dev/crabc.sh`)
 
@@ -100,7 +101,7 @@ Recorded 2027-01-02 by `sh dev/crabc.sh` on the native hosts. Full per-case TSV 
 | `multi-pie` | static-pie | 303,328 | `42b1f0a3f3edfe50a391cebc46ceb643ff47dbfa42f50721db2b453608ad10b7` | 307,256 | `f3c850a83b70e1c0d07a318bf6b61550d42d00d235ba9d967db4c5805a5c7c9e` | known-tables(3) | true | pass | pass |
 | `multi-exec` | static-et-exec | 291,120 | `b5425a1a0e67a7de4095101f623f8d080360e3ebc7ed2f9c96ec141ee865398d` | 293,896 | `74e5e0a79e8f46b35b690e589b2f80cf90a62a663d1a6d8d9c489eec5b2d20ce` | equivalent | true | pass | pass |
 
-xld is 3,920-4,160 B smaller than mold on static PIE (-1.28% to -1.29%) and 2,776-2,960 B smaller on static Executable (-0.94% to -0.95%): the omitted empty tables. `compare.xsh` reports exactly three lines on static PIE (`.hash`, `.gnu.hash`, `.dynsym`; these static-PIE outputs have no differing `.dynstr`) and no line on static Executable.
+xld is 3,920-4,160 B smaller than mold on static PIE (-1.23% to -1.28%) and 2,776-2,960 B smaller on static Executable (-0.94% to -0.96%): the omitted empty tables. `compare.xsh` reports exactly three lines on static PIE (`.hash`, `.gnu.hash`, `.dynsym`; these static-PIE outputs have no differing `.dynstr`) and no line on static Executable.
 
 PENDING-AARCH64
 
