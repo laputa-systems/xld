@@ -1375,10 +1375,12 @@ Checks at the pin:
 - Native coverage (`a79ce36`): **1,395 of 1,467** functions compiled (95.09 %), **99.27 %** of
   exclusive time in compiled functions (41cbb6462: 99.05 %); 72 interpreted. Hybrid `--hybrid`
   compiles **1,430 of 1,467** functions with **228 boundary sites in 78 functions**, unchanged.
-- aarch64 runtime-fixture perf: the two ratchet attempts ran under co-tenant load (host 26–60):
-  allocations 7,068,477,483 B / 28,430,889 unchanged and output `be6a5ae5…` identical, phase
-  CPU ticks 2,215 against the 1,400 record (1.58×, over the 1.5× gate at that load); no quiet
-  slot came up, so the recorded row is the `9dd90cb10f` M3 one and the note stays here.
+- aarch64 runtime-fixture perf: the first two ratchet attempts ran under co-tenant load (host
+  26–60) and measured 2,215 ticks against the 1,400 record (1.58×, over the 1.5× gate at that
+  load; allocations and output identical); the retry at host load ~13–16 passed — wall
+  16,813 ms / 1,573 ticks at in-VM load 1 (load-inflated; the `9dd90cb10f` record stands at
+  15,000 ms / 1,400 ticks), allocations 7,068,611,213 B / 28,437,151, peak 150,062,182, output
+  `be6a5ae5…` identical. The recorded row stays the M3 one (no quiet slot for a record).
 
 ## Native code-quality ratchet
 
