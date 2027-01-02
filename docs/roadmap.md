@@ -336,8 +336,11 @@ each a ticket:
    (Crabc's 2027-01-02 cutover) with xld: pin the new Crabc release and the XSH release whose
    `crabc-sysroot-receipts.json` names it in `crabc.lock`, and run `sh dev/crabc.sh` on both
    native processors.
-2. [XLD-16](../work/tickets/XLD-16.json) — introduce an explicit digest-pinned xld provider in
-   Buildlib behind an opt-in (mold stays the default).
+2. [XLD-16](../work/tickets/XLD-16.json) — done (`15ed223`, Buildlib PR #230, buildlib main
+   `912da86`): an explicit digest-pinned xld provider in Buildlib behind an opt-in (mold stays
+   the default). `crabc_cargo --xld NAME` resolves a source.archive locking a full commit in
+   `version` with size and SHA-256 from `sources.lock.json`, runs it under the pinned `xsh`,
+   and records the linker identity in the trace header and the link receipt's `linker` field.
 3. [XLD-17](../work/tickets/XLD-17.json) — exercise the opt-in xld provider on the existing XSH
    and XTTY Crabc qualification workloads, dual-linked against mold.
 4. [XLD-18](../work/tickets/XLD-18.json) — mold stays the production linker until the
