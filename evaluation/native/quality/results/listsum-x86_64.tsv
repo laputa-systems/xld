@@ -1,12 +1,12 @@
-# native-quality	listsum	count=1000	rounds=3	start_load=23.06
+# native-quality	listsum	count=1000	rounds=3	start_load=17.29
 # columns	wall_ms=milliseconds	user_ms=milliseconds	system_ms=milliseconds	max_rss_bytes=bytes	value=printed checksum
-run	listsum	1000	interpreter	round=1	load=23.06	exit=0	wall_ms=86	user_ms=85	system_ms=0	max_rss_bytes=25124864	value=1534080000
-run	listsum	1000	xsh-native	round=1	load=23.06	exit=0	wall_ms=2	user_ms=2	system_ms=0	max_rss_bytes=25387008	value=1534080000
-run	listsum	1000	rust	round=1	load=23.06	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=25387008	value=1534080000
-run	listsum	1000	rust	round=2	load=23.06	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=25387008	value=1534080000
-run	listsum	1000	xsh-native	round=2	load=23.06	exit=0	wall_ms=1	user_ms=0	system_ms=0	max_rss_bytes=25387008	value=1534080000
-run	listsum	1000	interpreter	round=2	load=23.06	exit=0	wall_ms=96	user_ms=92	system_ms=3	max_rss_bytes=25387008	value=1534080000
-run	listsum	1000	interpreter	round=3	load=23.06	exit=0	wall_ms=83	user_ms=79	system_ms=3	max_rss_bytes=25387008	value=1534080000
-run	listsum	1000	xsh-native	round=3	load=23.06	exit=0	wall_ms=2	user_ms=0	system_ms=2	max_rss_bytes=25387008	value=1534080000
-run	listsum	1000	rust	round=3	load=23.06	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=25387008	value=1534080000
-# end_load	23.06
+run	listsum	1000	interpreter	round=1	load=17.29	exit=0	wall_ms=95	user_ms=93	system_ms=1	max_rss_bytes=25124864	value=1534080000
+run	listsum	1000	xsh-native	round=1	load=17.29	exit=0	wall_ms=2	user_ms=0	system_ms=1	max_rss_bytes=25124864	value=1534080000
+run	listsum	1000	rust	round=1	load=17.29	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=25124864	value=1534080000
+run	listsum	1000	rust	round=2	load=17.29	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=25124864	value=1534080000
+run	listsum	1000	xsh-native	round=2	load=17.29	exit=0	wall_ms=1	user_ms=1	system_ms=0	max_rss_bytes=25124864	value=1534080000
+run	listsum	1000	interpreter	round=2	load=17.29	exit=0	wall_ms=100	user_ms=94	system_ms=5	max_rss_bytes=25124864	value=1534080000
+run	listsum	1000	interpreter	round=3	load=17.29	exit=0	wall_ms=89	user_ms=86	system_ms=1	max_rss_bytes=25124864	value=1534080000
+run	listsum	1000	xsh-native	round=3	load=17.29	exit=0	wall_ms=2	user_ms=0	system_ms=2	max_rss_bytes=25124864	value=1534080000
+run	listsum	1000	rust	round=3	load=17.29	exit=0	wall_ms=0	user_ms=0	system_ms=0	max_rss_bytes=25124864	value=1534080000
+# end_load	17.29

@@ -1340,6 +1340,48 @@ Checks at the pin:
   compiles **1,430 of 1,467** functions with **228 boundary sites in 78 functions**, unchanged
   from 07c42cdad.
 
+## Pin `release-752192c27` (#1963 XSH-730 closes on sharedmap u16, #1960 XSH-742 sysroot receipt closure, f5272d9c9 nested record mismatch labels)
+
+`bd0e876` pinned `release-752192c2733f0380790147aa02eeaa6665a4dbb3` (19 assets: Linux x86_64 and
+aarch64, aarch64-apple-darwin, paired portable release; published 05:24:18Z, Darwin assets added
+08:14Z). Linux: xsh x86_64-linux-musl 32,190,056 `f240c2dd…`, aarch64-linux-musl 25,413,448
+`12d86080…`; xsht x86_64-linux-musl 48,619,496 `870fdb0e…`, aarch64-linux-musl 36,498,248
+`b82c8d6f…`. Darwin: xsh aarch64-apple-darwin 24,593,680 `9d09a682…`, xsht 34,770,384
+`8d9c9d93…`. Locks: the aarch64 file was written in the 752192c27 lab
+(`xld-lab:95713cab9d9abc95`, same tag both hosts) and the x86_64 digest lines written from the
+release digests matched the rebuilt x86_64 lab (`tools.sh write` left the file unchanged;
+`tools.sh check` passes).
+
+The release covers since `41cbb6462`: `f5272d9c9` fix(check) that distinguishes nested record
+mismatch labels, the XSH-730 and XSH-742 ticket closures (#1963, #1960) and test/check
+qualification on the current frontend base — no runtime, native-lex or linker-visible change.
+`release-1e835809b` (#1961 XSH-788 EPERM, #1965 darwin stubs, #1958 xinfer native-lex, #1968
+XSH-722 tls_accept client certs) is the next newer cut, Linux-only at this pin.
+
+Checks at the pin:
+
+- `make check` with the 752192c27 Darwin pair: 970 passed, 0 failed, 0 skipped; purity 123
+  modules clean; ledger 92 units consistent.
+- aarch64 matrix clean: 395/395 · 36/36 · 36/36 · 46/46, ratchet no recorded pass lost. x86_64
+  matrix clean: 433/433 · 36/36 · 36/36 · 54/54, ratchet no recorded pass lost.
+- x86_64 perf re-recorded (`8132abc`, host load 11–36): round 1 at load 11 was 35,484 ms; the
+  recorded round (3) was 42,973 ms / 3,331 phase CPU ticks at load 29 (`41cbb6462`: 32,020 ms /
+  3,163 ticks at load 8–10), so the wall is load-inflated; deterministic execution allocations
+  6,672,481,893 B / 26,914,897 (flat), peak 142,378,182, output `15be7c19…` identical, ratchet
+  no regression.
+- x86_64 quality (`1935bbb`): search 4,874/14/4 ms (interpreter / native / Rust), adler
+  627/30/0, wordmix 1,379/2/1, listsum 93/0/0, elfread 2,726/28/1, merge 6,635/12/5; checksums
+  unchanged; 9 of 10 kernel functions compile.
+- Native coverage (`a79ce36`): **1,395 of 1,467** functions compiled (95.09 %), **99.27 %** of
+  exclusive time in compiled functions (41cbb6462: 99.05 %); 72 interpreted. Hybrid `--hybrid`
+  compiles **1,430 of 1,467** functions with **228 boundary sites in 78 functions**, unchanged.
+- aarch64 runtime-fixture perf: the first two ratchet attempts ran under co-tenant load (host
+  26–60) and measured 2,215 ticks against the 1,400 record (1.58×, over the 1.5× gate at that
+  load; allocations and output identical); the retry at host load ~13–16 passed — wall
+  16,813 ms / 1,573 ticks at in-VM load 1 (load-inflated; the `9dd90cb10f` record stands at
+  15,000 ms / 1,400 ticks), allocations 7,068,611,213 B / 28,437,151, peak 150,062,182, output
+  `be6a5ae5…` identical. The recorded row stays the M3 one (no quiet slot for a record).
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
