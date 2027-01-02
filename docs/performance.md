@@ -1251,7 +1251,7 @@ sample at load 45 was re-run). Coverage header `4bcb1de`/`9dd90cb10f` (`0ba8f35`
 1,467** functions compiled (87.25 %), **85.40 %** of exclusive time in compiled functions
 (cca95d9c2: 87.41 %), 27 of the top 30 hotspots compile.
 
-## Pin `release-07c42cdad` (#1944 XSH-777 recursive functions compiled, #1948 parse_as/emit_lines, #1946 XSH-784 stream field facts, #1943 XSH-778 clone traffic, #1939/#1940/#1936/#1937/#1938/#1934/#1933/#1932/#1929/#1928/#1950/#1941/#1947/#1949)
+## Pin `release-07c42cdad` (#1944 XSH-777 recursive functions compiled, #1948 parse_as/emit_lines, #1946 XSH-784 stream field facts, #1943 XSH-778 clone traffic, #1939/#1940/#1936/#1937/#1938/#1934/#1933/#1932/#1929/#1928/#1941/#1947/#1949)
 
 `b2df721` pinned `release-07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb` (19 assets: Linux x86_64 and
 aarch64, aarch64-apple-darwin, paired portable release). Linux: xsh x86_64-linux-musl 32,182,120
@@ -1268,9 +1268,9 @@ the native-lex headline), #1948 (parse_as and emit_lines compiled on XTS), #1946
 traffic), #1940 XSH-780 recursive enum sharing, #1939 XSH-776 btreemap iteration, #1936
 XSH-774 image decode, #1937 XSH-775 lowered-value fits, #1938 XSH-783 plain return error,
 #1934 XSH-772 module handles, #1932 XSH-771 captured toplevel, #1933 XSH-782 wait-children
-order, #1929 XSH-779 duplex poll, #1928 XSH-781 sigterm prompt, #1950 (xsht impact-run phase
-report), #1941/#1947 (xsht test-impact selection), #1942 (XSH-784 record), #1949 (macOS
-non-UTF-8 test gate).
+order, #1929 XSH-779 duplex poll, #1928 XSH-781 sigterm prompt, #1941/#1947 (xsht test-impact
+selection), #1942 (XSH-784 record), #1949 (macOS non-UTF-8 test gate). #1950 (xsht impact-run
+phase report) landed after this release, in `release-f129a622e`.
 
 Checks at the pin:
 
