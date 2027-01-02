@@ -1,39 +1,39 @@
-# native-coverage	x86_64	xld=6cdf6cc	pin=41cbb6462292222b24fbe1f27fd626b5ab5a3263	translator=41cbb6462292222b24fbe1f27fd626b5ab5a3263	workload=runtime-fixture(1217 objects,35.1 MB)	profile=xsht profile --json of xsh src/main.xsh
-summary	compiled=1395	interpreted=72	compiled_percent_x100=9509	weighted_exclusive_percent_x100=9905	total_exclusive_ns=42278046196	compiled_exclusive_ns=41880612394
-hotspot	1	6343395284	150	Y	src/codec/inflate.xsh.decode	compiled
-hotspot	2	3784594021	89	Y	src/reloc/apply.xsh.relocated	compiled
-hotspot	3	3113860193	73	Y	src/codec/inflate.xsh.zlib	compiled
-hotspot	4	2883854784	68	Y	src/codec/inflate.xsh.take	compiled
-hotspot	5	1619960023	38	Y	src/codec/inflate.xsh.build	compiled
-hotspot	6	1418894968	33	Y	src/debug/words.xsh.mul_fold	compiled
-hotspot	7	1210245676	28	Y	src/elf/object.xsh.parse	compiled
-hotspot	8	1127553832	26	Y	src/debug/words.xsh.add	compiled
-hotspot	9	1056469094	24	Y	src/elf/object.xsh.read_relocation_columns	compiled
-hotspot	10	1006221220	23	Y	src/layout/merge.xsh.rewrite	compiled
-hotspot	11	932119021	22	Y	src/debug/words.xsh.mul	compiled
-hotspot	12	663936859	15	Y	src/debug/xxh3.xsh.u64_at	compiled
-hotspot	13	616142535	14	Y	src/debug/words.xsh.sub	compiled
-hotspot	14	611857408	14	Y	src/debug/xxh3.xsh.mix16	compiled
-hotspot	15	509301565	12	Y	src/elf/object.xsh.header_at	compiled
-hotspot	16	502994501	11	Y	src/layout/arrange.xsh.address_of	compiled
-hotspot	17	492962190	11	Y	src/layout/merge.xsh.locate	compiled
-hotspot	18	478951503	11	Y	src/reloc/amd64.xsh.encode	compiled
-hotspot	19	442548834	10	Y	src/debug/xxh3.xsh.accumulate_512	compiled
-hotspot	20	426789008	10	Y	src/resolve/gc.xsh.collect	compiled
-hotspot	21	425516378	10	Y	src/elf/object.xsh.read_symbol_columns	compiled
-hotspot	22	414247322	9	Y	src/elf/fields.xsh.u64	compiled
-hotspot	23	406905912	9	Y	src/elf/fields.xsh.u32	compiled
-hotspot	24	404313843	9	Y	src/codec/adler32.xsh.compute	compiled
-hotspot	25	397768944	9	Y	src/layout/arrange.xsh.admitted	compiled
-hotspot	26	379265405	8	Y	src/contracts/object.xsh.symbol_place_tag	compiled
-hotspot	27	345612937	8	Y	src/layout/arrange.xsh.gather	compiled
-hotspot	28	340555651	8	Y	src/layout/merge.xsh.collect	compiled
-hotspot	29	332704863	7	Y	src/resolve/unresolved.xsh.references	compiled
-hotspot	30	289919488	6	Y	src/resolve/symbols.xsh.definition	compiled
-unlock	1	190251448	1	995	ExprModuleCall[env.get]: its effects [env] are admitted only in hybrid translation
-unlock	2	12186608	1	995	ExprPathReadBytes
-unlock	3	56587	1	995	ExprModuleCall[random.secure_bytes]: its effects [env] are admitted only in hybrid translation
-unlock	4	51789	1	995	ExprPathMetadata
-unlock	5	50056	1	995	ExprPathWrite
-unlock	6	63853	1	995	ExprPathReadText
-unlock	7	3718	1	995	a value that is Str here and Error("") there
+# native-coverage	x86_64	xld=bd0e876	pin=752192c2733f0380790147aa02eeaa6665a4dbb3	translator=752192c2733f0380790147aa02eeaa6665a4dbb3	workload=runtime-fixture(1217 objects,35.1 MB)	profile=xsht profile --json of xsh src/main.xsh
+summary	compiled=1395	interpreted=72	compiled_percent_x100=9509	weighted_exclusive_percent_x100=9927	total_exclusive_ns=33428711118	compiled_exclusive_ns=33184781437
+hotspot	1	4840001490	144	Y	src/codec/inflate.xsh.decode	compiled
+hotspot	2	3143933112	94	Y	src/reloc/apply.xsh.relocated	compiled
+hotspot	3	2335780866	69	Y	src/codec/inflate.xsh.zlib	compiled
+hotspot	4	2240573450	67	Y	src/codec/inflate.xsh.take	compiled
+hotspot	5	1284193837	38	Y	src/codec/inflate.xsh.build	compiled
+hotspot	6	1138642375	34	Y	src/debug/words.xsh.mul_fold	compiled
+hotspot	7	997244470	29	Y	src/elf/object.xsh.parse	compiled
+hotspot	8	939819800	28	Y	src/elf/object.xsh.read_relocation_columns	compiled
+hotspot	9	911969992	27	Y	src/debug/words.xsh.add	compiled
+hotspot	10	746136024	22	Y	src/debug/words.xsh.mul	compiled
+hotspot	11	733173258	21	Y	src/layout/merge.xsh.rewrite	compiled
+hotspot	12	529196607	15	Y	src/debug/xxh3.xsh.u64_at	compiled
+hotspot	13	500180694	14	Y	src/debug/words.xsh.sub	compiled
+hotspot	14	472134205	14	Y	src/debug/xxh3.xsh.mix16	compiled
+hotspot	15	435439755	13	Y	src/elf/object.xsh.header_at	compiled
+hotspot	16	418408332	12	Y	src/layout/arrange.xsh.address_of	compiled
+hotspot	17	395190533	11	Y	src/reloc/amd64.xsh.encode	compiled
+hotspot	18	371079012	11	Y	src/elf/object.xsh.read_symbol_columns	compiled
+hotspot	19	347191267	10	Y	src/elf/fields.xsh.u64	compiled
+hotspot	20	347075696	10	Y	src/layout/merge.xsh.locate	compiled
+hotspot	21	343641401	10	Y	src/debug/xxh3.xsh.accumulate_512	compiled
+hotspot	22	334271151	9	Y	src/elf/fields.xsh.u32	compiled
+hotspot	23	331559335	9	Y	src/resolve/gc.xsh.collect	compiled
+hotspot	24	318363519	9	Y	src/contracts/object.xsh.symbol_place_tag	compiled
+hotspot	25	308744007	9	Y	src/layout/arrange.xsh.admitted	compiled
+hotspot	26	305403667	9	Y	src/codec/adler32.xsh.compute	compiled
+hotspot	27	277537193	8	Y	src/layout/merge.xsh.collect	compiled
+hotspot	28	262432398	7	Y	src/resolve/unresolved.xsh.references	compiled
+hotspot	29	259364517	7	Y	src/layout/arrange.xsh.gather	compiled
+hotspot	30	239345429	7	Y	src/resolve/symbols.xsh.definition	compiled
+unlock	1	144936227	1	997	ExprModuleCall[env.get]: its effects [env] are admitted only in hybrid translation
+unlock	2	5183044	1	997	ExprPathReadBytes
+unlock	3	15039	1	997	ExprModuleCall[random.secure_bytes]: its effects [env] are admitted only in hybrid translation
+unlock	4	11432	1	997	ExprPathMetadata
+unlock	5	7776	1	997	ExprPathWrite
+unlock	6	44745	1	997	ExprPathReadText
+unlock	7	3046	1	997	a value that is Str here and Error("") there
