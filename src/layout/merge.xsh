@@ -38,9 +38,9 @@ type Entries = {
   near: List[Bool],
 }
 
-# The distance from a PC-relative field's address to the end of the instruction, which the compiler folds into an
-# addend naming an offset before the section start; the fallback reading adds it to pick an entry. Kept here so as not
-# to touch the processor modules, which other units own.
+# The distance from a PC-relative displacement to the end of the instruction, which the assembler subtracts from the
+# offset it names when writing the addend. It is the displacement's width for instructions without a trailing
+# immediate. Kept here so as not to touch the processor modules, which other units own.
 pure pc_bias(machine: request.Machine, kind: Int) -> Int {
   match machine {
     request.Amd64 => {
@@ -394,7 +394,8 @@ pure refusal(unit: object.Object, what: Str) -> failure.LinkError {
 }
 
 # Rewrites one object. A symbol in a merged section moves to its entry. A relocation against a section symbol picks
-# the entry holding the offset its addend names, then refers to a new section symbol of the merged section.
+# the entry holding the offset it names, then refers to a new section symbol of the merged section. In an executable
+# section, a PC-relative relocation's addend carries the displacement bias, so the offset it names adds that back.
 pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries, offsets: List[Int]) -> Result[object.Object, failure.LinkError] {
   let object_splits = found.splits[object_index]
   var merged: List[Int] = []
@@ -449,6 +450,8 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
   var biases: Map[Int, Int] = {}
   var relocations: List[object.RelocationColumns] = []
   for index, entries in unit.relocations {
+    let site = unit.sections[index]
+    let executable = site.flags.word_and(abi.SHF_EXECINSTR) != 0
     let count = object.relocation_count(entries)
     let old_symbols = entries.symbols
     let old_addends = entries.addends
@@ -465,22 +468,24 @@ pure rewrite(unit: object.Object, object_index: Int, owner: Int, found: Entries,
       if target >= 0 {
         if let Ok(split) = object_splits.get(target) {
           let value = table_values[symbol_index] + addend
-          # Like the donor, pick the entry holding the offset the addend names: the distance to the instruction end is not
-          # part of it (an end pointer names the fragment's last byte, a switch table entry its target). A PC-relative
-          # addend that names an offset before the section start is read with that distance added.
-          let size = unit.sections[target].size
-          var found_entry = locate(split, size, value)
-          if found_entry < 0 {
-            var bias = biases.get(kind) ?? -1
-            if bias < 0 {
-              bias = pc_bias(unit.machine, kind)
-              biases[kind] = bias
+          # An instruction reads S + A - P + bias, so its addend names offset A + bias in the section; data reads
+          # S + A - P, so its addend names offset A directly.
+          var bias = 0
+          if executable {
+            var cached = biases.get(kind) ?? -1
+            if cached < 0 {
+              cached = pc_bias(unit.machine, kind)
+              biases[kind] = cached
             }
-            found_entry = if bias > 0 { locate(split, size, value + bias) } else { -1 }
+            bias = cached
           }
-          if found_entry < 0 { return Err(refusal(unit, f"a relocation in {unit.sections[index].name} lies outside section {unit.sections[target].name}")) }
+          let size = unit.sections[target].size
+          let found_entry = locate(split, size, value + bias)
+          if found_entry < 0 { return Err(refusal(unit, f"a relocation in {site.name} lies outside section {unit.sections[target].name}")) }
           let start = offsets[split.entries[found_entry]]
           rewritten_symbols[entry_index] = fresh[split.group] ?? 0
+          # The bias cancels: the new addend is the entry's new start plus the old offset within it, still measured
+          # from the instruction's end.
           rewritten_addends[entry_index] = start + value - split.starts[found_entry]
           changed = true
           continue
