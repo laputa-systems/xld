@@ -1,0 +1,27 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-15"
+  },
+  "title": "Qualify the native-allocator Crabc static sysroot with xld",
+  "priority": "P1",
+  "state": "open",
+  "problem": "Crabc's native-allocator cutover merged on 2027-01-02 (crabc 327afdb737, after d8f33ca4ce); the static sysroot xld qualified in XLD-14 is the earlier 9e3b3d6c release. The principal's review (2027-01-02) makes the newest Crabc allocator's xld qualification step 1 of the Crabc consumer qualification chain: the Crabc release for 327afdb737 (release run 53280192273) is publishing, then XSH pins it in dev/crabc.lock and publishes a release whose crabc-sysroot-receipts.json names the new archive, and xld's crabc.lock pins that release's receipts plus the new archives.",
+  "recommendation": "When the Crabc native-allocator release and the XSH release that pins it (with matching crabc-sysroot-receipts.json) are published, update xld's crabc.lock (xsh_revision, receipts url/size/sha256, crabc archive url/size/sha256/commit for both triples) and sources.lock.json's crabc commit, then run sh dev/crabc.sh on x86_64 (threadripper) and aarch64 (sentry ctrs) and record the receipts.",
+  "done_when": [
+    "crabc.lock pins the native-allocator Crabc release and the XSH release receipts that name it; sources.lock.json names the same Crabc commit.",
+    "sh dev/crabc.sh passes 10/10 on x86_64 and aarch64 with the receipts recorded in evaluation/crabc/README.md and the docs updated."
+  ],
+  "scope": [
+    "crabc.lock",
+    "sources.lock.json",
+    "dev/crabc.sh",
+    "dev/lab/crabc.xsh",
+    "conformance/crabc.tsv",
+    "tests/crabc",
+    "evaluation/crabc",
+    "docs"
+  ]
+}

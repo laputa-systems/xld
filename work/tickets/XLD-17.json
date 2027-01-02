@@ -1,0 +1,23 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-17"
+  },
+  "title": "Exercise the opt-in xld provider on the XSH and XTTY Crabc qualification workloads",
+  "priority": "P1",
+  "state": "open",
+  "problem": "The XSH Crabc workload links through dev/crabc-linker.sh with mold (dev/libc.xsh, XSH_LIBC=crabc) and the XTTY Crabc workload through scripts/build-crabc.sh / scripts/test-crabc.sh / scripts/qualify-container.sh. Step 3 of the principal's chain is to exercise the opt-in xld provider from XLD-16 on these existing workloads.",
+  "recommendation": "With the Buildlib xld provider available, link the XSH Crabc runtime workload and the XTTY Crabc workload with xld on both native architectures (x86_64 threadripper, aarch64 sentry ctrs), dual-link compare the outputs with mold (digests, verify.xsh, compare semantics, behaviour/tests) and record the receipts; file or fix what fails.",
+  "done_when": [
+    "Both the XSH and the XTTY Crabc workloads link with the opt-in xld provider on x86_64 and aarch64 with receipts.",
+    "Dual-link comparison against mold is recorded and failures are filed or fixed."
+  ],
+  "scope": [
+    "xsh dev/libc.xsh",
+    "xsh dev/crabc-linker.sh",
+    "xtty scripts",
+    "xld docs/roadmap.md"
+  ]
+}

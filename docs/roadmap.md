@@ -324,6 +324,28 @@ coordinator's. The per-step verdicts for the other held steps are in
 Stage 4 on XSH native/AOT object emission (workload 1 already links and runs the XSH runtime on
 both targets), `macho` on owner scoping.
 
+### Crabc consumer qualification: xld as opt-in comparison linker (principal review 2027-01-02)
+
+The principal's 2027-01-02 review accepted the Crabc-static qualification (XLD-14) and the
+native-execution results, and directed xld into the P0 Crabc consumer qualification workflow as
+an **opt-in comparison linker** rather than an isolated linker campaign; a bounded Buildlib
+integration is authorized under XLD-1 and production substitution stays gated. The four steps,
+each a ticket:
+
+1. [XLD-15](../work/tickets/XLD-15.json) — qualify the native-allocator Crabc static sysroot
+   (Crabc's 2027-01-02 cutover) with xld: pin the new Crabc release and the XSH release whose
+   `crabc-sysroot-receipts.json` names it in `crabc.lock`, and run `sh dev/crabc.sh` on both
+   native processors.
+2. [XLD-16](../work/tickets/XLD-16.json) — introduce an explicit digest-pinned xld provider in
+   Buildlib behind an opt-in (mold stays the default).
+3. [XLD-17](../work/tickets/XLD-17.json) — exercise the opt-in xld provider on the existing XSH
+   and XTTY Crabc qualification workloads, dual-linked against mold.
+4. [XLD-18](../work/tickets/XLD-18.json) — mold stays the production linker until the
+   performance, correctness and recovery gates are met; the policy and gates are recorded.
+5. [XLD-19](../work/tickets/XLD-19.json) — measure the newest compiler's full-product
+   performance at the `752192c27` pin (whole XSH hybrid link wall/RSS, translation latency),
+   which the review flagged as unmeasured.
+
 ### Known gaps
 
 - `__rela_iplt_start` and `__rela_iplt_end` are absolute zero: STT_GNU_IFUNC is not implemented. See [XLD-12](../work/tickets/XLD-12.json).

@@ -1,0 +1,23 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-18"
+  },
+  "title": "Keep mold as the production linker until the gates are met",
+  "priority": "P1",
+  "state": "open",
+  "problem": "The principal: retain mold as the production linker until performance, correctness and recovery gates are satisfied. The xld provider is an opt-in comparison linker; production substitution stays gated.",
+  "recommendation": "Record the opt-in-only policy and the gates (performance, correctness, recovery) with their current status in docs/qualification.md and docs/roadmap.md; confirm no default linker path changes anywhere (Buildlib default mold, XSH crabc-linker.sh mold, XTTY mold) and add or extend a check that guards the default.",
+  "done_when": [
+    "docs/qualification.md states the opt-in-only policy and the performance, correctness and recovery gates with their current status.",
+    "No default linker path changes; a repo check guards the default."
+  ],
+  "scope": [
+    "docs/qualification.md",
+    "docs/roadmap.md",
+    "dev",
+    "tests"
+  ]
+}

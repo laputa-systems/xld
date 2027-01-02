@@ -1,0 +1,24 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-16"
+  },
+  "title": "Introduce an explicit digest-pinned xld provider in Buildlib behind an opt-in",
+  "priority": "P1",
+  "state": "open",
+  "problem": "Buildlib links Crabc workloads with mold (crabc_cargo --linker default mold, crabc_ld runs $CRABC_LINKER) or ld.lld only; there is no xld provider. The principal authorized a bounded Buildlib integration under XLD-1: xld becomes an opt-in comparison linker for the P0 Crabc consumer qualification workflow, digest-pinned, with mold remaining the production linker.",
+  "recommendation": "Add an xld provider to Buildlib (crabc_cargo / crabc_ld or a new module): resolve the xld program from an explicit digest-pinned input (an xld source archive at the pinned commit from the consumer's sources lock run by the pinned xsh from the tools lock, or a released xld asset), verify its digest, never install a global symlink, keep mold the default, and record the provider identity, digest and output digests in the link receipts. Open the Buildlib PR.",
+  "done_when": [
+    "Buildlib has an explicit opt-in xld linker provider over a digest-pinned xld input and leaves the default linker (mold) unchanged.",
+    "Buildlib tests cover the provider, the opt-in, the digest verification and the default-mold path; the PR is open with its checks passing."
+  ],
+  "scope": [
+    "buildlib src/buildlib/xsh/crabc.xsh",
+    "buildlib src/buildlib/xsh/crabc_cargo.xsh",
+    "buildlib src/buildlib/xsh/crabc_ld.xsh",
+    "buildlib tests",
+    "buildlib docs"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-19"
+  },
+  "title": "Measure full-product performance at the 752192c27 pin",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The principal's 2027-01-02 review notes the newest compiler's full-product performance is unmeasured: the whole XSH hybrid link numbers (5.3 s wall, ~641 MB peak RSS, 1.29 s translation) are from the 9dd90cb10f qualification, two pins before 752192c27; they precede the later compiler admissions.",
+  "recommendation": "Measure at the 752192c27 pin: the whole XSH runtime link with xld hybrid on aarch64 (sentry ctrs) and x86_64 (threadripper) \u2014 wall, phase CPU ticks, peak RSS \u2014 and the native translation latency (native-lex package on src/main.xsh); compare with the 9dd90cb10f numbers and record in docs/performance.md.",
+  "done_when": [
+    "Whole-XSH hybrid link wall, phase ticks and peak RSS at 752192c27 on aarch64 and x86_64 are recorded with the comparison to 9dd90cb10f.",
+    "Native translation latency at 752192c27 is recorded."
+  ],
+  "scope": [
+    "docs/performance.md",
+    "evaluation/native",
+    "dev"
+  ]
+}
