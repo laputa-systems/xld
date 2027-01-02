@@ -38,6 +38,25 @@ fixture and the bald/native evaluation links do).
 
 At B0 create machine-readable manifest: case ID, donor path/revision, feature, target/output kind, required host, tool/sysroot hashes, fixture hash, expectation and exact reason for excluded cases. Freeze per gate before implementation; scope additions versioned, no removing failures to inflate score. All required cases must pass (100%) for relevant static/dynamic gate, with zero unexpected failures; missing tool/host = unqualified, not pass. Fuzz smoke and longer bounded run record seeds/counts/timeouts; no known unexplained crash/hang or invalid accepted output. Independent validator must detect deliberately corrupted relocation, segment permissions, missing archive member and malformed ELF. Native amd64 and arm64 Linux runs for each target; macOS arm64 cross-link allowed but not native execution evidence. crabc and musl cells separate. Report emulated tests separately, not substituted for native gates. Per-gate results include revision, tool receipts, command exit codes, test counts and explicit omissions. A coverage number without denominator is invalid.
 
+**Crabc static cell.** `crabc-static` qualifies the Crabc static sysroot that XSH release
+`07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb` names in its `dev/crabc.lock`: crabc release
+`9e3b3d6cb8670098d07a99885dc77a82e5821e3d`, archives
+`crabc-static-<triple>-unknown-linux-musl.tar.xz` pinned by size and SHA-256 in `crabc.lock`
+(x86_64 `f71ca9c5…` 2,006,896 B, aarch64 `c3aee4fa…` 1,997,368 B) and the release's
+`crabc-sysroot-receipts.json` (SHA-256 `8373423b…`, 672,425 B), whose `libc.a` member list (1,731
+x86_64 / 1,733 aarch64 members) the suite verifies member by member. The lab image installs the
+pinned archive with build-time digest verification; the sealed `crabc-cc --print-link-plan`
+validates the installed tree and supplies the exact link plan for both modes: static PIE
+(`rcrt1.o`, `-static -pie`) and static Executable (`crt1.o`, `-static`). `sh dev/crabc.sh`
+compiles `tests/crabc/` with the driver's flags against the sysroot on each native host, links
+every row of `conformance/crabc.tsv` twice with xld and once with mold 3.1.0, and requires
+byte-identical xld outputs, `verify.xsh` acceptance of both linkers' images, `compare.xsh`
+semantic equivalence or only the known omission of mold's empty static-PIE tables (`.hash`,
+`.gnu.hash`, `.dynsym`, `.dynstr`), and identical exit/stdout/stderr behaviour. The Crabc cell
+is separate from musl; receipts, revisions, tool hashes and explicit omissions are in
+`evaluation/crabc/README.md`. A missing artifact or receipt, an unqualified host or any failure
+leaves the cell unqualified.
+
 ## Performance campaign
 
 Begin after the unit `static-gate` is accepted; dynamic work follows `dynamic-gate`. Earlier bounded feasibility experiments only on isolated primitives; don't tune an incorrect whole linker. Baseline mold 3.1.0 default and single-threaded, also lld and GNU ld for context. Measure identical input object closure, equivalent flags/output type/hardening/debug, same compiler-produced objects, same filesystem/cache policy, same CPU/thread limit, no concurrent worker contention. Record warm/cold separately; do not flush shared machine caches. Separate process startup, prepared XSH runtime/library steady-state, parsing, symbols, GC, layout, relocation and emission. Record wall time, CPU time, peak RSS, output bytes, input bytes/objects/relocations, faults/I/O, optional allocator metrics. Paired interleaved runs >=7, more near noise, median and p95 (label small sample quantile), raw samples and variance. Native isolated Linux amd64/arm64; macOS arm64 cross-link as separate host. No PGO before XSH Era 4.

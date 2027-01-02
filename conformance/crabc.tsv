@@ -1,0 +1,11 @@
+# id	mode	features	sources	sha256	stdout	exit_code
+hello-pie	static-pie	stdio,exit	tests/crabc/hello.c	96550dbf4f25b6e9ef721f4720090e3dc1626ce5072e88685b3974dd4abbc4ee	crabc-ok hello argc=3 arg=alpha	0
+hello-exec	static-et-exec	stdio,exit	tests/crabc/hello.c	96550dbf4f25b6e9ef721f4720090e3dc1626ce5072e88685b3974dd4abbc4ee	crabc-ok hello argc=3 arg=alpha	0
+runtime-pie	static-pie	stdio,argv,stdin,malloc,qsort,file-io,errno,setjmp,tls,stack-protector,data,relocations	tests/crabc/runtime.c	0593e0dd5cea616251150183febbb30ddd7fbd623d8d24d8bf88e1c9efce6f10	crabc-ok runtime argc=3 line=crabc-stdin sum=30 tls=12 jump=9 file=crabc-file enoent=1 names=alphagamma glob=5 local=x	0
+runtime-exec	static-et-exec	stdio,argv,stdin,malloc,qsort,file-io,errno,setjmp,tls,stack-protector,data,relocations	tests/crabc/runtime.c	0593e0dd5cea616251150183febbb30ddd7fbd623d8d24d8bf88e1c9efce6f10	crabc-ok runtime argc=3 line=crabc-stdin sum=30 tls=12 jump=9 file=crabc-file enoent=1 names=alphagamma glob=5 local=x	0
+constructors-pie	static-pie	init-array,fini-array,atexit,exit	tests/crabc/constructors.c	943d7d24a0f4c86fabd1d00284bb397f641ddce7666689441dde22a2cbf96e20	ctor101 ctor102 main atexit dtor	0
+constructors-exec	static-et-exec	init-array,fini-array,atexit,exit	tests/crabc/constructors.c	943d7d24a0f4c86fabd1d00284bb397f641ddce7666689441dde22a2cbf96e20	ctor101 ctor102 main atexit dtor	0
+threads-pie	static-pie	pthread,mutex,tls,exit	tests/crabc/threads.c	432ee38f27e241cdbd7b51930dfc3f9024af9a432984b630ba2467888cd2c99c	crabc-ok threads total=34 results=44 local=1	0
+threads-exec	static-et-exec	pthread,mutex,tls,exit	tests/crabc/threads.c	432ee38f27e241cdbd7b51930dfc3f9024af9a432984b630ba2467888cd2c99c	crabc-ok threads total=34 results=44 local=1	0
+multi-pie	static-pie	multi-object,constructor,const-data,tls,exit	tests/crabc/multi/main.c,tests/crabc/multi/a.c,tests/crabc/multi/b.c	6b7095b099e2d61c8789ea87f9ce99e4a724b84c6f7b28a146a947ab4329ddc1	crabc-ok multi a=10 b=multi-b tls=18	0
+multi-exec	static-et-exec	multi-object,constructor,const-data,tls,exit	tests/crabc/multi/main.c,tests/crabc/multi/a.c,tests/crabc/multi/b.c	6b7095b099e2d61c8789ea87f9ce99e4a724b84c6f7b28a146a947ab4329ddc1	crabc-ok multi a=10 b=multi-b tls=18	0

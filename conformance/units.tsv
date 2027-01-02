@@ -91,7 +91,7 @@ perf-substrate-adopt	coordinator	perf-emit-phases	landed	+src/,+tests/,+docs/	.w
 perf-columnar	coordinator	perf-emit-phases	accepted	+src/,+tests/,+dev/,+docs/	.work/tools/xsht test tests/elf/columns_test.xsh
 bald-frontier	coordinator	performance	pending	+evaluation/,+docs/,+conformance/	sh dev/bald-repro.sh pins
 native-coverage	coordinator	performance	pending	+evaluation/,+dev/,+docs/,+conformance/	sh dev/native-coverage.sh pins
-crabc-static	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
+crabc-static	coordinator	static-gate	landed	+src/,+tests/,+docs/	sh dev/crabc.sh
 crabc-dynamic	coordinator	dynamic-gate,crabc-static	blocked	+src/,+tests/,+docs/	make score
 buildlib	coordinator	static-gate	blocked	+src/,+tests/,+docs/	make score
 hardening	coordinator	dynamic-gate	accepted	+dev/,+src/,+tests/,+docs/	make controls

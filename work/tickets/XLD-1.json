@@ -8,14 +8,23 @@
   "title": "Move xld past isolated qualification",
   "priority": "P2",
   "state": "open",
-  "problem": "conformance/units.tsv marks crabc-static, crabc-dynamic, buildlib, canary, self-host and macho as blocked. On 2026-12-29 the owner kept Crabc artifacts, the canary, self-hosting, Mach-O, production substitution and graduation blocked, and authorized only the non-production Buildlib experiment. The owner's steering of 2026-12-30 makes hardening parity a mandatory gate before any fleet canary: the static-Exec RELRO gap is fixed and conformance/units.tsv's hardening unit gates the canary.",
-  "recommendation": "Keep working the ready units. Units stay in conformance/units.tsv until STUF-312 moves them to typed tickets.",
+  "problem": "Six steps past isolated qualification were held for the owner. On 2026-12-29 the owner kept Crabc artifacts, the canary, self-hosting, Mach-O, production substitution and graduation blocked, and authorized only the non-production Buildlib experiment; the 2026-12-30 steering made hardening parity a mandatory gate before any canary (the accepted hardening unit covers it). CoS steering of 2027-01-02 03:19Z, acting for the owner, answered XLD-1/held-units: XLD-1 is unblocked (move xld past isolated qualification). crabc-static is implemented: crabc.lock pins the Crabc static sysroot and XSH release receipts that XSH release 07c42cdad names (crabc release 9e3b3d6c), the lab installs and digest-verifies it, and sh dev/crabc.sh qualifies static PIE and static Exec links with receipts in evaluation/crabc/README.md; the unit is landed pending coordinator acceptance. crabc-dynamic: the same release publishes crabc-dynamic archives with loader and CRT on both targets, but its dynamic-product-state.json reports campaign_complete false and allocator_promoted false, so crabc's upstream qualification is still open. buildlib: it links only mold and ld.lld and has no xld provider or adapter; changing it needs an approved buildlib change. canary: hardening and crabc-static pass, but buildlib is not integrated and the measured links are far outside the canary performance targets. self-host: Buildlib workload 1 shows a working xld-linked XSH runtime on both targets; the canary gate and, for full source bootstrap, XSH native/AOT object emission remain. macho: owner-scoped and not started.",
+  "recommendation": "Land crabc-static and have the coordinator accept it on both native processors. Under the released hold: keep crabc-dynamic blocked on crabc's upstream qualification and do not claim loader/CRT support; prepare the buildlib opt-in xld provider only with approval to change that repository; keep the canary held until buildlib lands and the performance gate is met; run self-host Stage 2/3 after the canary while keeping Stage 4 on XSH native emission; keep macho blocked pending owner scope. Record each unit's acceptance or drop against this ticket.",
   "done_when": [
     "Each held unit is accepted, or the owner has dropped it."
   ],
   "scope": [
     "conformance/units.tsv",
-    "docs/roadmap.md"
+    "conformance/briefs.md",
+    "conformance/crabc.tsv",
+    "docs/qualification.md",
+    "docs/roadmap.md",
+    "evaluation/crabc",
+    "crabc.lock",
+    "sources.lock.json",
+    "dev/crabc.sh",
+    "dev/lab/crabc.xsh",
+    "tests/crabc"
   ],
   "decision_ids": [
     "XLD-1/held-units"

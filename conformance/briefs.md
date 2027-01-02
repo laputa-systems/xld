@@ -737,15 +737,15 @@ Profile-weighted native compilation coverage of the unchanged linker, the canoni
 
 ## crabc-static
 
-Qualify the crabc static sysroot the owner names. Blocked: no artifact is pinned.
+Outcome: the pinned Crabc static sysroot qualifies as a target cell. `crabc.lock` pins the static archives and the XSH release receipts that XSH `release-07c42cdad` names (crabc release `9e3b3d6cb8670098d07a99885dc77a82e5821e3d`; x86_64 `f71ca9c5…` 2,006,896 B, aarch64 `c3aee4fa…` 1,997,368 B). `dev/lab/Dockerfile` installs the pinned archive into the lab image with digest verification, and the sealed `crabc-cc --print-link-plan` validates the installed tree and emits the static PIE (`rcrt1.o`) and static Executable (`crt1.o`) link plans. `sh dev/crabc.sh` compiles `tests/crabc/` fixtures with the driver's flags, links every row of `conformance/crabc.tsv` twice with xld and once with mold 3.1.0 on the native host, and requires byte-identical xld outputs, `verify.xsh` acceptance, `compare.xsh` equivalence or only the known static-PIE table omissions, and identical runtime behaviour. Receipts and explicit omissions are in `evaluation/crabc/README.md`.
 
 ## crabc-dynamic
 
-Qualify crabc's loader and CRT. Blocked on the owner's upstream qualification.
+Qualify crabc's loader and CRT. The owner-named release `9e3b3d6cb8670098d07a99885dc77a82e5821e3d` publishes `crabc-dynamic-<triple>-unknown-linux-musl.tar.xz` for both targets (x86_64 `5c964a96…` 2,275,348 B, aarch64 `26715898…` 2,407,108 B) with `lib/ld-crabc-<machine>.so.1`, `usr/lib/libc.so`, `Scrt1.o`, `crabc-dynamic-attach.o` and `crt1.o`, and buildlib's `crabc.acquire`/`shared_link` already verify that layout. The product's `dynamic-product-state.json` reports `campaign_complete: false` and `allocator_promoted: false`, so crabc's own loader/CRT qualification is still open and this unit stays blocked on it. When it clears, pin the dynamic archives and qualify xld links that name the loader and libc in isolated roots (interpreter, RELRO/BIND_NOW, GNU properties, TLS, init/fini arrays, loader lifecycle) per `docs/qualification.md`.
 
 ## buildlib
 
-Opt-in buildlib integration on disposable builds. Blocked: it changes another repository, which needs the owner.
+Opt-in buildlib integration on disposable builds. buildlib currently links with mold or ld.lld; its Crabc static/dynamic acquisition and link receipts live in `src/buildlib/xsh/crabc*.xsh`, and it has no xld provider or adapter. xld's CLI already takes the captured C and rustc argvs of the non-production experiment (`evaluation/buildlib/README.md`). Next step: with an approved change to the buildlib repository, add an explicit per-task xld linker provider (compiler-driver adapter, no global symlink), include engine/runtime/sysroot in cache keys, record dual-link receipts and explicit mold rescue, and run it on a disposable build clone.
 
 ## hardening
 
@@ -753,12 +753,12 @@ Hardening parity is a gate before any fleet canary. `dev/lab/verify.xsh` rejects
 
 ## canary
 
-Isolated fleet canary. Blocked: needs the owner, and gated on the hardening unit: `verify.xsh`'s RELRO, BIND_NOW, NX and static-PIE checks and the fleet receipts must pass on the candidate outputs before a canary is proposed.
+Isolated fleet canary. Gated on `buildlib`, `performance`, `crabc-static` and `hardening`: `hardening` and `crabc-static` now pass their checks, but buildlib is not integrated and the measured links remain far outside the canary performance targets (workload 1 is ~48-58x mold wall time at ~4.2x RSS; workload 2 lua is ~5x wall at ~6x RSS). No canary is proposed until buildlib provides the opt-in dual-link path and the performance gate is met on representative links.
 
 ## self-host
 
-Link the XSH runtime with xld, and rebuild with it. Blocked on XSH native emission.
+Link the XSH runtime with xld, and rebuild with it. The non-production Buildlib workload 1 already links the complete XSH runtime closure with xld for x86_64 and aarch64 and its outputs run (`xsh --version` and the smoke checks are identical; `evaluation/buildlib/README.md`). Once the canary gate clears, the next step is Stage 2/3: run the xld-linked runtime to re-link identical inputs, compare canonical outputs and behaviour, and verify recovery with the seed. Full source-bootstrap Stage 4 — linking XSH artifacts directly from the typed API with no external linker — stays blocked on XSH native/AOT object emission; the translator currently packages hybrid functions, not standalone objects.
 
 ## macho
 
-Native Mach-O arm64, a separate track. Blocked: needs the owner.
+Native Mach-O arm64, a separate track. Owner-scoped only: a separate SDK/ABI, code signing, dyld and runtime gates precede implementation, and the donor's `macho/` is beta. No xld Mach-O work starts before the ELF gates and an explicit owner scope; this unit stays blocked. Next step is owner scoping of the target, toolchain and signing environment.

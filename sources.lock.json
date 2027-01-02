@@ -19,8 +19,8 @@
     {
       "name": "crabc",
       "repo": "https://github.com/joshuarli/crabc",
-      "commit": "f430b7967054eaf073f2402f92323d7525dde83f",
-      "role": "initial ABI/sysroot inspection anchor, not qualification"
+      "commit": "9e3b3d6cb8670098d07a99885dc77a82e5821e3d",
+      "role": "owner-named static sysroot release for crabc-static qualification; artifact pins in crabc.lock"
     },
     {
       "name": "buildlib",
@@ -55,6 +55,6 @@
   ],
   "required_before_evidence": [
     "lld and GNU ld exact versions and SHA256, for the performance unit",
-    "crabc installed sysroot manifest and SHA256, for the crabc units"
+    "crabc dynamic loader and CRT qualification, for crabc-dynamic"
   ]
 }

@@ -35,6 +35,12 @@
     }
   ],
   "prerequisites": [],
-  "answers": [],
+  "answers": [
+    {
+      "at": "2027-01-02T03:19:00Z",
+      "by": "owner via CoS steering",
+      "text": "XLD-1 is unblocked: move xld past isolated qualification."
+    }
+  ],
   "fulfillment": []
 }

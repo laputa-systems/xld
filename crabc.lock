@@ -1,0 +1,20 @@
+# Crabc static sysroot and the XSH release receipts that pin it; B0 verifies digests before use.
+# Named by XSH release 07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb (dev/crabc.lock there).
+xsh_revision = "07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb"
+
+[receipts]
+url = "https://github.com/laputa-systems/xsh/releases/download/release-07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb/crabc-sysroot-receipts.json"
+size = 672425
+sha256 = "8373423bf48fdd9b471edd02536a77c282cec5b5a1940c8070f12f192b9b0769"
+
+[crabc.aarch64-unknown-linux-musl]
+url = "https://github.com/joshuarli/crabc/releases/download/release-9e3b3d6cb8670098d07a99885dc77a82e5821e3d/crabc-static-aarch64-unknown-linux-musl.tar.xz"
+size = 1997368
+sha256 = "c3aee4fa92a7c41d6ff844d2c5fcdf6f07d176627a54e227dfbc3bad225ac6a9"
+commit = "9e3b3d6cb8670098d07a99885dc77a82e5821e3d"
+
+[crabc.x86_64-unknown-linux-musl]
+url = "https://github.com/joshuarli/crabc/releases/download/release-9e3b3d6cb8670098d07a99885dc77a82e5821e3d/crabc-static-x86_64-unknown-linux-musl.tar.xz"
+size = 2006896
+sha256 = "f71ca9c5ab44dbc151fcfc5541214d9066946088128bac1be0945d1b9c1a6297"
+commit = "9e3b3d6cb8670098d07a99885dc77a82e5821e3d"
