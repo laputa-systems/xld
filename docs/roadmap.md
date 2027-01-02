@@ -91,21 +91,9 @@ The 2026-12-29 owner review accepted the hybrid execution result (1,352 of 1,459
 98.99% profile-weighted coverage with `--hybrid` at `dab860e79`; native->interpreted boundary
 52,961 -> 2,531 calls; fixture ~7.2x faster than the interpreter in user CPU, RSS -34%,
 byte-identical output) and the #1792 codegen gains, and directed the campaign from coverage-led
-to **native-execution-led optimization**:
-
-1. **Profile the hybrid executable itself** instead of historical interpreter profiles:
-   establish a fresh phase- and function-level profile of the hybrid-compiled linker,
-   attribute remaining CPU time, allocations, runtime crossings and memory overhead, and use
-   it to prioritize generic compiler and runtime improvements (concrete findings go to XSH;
-   no linker-specific exceptions).
-2. **Full interpreter-versus-hybrid conformance qualification on AMD64 and ARM64** using the
-   existing admitted matrix: output correctness, diagnostics, interruption guarantees and
-   resource semantics (the hybrid compiler revision is newer than the pinned toolchain —
-   note the pin state in the receipt).
-3. Continue the Rust-parity code-quality campaign (`conformance/quality.tsv`,
-   `evaluation/native/quality/`), emphasizing larger-count paired benchmarks and typed
-   container/byte-processing performance.
-4. Pure XSH, no PGO, no linker-specific intrinsics, no production linker substitution.
+to **native-execution-led optimization**. [XLD-13](../work/tickets/XLD-13.json)
+tracks profiling, qualification and the Rust-parity quality campaign. The constraints remain
+pure XSH, no PGO, no linker-specific intrinsics and no production linker substitution.
 
 Status and receipts: `evaluation/native/README.md` (profile, qualification) and
 `evaluation/native/quality/README.md` (ratchet/slopes); pin state in `tools.toml`.
@@ -119,17 +107,17 @@ Buildlib integration experiment linking real products with xld as the candidate 
 xld is an explicit per-task linker on a disposable clone (compiler-driver adapter, no global
 symlink), never a default, and mold/lld rescue stays explicit and recorded.
 
-Workloads, in order:
+Workloads:
 
-1. **Complete XSH runtime link** — the XSH runtime link set as the dist link line defines it
+- **Complete XSH runtime link** — the XSH runtime link set as the dist link line defines it
    (native-static-libs/rlib archives and flags, with Crabc's sealed static product and the
    stock-musl fallback), linked from ordinary ELF relocatable objects (the `dist` fat-LTO
    bitcode is not admitted), then run and smoke-tested against the mold-linked product.
-2. **Crabc-linked binaries** — static PIE products against the pinned Crabc static libc
+- **Crabc-linked binaries** — static PIE products against the pinned Crabc static libc
    (`rcrt1.o`, `crti.o`, `libc.a`, `libcrabc-builtins.a`, unwind, `crtn.o`) on x86_64 and
    aarch64, compared with the mold-built product.
-3. **Representative fleet binaries** — real fleet Rust binaries that normally go through a
-   compiler driver: xgit (first), xsht, stuff.
+- **Representative fleet binaries** — real fleet Rust binaries that normally go through a
+   compiler driver: xgit, xsht, stuff.
 
 Per workload both linkers get identical inputs and argv: mold builds the oracle product (in
 production the default), and xld builds the candidate through an admitted-argument driver

@@ -1,0 +1,23 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xld",
+    "id": "XLD-13"
+  },
+  "title": "Measure native execution optimization and code quality",
+  "priority": "P2",
+  "state": "open",
+  "problem": "Owner steering directs native-execution-led optimization and continued Rust-parity quality measurements rather than coverage alone. Existing hybrid qualification results are recorded in evaluation/native/README.md.",
+  "recommendation": "Profile the hybrid executable and attribute remaining costs; use generic compiler and runtime improvements without linker-specific exceptions. Preserve existing qualification receipts and requalify changed compiler inputs on both native architectures.",
+  "done_when": [
+    "Run make quality and record larger-count paired kernel results and measured code-quality changes.",
+    "Run sh dev/hybrid-score.sh with the pinned hybrid binary on both native architectures when compiler inputs change and retain output, diagnostics, interruption and resource-semantics evidence."
+  ],
+  "scope": [
+    "evaluation/native",
+    "dev",
+    "conformance",
+    "docs"
+  ]
+}
