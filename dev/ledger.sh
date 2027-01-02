@@ -1,12 +1,12 @@
 #!/bin/sh
 # Validates historical unit evidence; field supports historical scope checks.
-# Usage: ledger.sh check|field UNIT owns|check (REVISION reads that revision)
+# Usage: ledger.sh check|status|field UNIT owns|check (REVISION reads that revision)
 set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
-mode=${1:?usage: ledger.sh check|field UNIT owns|check}
-case "$mode:${3:-}" in check:|field:owns|field:check) ;; *) echo "ledger: only historical validation and fields are supported" >&2; exit 2 ;; esac
+mode=${1:?usage: ledger.sh check|status|field UNIT owns|check}
+case "$mode:${3:-}" in check:|status:|field:owns|field:check) ;; *) echo "ledger: only check, status and field are supported" >&2; exit 2 ;; esac
 units=conformance/units.tsv
 briefs=conformance/briefs.md
 if [ -n "${REVISION:-}" ]; then

@@ -36,6 +36,7 @@ record:
 controls: check
 	sh dev/controls.sh
 status:
+	@sh dev/ledger.sh status
 	@awk -F '\t' '/^#/ { next } FNR == NR { if ($$4 != "excluded") { total[$$2 " " $$4]++; gate[$$1 "\t" $$2] = $$4 } next } ($$1 "\t" $$2) in gate { pass[$$2 " " gate[$$1 "\t" $$2]]++ } END { for (k in total) print "recorded: " k ": " pass[k] + 0 " of " total[k] }' $(CASES) | sort
 vectors:
 	sh dev/lab.sh sh dev/lab/vectors.sh x86_64
