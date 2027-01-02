@@ -44,6 +44,20 @@ pure unit(name: Str, strings: object.Section, extra: List[object.Symbol], reloca
   )
 }
 
+# Section 1 is the mergeable one, section 2 is .text with the given relocations.
+pure instruction_unit(name: Str, strings: object.Section, extra: List[object.Symbol], relocations: List[object.Relocation]) -> object.Object {
+  let section_symbol = local("", abi.STT_SECTION, 0, 1)
+  let code = section(".text", abi.SHF_ALLOC + abi.SHF_EXECINSTR, 1, 0, bytes.zero(16)?)
+  object.Object(
+    name: name,
+    machine: request.Amd64,
+    sections: [null_section(), strings, code],
+    symbols: object.columns_of_symbols([nothing(), section_symbol] + extra),
+    first_global: 2,
+    relocations: object.columns_of_relocation_sections([[], [], relocations]),
+  )
+}
+
 pure plain(name: Str, text: Bytes) -> object.Object {
   unit(name, section(".rodata.str1.1", STRINGS, 1, 1, text), [], [])
 }
@@ -183,8 +197,8 @@ test a_relocation_against_a_section_symbol_picks_its_entry_by_addend {
 }
 
 test a_pc_relative_addend_is_read_without_the_distance_to_the_next_instruction {
-  let first = unit("a.o", section(".rodata.str1.1", STRINGS, 1, 1, b"a\0b\0"), [], [reloc(0, R_PC32, 1, 2 - 4)])
-  let second = unit("b.o", section(".rodata.str1.1", STRINGS, 1, 1, b"b\0c\0"), [], [reloc(4, R_PC32, 1, 0 - 4), reloc(8, R_PC32, 1, 2 - 4)])
+  let first = instruction_unit("a.o", section(".rodata.str1.1", STRINGS, 1, 1, b"a\0b\0"), [], [reloc(0, R_PC32, 1, 2 - 4)])
+  let second = instruction_unit("b.o", section(".rodata.str1.1", STRINGS, 1, 1, b"b\0c\0"), [], [reloc(4, R_PC32, 1, 0 - 4), reloc(8, R_PC32, 1, 2 - 4)])
   let result = merge.merge([first, second])?
   assert object.relocation_addend(result.objects[0].relocations[2], 0) == 2 - 4
   assert object.relocation_addend(result.objects[1].relocations[2], 0) == 2 - 4
@@ -201,8 +215,38 @@ test pc32_data_can_name_the_only_four_byte_constant {
   assert reference == reloc(0, R_PC32, 2, 0)
   assert object.symbol_kind(moved.symbols, reference.symbol) == abi.STT_SECTION
   assert object.symbol_place(moved.symbols, reference.symbol) == object.InObject(1, merge.FIRST_SECTION)
-  for outside in [-5, 4] {
+  for outside in [-5, -4, -1, 4] {
     assert is_malformed(merge.merge([unit("bad.o", constant, [], [reloc(0, R_PC32, 1, outside)])]))
+  }
+}
+
+test explicit_rip_loads_pick_reordered_constants_by_their_folded_offset {
+  let constants = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"\x01\0\0\0\x02\0\0\0\x03\0\0\0\x04\0\0\0")
+  let input = instruction_unit("rip.o", constants, [], [
+    reloc(0, R_PC32, 1, -4), reloc(4, R_PC32, 1, 0), reloc(8, R_PC32, 1, 4), reloc(12, R_PC32, 1, 8),
+    reloc(2, R_64, 1, 4),
+  ])
+  let result = merge.merge([input])?
+  assert merged_data(result, 0) == b"\x02\0\0\0\x04\0\0\0\x01\0\0\0\x03\0\0\0"
+  let moved = result.objects[0]
+  # The assembler folds the displacement width into the addend; adding it back selects the input offset.
+  for index, addend in [4, -4, 8, 0] {
+    let reference = object.relocation_at(moved.relocations[2], index)
+    assert reference == reloc(index * 4, R_PC32, 2, addend)
+    assert object.symbol_kind(moved.symbols, reference.symbol) == abi.STT_SECTION
+    assert object.symbol_place(moved.symbols, reference.symbol) == object.InObject(1, merge.FIRST_SECTION)
+  }
+  # An absolute reference in the same executable section names its offset directly.
+  assert object.relocation_at(moved.relocations[2], 4) == reloc(2, R_64, 2, 0)
+}
+
+test a_pc_relative_instruction_addend_range_adds_the_displacement {
+  let constant = section(".rodata.cst4", MERGE_ONLY, 4, 4, b"\x78\x56\x34\x12")
+  let input = instruction_unit("ok.o", constant, [], [reloc(0, R_PC32, 1, -4)])
+  let result = merge.merge([input])?
+  assert object.relocation_addend(result.objects[0].relocations[2], 0) == -4
+  for outside in [-5, 0] {
+    assert is_malformed(merge.merge([instruction_unit("bad.o", constant, [], [reloc(0, R_PC32, 1, outside)])]))
   }
 }
 
