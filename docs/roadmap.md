@@ -38,7 +38,7 @@ Open work is in [typed tickets](../work/tickets/); owner holds are in [decisions
 
 - `static-gate`: every ladder and static case passes natively on both processors, with the same bytes from every host.
 - `dynamic-gate`: every counted case passes natively on both processors.
-- The crabc, canary, self-hosting and Mach-O holds are in [XLD-1](../work/tickets/XLD-1.json); Buildlib integration is [XLD-7](../work/tickets/XLD-7.json).
+- The Crabc, Buildlib, canary, self-hosting and Mach-O holds are in [XLD-1](../work/tickets/XLD-1.json).
 
 ## Integration and bootstrap independence
 

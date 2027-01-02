@@ -8,41 +8,15 @@
   "title": "Move xld past isolated qualification",
   "priority": "P2",
   "state": "open",
-  "problem": "The crabc-static, crabc-dynamic, buildlib, canary, self-host and macho units were blocked. The owner held Crabc artifacts, the canary, self-hosting, Mach-O, production substitution and graduation, while authorizing the non-production Buildlib experiment. Hardening parity is mandatory before a canary.",
-  "recommendation": "Keep the hold; its independently scoped units are XLD-5 through XLD-10. Never infer owner authorization from experimental results.",
+  "problem": "Six steps past isolated qualification wait for the owner. In order: qualify the Crabc static sysroot that the owner names (no artifact is pinned); qualify Crabc's loader and CRT, after the static sysroot and Crabc's own qualification; integrate xld into Buildlib as an opt-in linker, which changes another repository; run an isolated fleet canary, after the first and third steps; link the XSH runtime with xld and rebuild with it, after the canary; and qualify Mach-O arm64, a separate track. On 2026-12-29 the owner kept all of them, production substitution and graduation blocked, and authorized only the Buildlib experiment outside production. On 2026-12-30 the owner made hardening parity a gate before any canary, and the accepted hardening unit covers it.",
+  "recommendation": "Keep the hold. When the owner releases a step, file a ticket for it with its own checks. An experiment's result doesn't release one.",
   "done_when": [
-    "Each held unit is accepted or the owner has dropped it; run make score and make controls for the admitted qualification."
+    "Each step is accepted with native `make score` and `make controls` receipts, or the owner has dropped it."
   ],
   "scope": [
     "docs",
     "conformance",
     "evaluation/buildlib"
-  ],
-  "depends_on": [
-    {
-      "repo": "laputa-systems/xld",
-      "id": "XLD-5"
-    },
-    {
-      "repo": "laputa-systems/xld",
-      "id": "XLD-6"
-    },
-    {
-      "repo": "laputa-systems/xld",
-      "id": "XLD-7"
-    },
-    {
-      "repo": "laputa-systems/xld",
-      "id": "XLD-8"
-    },
-    {
-      "repo": "laputa-systems/xld",
-      "id": "XLD-9"
-    },
-    {
-      "repo": "laputa-systems/xld",
-      "id": "XLD-10"
-    }
   ],
   "decision_ids": [
     "XLD-1/held-units"
