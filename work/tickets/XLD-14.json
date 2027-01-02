@@ -30,7 +30,7 @@
   ],
   "resolution": "done",
   "completion": {
-    "revision": "PENDING",
+    "revision": "34f8cc482bed792721f3c344932264257d1b20c8",
     "verified": "sh dev/crabc.sh passed 10/10 on x86_64 (threadripper, branch 3b321f8) and 10/10 on aarch64 (sentry ctrs, branch 6321137), xld outputs byte-identical, verify.xsh clean, compare.xsh equivalent (static Exec) or known-tables(3) (static PIE), behaviour identical; xld smaller than mold by 3,920-4,160 B static PIE and 2,776-2,960 B static Exec (x86_64) and 256-720 B (aarch64); make check 970 passed on both hosts; receipts in evaluation/crabc/README.md"
   }
 }
