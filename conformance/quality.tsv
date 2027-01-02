@@ -1,9 +1,9 @@
 # Native code-quality ratchet: the six Rust-parity kernels of evaluation/native/quality compared
 # with equivalent Rust on the same inputs; updated by make quality-record after a paired run.
 # User CPU medians per engine (interpreter, native-program, Rust); value is the printed checksum.
-baseline	x86_64	search	count=1000000	value=127497688	interpreter_user_ms=4874	xsh_native_user_ms=14	rust_user_ms=4
-baseline	x86_64	adler	count=30	value=18042767160	interpreter_user_ms=627	xsh_native_user_ms=30	rust_user_ms=0
-baseline	x86_64	wordmix	count=1000000	value=-8004421374612835577	interpreter_user_ms=1379	xsh_native_user_ms=2	rust_user_ms=1
-baseline	x86_64	listsum	count=1000	value=1534080000	interpreter_user_ms=93	xsh_native_user_ms=0	rust_user_ms=0
-baseline	x86_64	elfread	count=1000000	value=32123895952	interpreter_user_ms=2726	xsh_native_user_ms=28	rust_user_ms=1
-baseline	x86_64	merge	count=10000	value=10465280000	interpreter_user_ms=6635	xsh_native_user_ms=12	rust_user_ms=5
+baseline	x86_64	search	count=1000000	value=127497688	interpreter_user_ms=4359	xsh_native_user_ms=13	rust_user_ms=4
+baseline	x86_64	adler	count=30	value=18042767160	interpreter_user_ms=564	xsh_native_user_ms=30	rust_user_ms=0
+baseline	x86_64	wordmix	count=1000000	value=-8004421374612835577	interpreter_user_ms=1354	xsh_native_user_ms=0	rust_user_ms=1
+baseline	x86_64	listsum	count=1000	value=1534080000	interpreter_user_ms=84	xsh_native_user_ms=2	rust_user_ms=0
+baseline	x86_64	elfread	count=1000000	value=32123895952	interpreter_user_ms=2630	xsh_native_user_ms=30	rust_user_ms=1
+baseline	x86_64	merge	count=10000	value=10465280000	interpreter_user_ms=6278	xsh_native_user_ms=11	rust_user_ms=5
