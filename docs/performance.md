@@ -1382,6 +1382,44 @@ Checks at the pin:
   15,000 ms / 1,400 ticks), allocations 7,068,611,213 B / 28,437,151, peak 150,062,182, output
   `be6a5ae5…` identical. The recorded row stays the M3 one (no quiet slot for a record).
 
+## Pin `release-1e835809b` (#1958 xinfer native-lex, #1961 XSH-788 kill-group EPERM, #1965 darwin stubs, #1968 XSH-722 tls_accept client certs, #1975 XSH-734 prepared prep)
+
+`2484a4a` pinned `release-1e835809b3b3e5f210675cd2072a8e37c226b259` (19 assets: Linux x86_64 and
+aarch64, aarch64-apple-darwin, paired portable release; Linux published 08:04Z, Darwin added
+09:59:37Z). Linux: xsh x86_64-linux-musl 32,190,056 `94270ab6…`, aarch64-linux-musl 25,413,448
+`90e062e9…`; xsht x86_64-linux-musl 48,626,408 `c059e8ac…`, aarch64-linux-musl 36,502,600
+`959690ab…`. Darwin: xsh aarch64-apple-darwin 24,626,448 `158519be…`, xsht 34,786,624
+`ff911170…`. Locks: the aarch64 file was written in the 1e835809b lab
+(`xld-lab:f8c58007aa7255ca`, same tag both hosts) and the x86_64 digest lines written from the
+release digests matched the rebuilt x86_64 lab (`tools.sh write` left the file unchanged;
+`tools.sh check` passes).
+
+The release covers since `752192c27`: #1958 (xinfer native-lex), #1961 XSH-788 kill-group EPERM,
+#1965 darwin stubs, #1968 XSH-722 TLS client certificates, #1975 XSH-734 prepared preparation,
+and the #1964/#1962 docs. It is the newest complete 19-asset release; `24f205798` never got
+Darwin assets (its dispatch was displaced by the newer `088cdca9a` run).
+
+Checks at the pin:
+
+- `make check` with the 1e835809b Darwin pair: 970 passed, 0 failed, 0 skipped; purity 123
+  modules clean; ledger 92 units consistent.
+- x86_64 matrix clean: 433/433 · 36/36 · 36/36 · 54/54, ratchet no recorded pass lost;
+  aarch64 matrix clean: 395/395 · 36/36 · 36/36 · 46/46, ratchet no recorded pass lost.
+- x86_64 perf re-recorded at host load 6.2–6.5 (`0ad9c36`): wall 35,562 ms / 3,397 phase CPU
+  ticks (round 2; `752192c27`: 42,973 ms / 3,331 ticks at load 29; `41cbb6462`: 32,020 ms /
+  3,163 ticks at load 8–10), deterministic execution allocations 6,672,493,228 B / 26,914,725
+  (flat), peak 142,378,942, output `15be7c19…` identical, ratchet no regression.
+- x86_64 quality (`24fb6ff`): search 4,359/13/4 ms (interpreter / native / Rust), adler
+  564/30/0, wordmix 1,354/0/1, listsum 84/2/0, elfread 2,630/30/1, merge 6,278/11/5; checksums
+  unchanged; 9 of 10 kernel functions compile.
+- Native coverage (`ea5c83e`): **1,395 of 1,467** functions compiled (95.09 %), **99.13 %** of
+  exclusive time in compiled functions (752192c27: 99.27 %); 72 interpreted. Hybrid `--hybrid`
+  compiles **1,430 of 1,467** functions with **228 boundary sites in 78 functions**, unchanged.
+- aarch64 runtime-fixture perf: ratchet passed at host load 15–22 (in-VM max 10) — wall
+  22,406 ms / 2,019 ticks (load-inflated against the 1,400-tick `9dd90cb10f` record, inside the
+  1.5× gate), allocations 7,069,146,613 B / 28,457,033, peak 150,062,070, output `be6a5ae5…`
+  identical; no quiet slot for a record, so the recorded row stays the M3 one.
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
