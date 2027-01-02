@@ -7,7 +7,7 @@
   },
   "title": "Measure full-product performance at the 752192c27 pin",
   "priority": "P2",
-  "state": "open",
+  "state": "closed",
   "problem": "The principal's 2027-01-02 review notes the newest compiler's full-product performance is unmeasured: the whole XSH hybrid link numbers (5.3 s wall, ~641 MB peak RSS, 1.29 s translation) are from the 9dd90cb10f qualification, two pins before 752192c27; they precede the later compiler admissions.",
   "recommendation": "Measure at the 752192c27 pin: the whole XSH runtime link with xld hybrid on aarch64 (sentry ctrs) and x86_64 (threadripper) \u2014 wall, phase CPU ticks, peak RSS \u2014 and the native translation latency (native-lex package on src/main.xsh); compare with the 9dd90cb10f numbers and record in docs/performance.md.",
   "done_when": [
@@ -18,5 +18,10 @@
     "docs/performance.md",
     "evaluation/native",
     "dev"
-  ]
+  ],
+  "resolution": "done",
+  "completion": {
+    "revision": "ebd690410565d32ae11784c1d0080b6957458d15",
+    "verified": "docs/performance.md 'Full-product performance at the 752192c27 pin': native translation latency at XSH 752192c27 (xld d18b97a; 3 rounds, wait4) aarch64 default 2.79 s wall / 2.18 s user / 525,952-527,760 KB RSS, 1,395/1,467 compiled, --hybrid 2.76 / 2.17 s / 524,340-526,868 KB, 1,430/1,467 with 228 boundary sites in 78 functions (host load 25-42); x86_64 default 4.33 / 3.96 s / 523,840-646,524 KB, --hybrid 3.87 / 3.63 s / 529,872-643,912 KB (host load 24-26). Complete XSH runtime link from a fresh XSH 752192c27 stock-musl bundle (xsh product closure, verification profile + build-std, dist flags, logging mold argv expanded flat): aarch64 3,571 objects / 101,283,496 B + provider libc.a 2,410,276 B and libunwind.a 140,644 B, 3,603 argv lines, 3 alternating rounds in sentry container --cpus 1 at container load 0.7-2.6: xld hybrid native-program (101,168,408 B) 9.41/9.20/10.09 s wall, 8.65/8.56/9.06 s user, 640,244/638,948/643,440 KB RSS, 879/868/930 phase CPU ticks (round 1 table in docs), output 37,246,320 B sha256 7f15326f6f07438c4b762056c0c196aa0142f763211fe15f3381aed6b38d332a; mold 3.1.0 --no-fork 0.41/0.38/0.36 s wall, 219,632-220,620 KB RSS, output 37,787,432 B sha256 d0e9661538b3dc72ff928527ac27d6be35c626c1fbe9f95c83652f593b5b12f3 (xld -541,112 B, -1.43 %); verify.xsh exit 0 on both, compare.xsh equivalent semantics (segments 10, sections 30, symbols 129,603, entry 4,141,472), outputs run as xsh 0.0.1 (752192c27...). x86_64 3,585 objects / 107,934,112 B + libc.a 2,403,614 B and libunwind.a 132,782 B, 3,620 argv lines, 3 rounds on threadripper host load 17.5-30.7: xld hybrid native-program (107,215,736 B) 23.85/20.34/23.90 s wall, 18.37/18.91/15.93 s user, 663,676/665,432/654,920 KB RSS, 1,912/1,913/1,636 ticks, output 42,766,656 B sha256 d5c3513c1efcf5aa0afe0da9e320304f66af89035ba153a6429ef333a75acc6d; mold --no-fork 1.30/1.03/1.18 s wall, 222,624-224,592 KB RSS, output 43,818,088 B sha256 d1f81cdad366cf77b93dc06e9ffd432b91c7312488be4a009b425f8f1ea3de0f (xld -1,051,432 B, -2.40 %); verify.xsh exit 0 on both. Comparison to M3 (9dd90cb10f: aarch64 3,570 objects / 101,106,168 B, hybrid output 37,190,880 B a0052a84..., mold 37,735,000 B 2134b663..., 5.27-5.37 s wall / 5.15-5.20 s user / 444 ticks, 639,824-642,140 KB RSS at load 3.5-5.5): bundle and outputs nearly unchanged and RSS flat, but wall/CPU are ~1.7-1.9x higher (loads and revisions differ; hybrid coverage 1,430 functions / 228 boundary sites vs 1,376 / 65, translation latency also ~2x M3); recorded as-is in docs/performance.md."
+  }
 }
