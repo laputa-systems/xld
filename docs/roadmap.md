@@ -341,8 +341,14 @@ each a ticket:
    the default). `crabc_cargo --xld NAME` resolves a source.archive locking a full commit in
    `version` with size and SHA-256 from `sources.lock.json`, runs it under the pinned `xsh`,
    and records the linker identity in the trace header and the link receipt's `linker` field.
-3. [XLD-17](../work/tickets/XLD-17.json) — exercise the opt-in xld provider on the existing XSH
-   and XTTY Crabc qualification workloads, dual-linked against mold.
+3. [XLD-17](../work/tickets/XLD-17.json) — done (receipts in
+   [`evaluation/crabc-consumer/README.md`](../evaluation/crabc-consumer/README.md)): the opt-in
+   xld provider (`crabc_cargo --xld`) linked the XSH `xsh`/`xsht` and XTTY `xtty` Crabc products
+   against Crabc `327afdb7` on x86_64 and aarch64, dual-linked against mold with provider
+   receipts (`linker: xld 1cc093b2…`). xld outputs are 0.37–2.43% smaller than mold, all pass
+   `verify.xsh`, `compare.xsh` reports only the known static-PIE table omissions (plus the
+   x86_64 `__tls_get_addr` symbol line both builds carry), and behavior matches mold. No xld
+   defect found; XTTY has no `--binary` receipt because it links the prebuilt standard library.
 4. [XLD-18](../work/tickets/XLD-18.json) — mold stays the production linker until the
    performance, correctness and recovery gates are met; the policy and gates are recorded.
 5. [XLD-19](../work/tickets/XLD-19.json) — measure the newest compiler's full-product

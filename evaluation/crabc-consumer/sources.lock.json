@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    {
+      "name": "crabc-static-x86_64-unknown-linux-musl.tar.xz",
+      "version": "327afdb737b6a94250f425fbdef31f661ee2d1ff",
+      "sha256": "1133cbf74664463cfbebbbffc0d2f90ffacaa9ab43ef9e3404f4f4b2b2a9aca9",
+      "size": 2092676,
+      "target": "x86_64-unknown-linux-musl",
+      "url": "https://github.com/joshuarli/crabc/releases/download/release-327afdb737b6a94250f425fbdef31f661ee2d1ff/crabc-static-x86_64-unknown-linux-musl.tar.xz"
+    },
+    {
+      "name": "crabc-static-aarch64-unknown-linux-musl.tar.xz",
+      "version": "327afdb737b6a94250f425fbdef31f661ee2d1ff",
+      "sha256": "6cd17344b71e6e34472048b04c3e19869f44938108d00e59c8c73a120d9e9336",
+      "size": 2078668,
+      "target": "aarch64-unknown-linux-musl",
+      "url": "https://github.com/joshuarli/crabc/releases/download/release-327afdb737b6a94250f425fbdef31f661ee2d1ff/crabc-static-aarch64-unknown-linux-musl.tar.xz"
+    },
+    {
+      "name": "xld-src-1cc093b.tar.xz",
+      "version": "1cc093b22328cd40841b71c44866d84d5b89a97f",
+      "sha256": "82e76c07ef4c8ea33823310f0a7e2e4cb1b156048c9ae6cc28e0f836c62c0690",
+      "size": 749776,
+      "url": "https://github.com/laputa-systems/xld/releases/download/xld-src-1cc093b/xld-src-1cc093b.tar.xz"
+    }
+  ]
+}
