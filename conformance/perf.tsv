@@ -3,7 +3,7 @@ baseline	aarch64	mold	wall_ms=112	user_system_ms=1	max_rss_bytes=37081088	output
 baseline	aarch64	xld	wall_ms=15000	user_system_ms=14910	max_rss_bytes=536289280	output_bytes=6823728	output_sha256=be6a5ae526a3410023ea3d67f751b2359fb71c53fad4f3dbfba7ab85b06b35fa	exec_alloc_bytes=7068370448	exec_alloc_count=28429529	exec_peak_bytes=150032270
 baseline	aarch64	phase_wall_ms	load=56	select=2548	prepass=236	gc=607	icf=1	merge=4340	resolve=283	dynamic=274	resolve2=36	layout=780	relocate=4297	pack=8	emit=534	stamp=1	publish=14	total=14015
 baseline	aarch64	phase_cpu_ticks	load=7	select=255	prepass=23	gc=60	icf=0	merge=435	resolve=28	dynamic=27	resolve2=4	layout=77	relocate=430	pack=0	emit=54	stamp=0	publish=0	total=1400
-baseline	x86_64	mold	wall_ms=1004	user_system_ms=35	max_rss_bytes=41340928	output_bytes=6418552	output_sha256=b6a8f8d86c807b9bc674631ba01b39d2fec79ff8181656d03eaf16f906ff27ed
-baseline	x86_64	xld	wall_ms=42973	user_system_ms=41480	max_rss_bytes=527200256	output_bytes=6393920	output_sha256=15be7c192614ff0dcbdb424e9846ae7ccf6c33c0dacf634ea8f404a6d903b72b	exec_alloc_bytes=6672481893	exec_alloc_count=26914897	exec_peak_bytes=142378182
-baseline	x86_64	phase_wall_ms	load=105	select=14283	prepass=516	gc=1079	icf=94	merge=6941	resolve=452	dynamic=513	resolve2=45	layout=1215	relocate=7924	pack=21	emit=709	stamp=6	publish=38	total=33941
-baseline	x86_64	phase_cpu_ticks	load=12	select=1425	prepass=38	gc=103	icf=0	merge=691	resolve=44	dynamic=50	resolve2=4	layout=121	relocate=769	pack=2	emit=69	stamp=0	publish=3	total=3331
+baseline	x86_64	mold	wall_ms=399	user_system_ms=4	max_rss_bytes=43020288	output_bytes=6418552	output_sha256=b6a8f8d86c807b9bc674631ba01b39d2fec79ff8181656d03eaf16f906ff27ed
+baseline	x86_64	xld	wall_ms=35562	user_system_ms=35219	max_rss_bytes=532307968	output_bytes=6393920	output_sha256=15be7c192614ff0dcbdb424e9846ae7ccf6c33c0dacf634ea8f404a6d903b72b	exec_alloc_bytes=6672493228	exec_alloc_count=26914725	exec_peak_bytes=142378942
+baseline	x86_64	phase_wall_ms	load=97	select=15909	prepass=518	gc=1252	icf=99	merge=7687	resolve=514	dynamic=573	resolve2=87	layout=1370	relocate=5971	pack=63	emit=540	stamp=32	publish=48	total=34760
+baseline	x86_64	phase_cpu_ticks	load=12	select=1587	prepass=45	gc=118	icf=1	merge=753	resolve=46	dynamic=53	resolve2=4	layout=133	relocate=592	pack=1	emit=51	stamp=0	publish=1	total=3397
