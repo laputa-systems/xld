@@ -70,4 +70,20 @@ Optimization order based on measured phase profile: avoid copies and boxed per-f
 
 ## Rollout
 
+**Opt-in comparison linker (principal review 2027-01-02).** xld joins the P0 Crabc consumer
+qualification workflow as an **opt-in comparison linker** — bounded Buildlib integration under
+[XLD-1](../work/tickets/XLD-1.json), steps [XLD-15](../work/tickets/XLD-15.json) to
+[XLD-18](../work/tickets/XLD-18.json) — not as a production linker. **mold stays the production
+linker** until the performance, correctness and recovery gates are satisfied and the owner
+approves graduation: Buildlib's `crabc_cargo`/`crabc_ld` default to mold and xld is selected only
+by an explicit digest-pinned provider option, XSH's `dev/crabc-linker.sh` runs mold, and XTTY
+links with mold. The gates are the ones recorded in this document and `docs/roadmap.md`:
+dual-link comparison with mold (digests, `verify.xsh`, `compare.xsh`, behaviour) on the consumer
+workloads; the performance gate (the 0.80× fleet-canary throughput target is an aspirational
+target, measured links remain far from it); exact-green native suites; and the recovery and
+cold-bootstrap gate. The default is guarded: `make check`'s purity check forbids xld from
+invoking any foreign linker, subprocess or hidden effect, and the Buildlib provider test keeps
+mold the default when xld is not requested.
+
+
 Explicit feature flag on isolated buildlib tasks; dual-link same inputs, compare receipts and run tests. Use separate output dirs; failures surfaced, optional rescue mold is explicit and recorded, never hidden. Canary selected nonessential packages, then XSH runtime build, then disposable Laputa successor boot/rollback and crabc fixtures. Confirm reproducible release build, exact-green native suites, no new linker runtime dependency beyond qualified XSH and no ambient system linker calls. Tier 1 graduation only with owner approval, target matrix qualified, fleet workload closure and performance gate met, independent cold bootstrap/recovery, maintenance owner and rollback drill. Asterinas kernel/boot and dynamic production profiles each need additional gates. No system-wide ld symlink, PATH interception, package manager replacement or removing seed linker as part of this plan.
