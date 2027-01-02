@@ -308,7 +308,15 @@ hybrid package 1,376/1,467 (65 sites / 30 functions), arm64 complete XSH link 5.
 ~9–11× faster than cca95d9c2 (1.29 s vs 12.35 s default); x86_64 on threadripper: lab rebuilt
 (lock confirmed), matrix 433/433 · 36/36 · 36/36 · 54/54, perf 44.98 s / 4,143 ticks at load
 17–21 (load-inflated; allocations −0.19 %/−1.74 %, peak flat, output identical), quality
-re-recorded (search 18 ms native), coverage 1,280/1,467 (87.25 %, 85.40 % weighted). The
+re-recorded (search 18 ms native), coverage 1,280/1,467 (87.25 %, 85.40 % weighted). Then `release-07c42cdad` (#1944 XSH-777
+recursive functions compiled, #1948, #1946 XSH-784, #1943 XSH-778, #1939/#1940/#1936/#1937/#1938
+and the xsht test-impact series) at `b2df721` (image `xld-lab:53dca24064aed4ed`, x86_64 perf
+`434223e`, quality `7a4a786`, coverage `d86beaf`): `make check` 968, both matrices clean
+(x86_64 433/433 · 36/36 · 36/36 · 54/54, aarch64 395/395 · 36/36 · 36/36 · 46/46), x86_64 perf
+44,981 → 55,980 ms at load 17–21 → 24–43 (load-inflated; allocations flat, output identical),
+quality re-recorded (search 18 ms native), coverage **1,395/1,467 (95.09 %, 99.26 % weighted)**
+and hybrid **1,430/1,467 (228 sites / 78 functions)**; aarch64 perf ratchet passed at in-VM
+load 2.5–3.3 (not recorded; the 9dd90cb10f row stands). The
 Buildlib integration experiment (workloads: complete XSH runtime link, Crabc static PIE,
 fleet binaries) is recorded in `evaluation/buildlib/README.md`: the xgit CLI dual-link and the
 complete XSH runtime link (xsh product, x86_64 musl and Crabc) and the five defects they

@@ -1251,6 +1251,52 @@ sample at load 45 was re-run). Coverage header `4bcb1de`/`9dd90cb10f` (`0ba8f35`
 1,467** functions compiled (87.25 %), **85.40 %** of exclusive time in compiled functions
 (cca95d9c2: 87.41 %), 27 of the top 30 hotspots compile.
 
+## Pin `release-07c42cdad` (#1944 XSH-777 recursive functions compiled, #1948 parse_as/emit_lines, #1946 XSH-784 stream field facts, #1943 XSH-778 clone traffic, #1939/#1940/#1936/#1937/#1938/#1934/#1933/#1932/#1929/#1928/#1950/#1941/#1947/#1949)
+
+`b2df721` pinned `release-07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb` (19 assets: Linux x86_64 and
+aarch64, aarch64-apple-darwin, paired portable release). Linux: xsh x86_64-linux-musl 32,182,120
+`f3a93bb7…`, aarch64-linux-musl 25,407,432 `79651dcc…`; xsht x86_64-linux-musl 48,603,752
+`d022ec7b…`, aarch64-linux-musl 36,482,248 `4637d893…`. Darwin: xsh aarch64-apple-darwin
+24,577,152 `4b0022dd…`, xsht 34,753,840 `111bdd5d…`. Locks: the aarch64 file was written in the
+07c42cdad lab (`xld-lab:53dca24064aed4ed`, same tag on both hosts) and the x86_64 digest lines
+written from the release digests match the rebuilt x86_64 lab (`tools.sh write` left the file
+unchanged; `tools.sh check` passes).
+
+The release carries since `9dd90cb10f`: #1944 XSH-777 (compile recursive functions directly —
+the native-lex headline), #1948 (parse_as and emit_lines compiled on XTS), #1946 XSH-784
+(prove field facts on temporary stream receivers), #1943 XSH-778 (slot-fill/assignment clone
+traffic), #1940 XSH-780 recursive enum sharing, #1939 XSH-776 btreemap iteration, #1936
+XSH-774 image decode, #1937 XSH-775 lowered-value fits, #1938 XSH-783 plain return error,
+#1934 XSH-772 module handles, #1932 XSH-771 captured toplevel, #1933 XSH-782 wait-children
+order, #1929 XSH-779 duplex poll, #1928 XSH-781 sigterm prompt, #1950 (xsht impact-run phase
+report), #1941/#1947 (xsht test-impact selection), #1942 (XSH-784 record), #1949 (macOS
+non-UTF-8 test gate).
+
+Checks at the pin:
+
+- `make check` with the 07c42cdad Darwin pair: 968 passed, 0 failed, 0 skipped; purity 123
+  modules clean.
+- aarch64 matrix clean: 395/395 · 36/36 · 36/36 · 46/46, ratchet no recorded pass lost. x86_64
+  matrix clean: 433/433 · 36/36 · 36/36 · 54/54, ratchet no recorded pass lost.
+- aarch64 runtime-fixture perf: ratchet passes at in-VM load 2.5–3.3 (host ~12–19) — wall
+  20,244 ms / 1,896 ticks (load-inflated; the `9dd90cb10f` record stands at 15,000 ms /
+  1,400 ticks), allocations 7,069,142,047 B / 28,461,477 (+0.01 % / +0.11 %), peak 150,062,078,
+  output `be6a5ae5…` identical; no quiet slot during the pass.
+- x86_64 perf re-recorded at host load 24–43 (`434223e`, load-inflated): wall 55,980 ms / 5,748
+  phase CPU ticks (round 1; the `9dd90cb10f` record was 44,981 ms / 4,143 ticks at load
+  17–21), deterministic execution allocations 6,672,508,958 B / 26,914,471 (flat vs
+  6,672,463,854 / 26,914,170), peak 142,380,982, output `15be7c19…` identical, ratchet no
+  regression.
+- x86_64 quality (`7a4a786`): search 5,599/18/6 ms (interpreter / native / Rust), adler
+  727/37/0, wordmix 1,704/2/1, listsum 107/1/0, elfread 3,285/35/1, merge 7,599/14/6; checksums
+  unchanged; 9 of 10 kernel functions compile.
+- Native coverage (`d86beaf`): **1,395 of 1,467** functions compiled (95.09 %), **99.26 %** of
+  exclusive time in compiled functions (9dd90cb10f: 1,280 of 1,467, 85.40 %); 72 interpreted
+  (was 187). Hybrid `--hybrid` compiles **1,430 of 1,467** functions with **228 boundary sites
+  in 78 functions** (was 1,376 of 1,467, 65 sites in 30): the recursive-function admission
+  compiles 54 more functions and turns recursive self-calls into verified interpreted
+  boundaries (the boundary count rises accordingly).
+
 ## Native code-quality ratchet
 
 `conformance/quality.tsv` is the recorded baseline for the six Rust-parity kernels of
